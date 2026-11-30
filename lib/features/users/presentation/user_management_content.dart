@@ -76,12 +76,67 @@ class _UserManagementContentState extends State<UserManagementContent> {
     }).toList();
   }
 
+  Future<List<Role>> _loadAvailableRoles(RBACStore rbacStore) async {
+    List<Role> roles = [];
+    try {
+      roles = await RoleRepository().getAll();
+    } catch (_) {}
+    if (roles.isEmpty) {
+      roles = rbacStore.roles;
+    }
+    final activeRoles = roles.where((r) => !r.isDeleted).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return activeRoles;
+  }
+
   Future<void> _showCreateUserDialog(
     BuildContext context, {
     required bool canManageRoles,
   }) async {
     final instituteStore = context.read<InstituteStore>();
     final userStore = context.read<UserStore>();
+    final rbacStore = context.read<RBACStore>();
+    final authStore = context.read<AuthStore>();
+
+    var availableRoles = await _loadAvailableRoles(rbacStore);
+    if (!canManageRoles) {
+      availableRoles = availableRoles
+          .where(
+            (r) =>
+                r.code == UserRole.teacher.code ||
+                r.code == UserRole.student.code,
+          )
+          .toList();
+    }
+    if (availableRoles.isEmpty) {
+      availableRoles = [
+        if (canManageRoles) ...[
+          Role(
+            id: UserRole.admin.code,
+            name: 'Administrator (Full Institute Access)',
+            code: UserRole.admin.code,
+            isInstituteWide: true,
+          ),
+          Role(
+            id: UserRole.hod.code,
+            name: 'Head of Department (HOD)',
+            code: UserRole.hod.code,
+          ),
+        ],
+        Role(
+          id: UserRole.teacher.code,
+          name: 'Teacher / Faculty Member',
+          code: UserRole.teacher.code,
+        ),
+        Role(
+          id: UserRole.student.code,
+          name: 'Student',
+          code: UserRole.student.code,
+        ),
+      ];
+    }
+
+    if (!context.mounted) return;
 
     final formKey = GlobalKey<FormState>();
     final usernameController = TextEditingController();
@@ -91,7 +146,12 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final passwordController = TextEditingController(text: 'Welcome@123');
     final emailController = TextEditingController();
 
-    UserRole selectedRole = canManageRoles ? UserRole.teacher : UserRole.student;
+    final preferredCode =
+        canManageRoles ? UserRole.teacher.code : UserRole.student.code;
+    Role selectedRole = availableRoles.firstWhere(
+      (r) => r.code == preferredCode,
+      orElse: () => availableRoles.first,
+    );
     String? selectedDeptId;
     String? selectedClassId;
     bool obscurePassword = true;
@@ -112,7 +172,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            final isStudent = selectedRole == UserRole.student;
+            final isStudent = selectedRole.code == UserRole.student.code;
             final isTeacherOrStaff = !isStudent;
 
             return AlertDialog(
@@ -151,35 +211,29 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               ),
                         ),
                         const SizedBox(height: 6),
-                        AppDropdownButtonFormField<UserRole>(
-                          initialValue: selectedRole,
+                        AppDropdownButtonFormField<String>(
+                          initialValue: selectedRole.id,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             prefixIcon: Icon(Icons.badge_rounded),
                           ),
-                          items: [
-                            if (canManageRoles) ...[
-                              const DropdownMenuItem(
-                                value: UserRole.admin,
-                                child: Text('Administrator (Full Institute Access)'),
-                              ),
-                              const DropdownMenuItem(
-                                value: UserRole.hod,
-                                child: Text('Head of Department (HOD)'),
-                              ),
-                            ],
-                            const DropdownMenuItem(
-                              value: UserRole.teacher,
-                              child: Text('Teacher / Faculty Member'),
-                            ),
-                            const DropdownMenuItem(
-                              value: UserRole.student,
-                              child: Text('Student'),
-                            ),
-                          ],
+                          items: availableRoles
+                              .map(
+                                (r) => DropdownMenuItem<String>(
+                                  value: r.id,
+                                  child: Text(
+                                    r.isCustom ? '${r.name} (Custom)' : r.name,
+                                  ),
+                                ),
+                              )
+                              .toList(),
                           onChanged: (val) {
                             if (val != null) {
-                              setDialogState(() => selectedRole = val);
+                              final matched = availableRoles.firstWhere(
+                                (r) => r.id == val,
+                                orElse: () => selectedRole,
+                              );
+                              setDialogState(() => selectedRole = matched);
                             }
                           },
                         ),
@@ -283,7 +337,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 setDialogState(() => selectedDeptId = val),
                           ),
                           const SizedBox(height: 14),
-                          if (selectedRole == UserRole.teacher) ...[
+                          if (selectedRole.code == UserRole.teacher.code) ...[
                             AppDropdownButtonFormField<String?>(
                               initialValue: selectedClassId,
                               isExpanded: true,
@@ -374,11 +428,13 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
                     try {
-                      await userStore.createUser(
+                      final effectiveRole =
+                          UserRole.fromString(selectedRole.code);
+                      final createdUser = await userStore.createUser(
                         username: usernameController.text.trim(),
                         displayName: displayNameController.text.trim(),
                         password: passwordController.text,
-                        role: selectedRole,
+                        role: effectiveRole,
                         rollNo: rollNoController.text.trim(),
                         employeeId: employeeIdController.text.trim(),
                         departmentId: selectedDeptId,
@@ -386,6 +442,31 @@ class _UserManagementContentState extends State<UserManagementContent> {
                         email: emailController.text.trim(),
                         isDefaultPassword: true,
                       );
+                      if (createdUser != null &&
+                          canManageRoles &&
+                          selectedRole.code != effectiveRole.code) {
+                        final userRoleRepo = UserRoleRepository();
+                        final existing = await userRoleRepo
+                            .getAssignmentsForUser(createdUser.id);
+                        for (final a in existing) {
+                          if (!a.isDeleted && a.roleId != selectedRole.id) {
+                            await userRoleRepo.revokeRoleFromUser(
+                              createdUser.id,
+                              a.roleId,
+                            );
+                          }
+                        }
+                        if (!existing.any(
+                          (a) => !a.isDeleted && a.roleId == selectedRole.id,
+                        )) {
+                          await userRoleRepo.assignRoleToUser(
+                            userId: createdUser.id,
+                            roleId: selectedRole.id,
+                            assignedBy: authStore.currentUser?.id,
+                          );
+                        }
+                        await userStore.loadUsers();
+                      }
                       if (ctx.mounted) Navigator.of(ctx).pop(true);
                     } on PermissionDeniedException catch (e) {
                       if (ctx.mounted) {
@@ -436,26 +517,20 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final userStore = context.read<UserStore>();
     final authStore = context.read<AuthStore>();
 
-    // Load available roles backed by RBACStore.roles
-    List<Role> availableRoles = rbacStore.roles;
-    if (availableRoles.isEmpty) {
-      try {
-        availableRoles = await RoleRepository().getAll();
-      } catch (_) {}
-    }
-    availableRoles = availableRoles.where((r) => !r.isDeleted).toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
+    // Load available roles from repository (with RBACStore.roles fallback)
+    final availableRoles = await _loadAvailableRoles(rbacStore);
+    final availableRoleIds = availableRoles.map((r) => r.id).toSet();
 
     // Load available departments
     final availableDepartments = instituteStore.activeDepartments.isNotEmpty
         ? instituteStore.activeDepartments
         : instituteStore.departments;
 
-    // Load user's current role assignments
+    // Load user's current role assignments (excluding deleted/unavailable roles)
     final currentAssignments =
         await userRoleRepo.getAssignmentsForUser(user.id);
     final selectedRoleIds = currentAssignments
-        .where((a) => !a.isDeleted)
+        .where((a) => !a.isDeleted && availableRoleIds.contains(a.roleId))
         .map((a) => a.roleId)
         .toSet();
 

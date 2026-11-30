@@ -63,6 +63,16 @@ class UserRoleRepository {
     return rows.map(UserRoleAssignment.fromMap).toList();
   }
 
+  /// Returns the number of users currently assigned to [roleId].
+  Future<int> countUsersForRole(String roleId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM user_roles WHERE role_id = ? AND is_deleted = 0',
+      [roleId],
+    );
+    return (rows.first['cnt'] as int?) ?? 0;
+  }
+
   /// Assigns [roleId] to [userId]. Returns the assignment id.
   Future<String> assignRoleToUser({
     required String userId,

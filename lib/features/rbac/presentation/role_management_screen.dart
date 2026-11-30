@@ -104,6 +104,81 @@ class _RoleManagementScreenState extends State<RoleManagementScreen> {
     }
   }
 
+  String _extractErrorMessage(Object error) {
+    if (error is RoleInUseException) return error.message;
+    if (error is ProtectedRoleException) return error.message;
+    if (error is PermissionDeniedException) {
+      return 'Permission denied: ${error.permissionCode}';
+    }
+    if (error is StateError) return error.message;
+    return error.toString();
+  }
+
+  Future<void> _confirmAndDeleteRole(Role role) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Role'),
+        content: Text(
+          'Deleting "${role.name}" will permanently remove the role and all '
+          'of its permission grants. This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Remove Role'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final auth = context.read<AuthStore>();
+    final rbac = context.read<RBACStore>();
+    final messenger = ScaffoldMessenger.of(context);
+    final errorColor = Theme.of(context).colorScheme.error;
+
+    try {
+      await _roleRepository.deleteRole(role.id);
+
+      if (mounted) {
+        setState(() {
+          _roles = _roles.where((r) => r.id != role.id).toList();
+          _grantsByRole = Map<String, Set<String>>.from(_grantsByRole)
+            ..remove(role.id);
+        });
+      }
+
+      if (auth.currentUser != null) {
+        await rbac.loadForUser(auth.currentUser!.id);
+      }
+
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Role "${role.name}" removed.')),
+      );
+      await _loadData();
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(_extractErrorMessage(e)),
+          backgroundColor: errorColor,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final rbac = context.watch<RBACStore>();
@@ -155,6 +230,7 @@ class _RoleManagementScreenState extends State<RoleManagementScreen> {
               roles: _roles,
               grantsByRole: _grantsByRole,
               onToggle: _handleToggle,
+              onDeleteRole: _confirmAndDeleteRole,
             ),
     );
   }

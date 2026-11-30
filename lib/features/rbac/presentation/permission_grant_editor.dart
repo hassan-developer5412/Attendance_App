@@ -11,11 +11,13 @@ class PermissionGrantEditor extends StatelessWidget {
     required this.roles,
     required this.grantsByRole, // Map<roleId, Set<permissionCode>>
     required this.onToggle, // (roleId, permissionCode) => toggle
+    this.onDeleteRole,
   });
 
   final List<Role> roles;
   final Map<String, Set<String>> grantsByRole; // roleId -> granted codes
   final void Function(String roleId, String permissionCode) onToggle;
+  final void Function(Role role)? onDeleteRole;
 
   @override
   Widget build(BuildContext context) {
@@ -63,43 +65,61 @@ class PermissionGrantEditor extends StatelessWidget {
             return DataRow(
               cells: [
                 DataCell(
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            role.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          if (role.isCustom) ...[
-                            const SizedBox(width: 4),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.tertiaryContainer,
-                                borderRadius: BorderRadius.circular(4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                role.name,
+                                style: const TextStyle(fontWeight: FontWeight.w600),
                               ),
-                              child: Text(
-                                'Custom',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Theme.of(context).colorScheme.onTertiaryContainer,
+                              if (role.isCustom) ...[
+                                const SizedBox(width: 4),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    'Custom',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
+                            ],
+                          ),
+                          Text(
+                            role.code,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context).colorScheme.outline,
                             ),
-                          ],
+                          ),
                         ],
                       ),
-                      Text(
-                        role.code,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Theme.of(context).colorScheme.outline,
+                      if (role.isCustom && !role.isPredefined && onDeleteRole != null) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          tooltip: 'Delete Role',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => onDeleteRole!(role),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

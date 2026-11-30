@@ -43,6 +43,21 @@ class SyncQueueRepository {
     await db.insert('sync_queue', item.toMap());
   }
 
+  /// Enqueues a `DELETE` sync operation for an entity so the deletion
+  /// replicates cleanly to Supabase when online.
+  Future<void> enqueueDelete({
+    required String entityType,
+    required String entityId,
+    Map<String, dynamic> payload = const <String, dynamic>{},
+  }) {
+    return enqueue(
+      entityType: entityType,
+      entityId: entityId,
+      operation: SyncOperation.delete,
+      payload: payload,
+    );
+  }
+
   /// Retrieves due `PENDING` items in FIFO order.
   ///
   /// Items in backoff (`next_retry_at` in the future) and quarantined items

@@ -1,19 +1,67 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
+import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
+
+/// Thrown when attempting to delete a built-in/system role.
+class ProtectedRoleException implements Exception {
+  ProtectedRoleException(this.role)
+      : message =
+            'Cannot delete built-in system role "${role.name}" (${role.code}).';
+
+  final Role role;
+  final String message;
+
+  @override
+  String toString() => 'ProtectedRoleException: $message';
+}
+
+/// Thrown when attempting to delete a role that still has users assigned.
+class RoleInUseException implements Exception {
+  RoleInUseException({
+    required this.role,
+    required this.assignedUserCount,
+  }) : message =
+            'Cannot delete role "${role.name}" because $assignedUserCount '
+            '${assignedUserCount == 1 ? 'user is' : 'users are'} still '
+            'assigned to it. Please reassign '
+            '${assignedUserCount == 1 ? 'this user' : 'these users'} first.';
+
+  final Role role;
+  final int assignedUserCount;
+  final String message;
+
+  @override
+  String toString() => 'RoleInUseException: $message';
+}
 
 /// CRUD operations for the `roles` catalogue and `role_permissions` grants.
 ///
 /// Writes are mirrored into the in-memory [PermissionService] cache so
 /// `hasPermission` reflects grants immediately without a restart.
 class RoleRepository {
-  RoleRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+  RoleRepository({
+    DatabaseHelper? dbHelper,
+    UserRoleRepository? userRoleRepository,
+    PermissionRepository? permissionRepository,
+    SyncQueueRepository? syncQueueRepository,
+  })  : _dbHelper = dbHelper ?? DatabaseHelper.instance,
+        _userRoleRepository = userRoleRepository ??
+            UserRoleRepository(dbHelper: dbHelper ?? DatabaseHelper.instance),
+        _permissionRepository = permissionRepository ??
+            PermissionRepository(dbHelper: dbHelper ?? DatabaseHelper.instance),
+        _syncQueueRepository = syncQueueRepository ??
+            SyncQueueRepository(dbHelper: dbHelper ?? DatabaseHelper.instance);
 
   final DatabaseHelper _dbHelper;
+  final UserRoleRepository _userRoleRepository;
+  final PermissionRepository _permissionRepository;
+  final SyncQueueRepository _syncQueueRepository;
 
   /// Throws [PermissionDeniedException] unless the current user can manage
   /// roles. Fail-closed: unauthenticated or suspended users are denied.
@@ -142,9 +190,83 @@ class RoleRepository {
     PermissionService.instance.loadRoles(allRoles);
   }
 
+  /// Validates that [id] exists, is a custom (non-system) role, and has no
+  /// users currently assigned to it. Returns the validated [Role].
+  Future<Role> _validateDeletable(String id) async {
+    final role = await getById(id);
+    if (role == null) {
+      throw StateError('Role not found: $id');
+    }
+    if (!role.isCustom || role.isPredefined) {
+      throw ProtectedRoleException(role);
+    }
+    final assignedCount = await _userRoleRepository.countUsersForRole(id);
+    if (assignedCount > 0) {
+      throw RoleInUseException(role: role, assignedUserCount: assignedCount);
+    }
+    return role;
+  }
+
+  /// Safely deletes a custom role by [id] when no users are assigned to it.
+  ///
+  /// 1. Blocks deletion of built-in/system roles ([ProtectedRoleException]).
+  /// 2. Blocks deletion if any users are still assigned ([RoleInUseException]).
+  /// 3. Deletes all permission grants for the role via [PermissionRepository],
+  ///    deletes the role record from local SQLite, refreshes the in-memory
+  ///    [PermissionService] cache, and enqueues the delete operations into
+  ///    [SyncQueueRepository] for Supabase sync.
+  Future<void> deleteRole(String id) async {
+    _requireRoleManage();
+    final role = await _validateDeletable(id);
+
+    final deletedPermissionCodes =
+        await _permissionRepository.deleteGrantsForRole(id);
+
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+
+    await db.delete(
+      'roles',
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+
+    for (final permissionCode in deletedPermissionCodes) {
+      final perm = await _permissionRepository.getByCode(permissionCode);
+      await _syncQueueRepository.enqueueDelete(
+        entityType: 'role_permissions',
+        entityId: UuidUtils.deterministic(
+          'role_permissions',
+          '${id}_$permissionCode',
+        ),
+        payload: {
+          'role_id': id,
+          'permission_code': permissionCode,
+          if (perm != null) 'permission_id': perm.id,
+          'is_deleted': true,
+          'updated_at': now,
+        },
+      );
+    }
+
+    await _syncQueueRepository.enqueueDelete(
+      entityType: 'roles',
+      entityId: id,
+      payload: {
+        ...role.toSupabaseJson(),
+        'is_deleted': true,
+        'updated_at': now,
+      },
+    );
+
+    final allRoles = await getAll();
+    PermissionService.instance.loadRoles(allRoles);
+  }
+
   /// Soft deletes a role by [id].
   Future<void> softDelete(String id) async {
     _requireRoleManage();
+    await _validateDeletable(id);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
 

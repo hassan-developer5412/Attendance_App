@@ -126,4 +126,33 @@ class PermissionRepository {
     PermissionService.instance
         .loadPermissions((await getAll(includeDeleted: true)));
   }
+
+  /// Deletes all `role_permissions` grants linked to [roleId] in local SQLite
+  /// and revokes them from the in-memory [PermissionService] cache.
+  ///
+  /// Returns the list of permission codes that were removed.
+  Future<List<String>> deleteGrantsForRole(String roleId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'role_permissions',
+      columns: ['permission_code'],
+      where: 'role_id = ?',
+      whereArgs: [roleId],
+    );
+    final codes = rows
+        .map((r) => r['permission_code'] as String?)
+        .whereType<String>()
+        .toList();
+
+    await db.delete(
+      'role_permissions',
+      where: 'role_id = ?',
+      whereArgs: [roleId],
+    );
+
+    for (final code in codes) {
+      PermissionService.instance.revokePermissionFromRole(roleId, code);
+    }
+    return codes;
+  }
 }
