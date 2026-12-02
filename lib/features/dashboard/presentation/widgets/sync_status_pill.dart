@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:attendance_app/core/models/sync_queue_item.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
