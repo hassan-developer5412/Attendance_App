@@ -1,10 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Integration-style tests for [RoleRepository].
@@ -21,12 +23,20 @@ void main() {
   setUp(() async {
     // Open an in-memory database fresh for each test.
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV9.execute(db);
     dbHelper = DatabaseHelper.forTesting(db);
     repo = RoleRepository(dbHelper: dbHelper);
+
+    PermissionService.instance.reset();
+    final adminRole = await repo.getByCode('admin');
+    PermissionService.instance.loadRoles(await repo.getAll());
+    PermissionService.instance.assignRoleToUser('u_admin', adminRole!.id);
+    PermissionService.instance.currentUserId = 'u_admin';
   });
 
   tearDown(() async {
+    PermissionService.instance.reset();
     await db.close();
   });
 

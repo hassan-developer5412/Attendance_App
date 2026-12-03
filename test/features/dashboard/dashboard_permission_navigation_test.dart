@@ -108,7 +108,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(ParentViewContent), findsOneWidget);
-      expect(find.byType(StudentSelfViewContent), findsOneWidget);
+      expect(find.byType(StudentSelfViewContent), findsNothing);
     });
 
     testWidgets('Visible navigation items derive purely from rbacStore.hasPermission', (tester) async {

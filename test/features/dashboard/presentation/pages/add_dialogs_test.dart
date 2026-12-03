@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/subject_repository.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
@@ -193,8 +196,32 @@ class _FakeSubjectRepo extends SubjectRepository {
 
 void main() {
   late InstituteStore store;
+  late RBACStore rbac;
 
   setUp(() async {
+    // Reset the global permission service so each test starts from a clean,
+    // unauthenticated state, then populate the RBACStore with the permissions
+    // required by the PermissionGuard-wrapped "Add ..." buttons.
+    PermissionService.instance.reset();
+    rbac = RBACStore();
+
+    final adminRole = Role(
+      id: 'rbac_admin',
+      name: 'Admin',
+      code: 'admin',
+      isInstituteWide: true,
+    );
+    PermissionService.instance.loadRoles([adminRole]);
+    for (final permission in <String>[
+      PermissionCodes.classManage,
+      PermissionCodes.teacherCreate,
+      PermissionCodes.studentCreate,
+    ]) {
+      PermissionService.instance.grantPermissionToRole(adminRole.id, permission);
+    }
+    PermissionService.instance.assignRoleToUser('u1', adminRole.id);
+    PermissionService.instance.currentUserId = 'u1';
+
     store = InstituteStore(
       classRepository: _FakeClassRepo(),
       facultyRepository: _FakeFacultyRepo(),
@@ -207,9 +234,12 @@ void main() {
   Widget wrap(Widget child) {
     return ChangeNotifierProvider<InstituteStore>.value(
       value: store,
-      child: MaterialApp(
-        theme: AppTheme.light,
-        home: Scaffold(body: child),
+      child: ChangeNotifierProvider<RBACStore>.value(
+        value: rbac,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: child),
+        ),
       ),
     );
   }

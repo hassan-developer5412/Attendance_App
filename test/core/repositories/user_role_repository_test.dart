@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Tests for [UserRoleRepository].
@@ -21,9 +23,22 @@ void main() {
     await SchemaMigrationV9.execute(db);
     dbHelper = DatabaseHelper.forTesting(db);
     repo = UserRoleRepository(dbHelper: dbHelper);
+
+    PermissionService.instance.reset();
+    PermissionService.instance.loadRoles([
+      Role(
+        id: 'admin_role',
+        name: 'Admin',
+        code: 'admin',
+        isInstituteWide: true,
+      ),
+    ]);
+    PermissionService.instance.assignRoleToUser('u_admin', 'admin_role');
+    PermissionService.instance.currentUserId = 'u_admin';
   });
 
   tearDown(() async {
+    PermissionService.instance.reset();
     await db.close();
   });
 

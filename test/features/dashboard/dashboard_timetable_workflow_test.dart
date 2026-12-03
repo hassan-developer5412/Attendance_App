@@ -292,6 +292,12 @@ void main() {
         final instituteStore = createTestInstituteStore();
         await instituteStore.init();
 
+        // Scope the teacher to their department so InstituteStore.teachers
+        // returns the linked teacher (department-scoped fail-closed lookup).
+        PermissionService.instance.currentUserId = teacherUser.id;
+        PermissionService.instance.setUserDepartments(
+            teacherUser.id, [testDept.id]);
+
         final timetableStore = TimetableStore(
           repository: _FakeTimetableRepository([testSlot]),
         );
@@ -447,6 +453,8 @@ void main() {
         PermissionService.instance
             .assignRoleToUser(teacherUser.id, teacherRole.id);
         PermissionService.instance.currentUserId = teacherUser.id;
+        PermissionService.instance.setUserDepartments(
+            teacherUser.id, [testDept.id]);
 
         final authStore = _FakeAuthStore(user: teacherUser);
         final rbacStore = RBACStore();

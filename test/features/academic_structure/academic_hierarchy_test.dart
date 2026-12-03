@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/academic_session_repository.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
@@ -11,8 +12,10 @@ import 'package:attendance_app/core/repositories/department_repository.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/subject_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 
 void main() {
   setUpAll(() {
@@ -32,8 +35,36 @@ void main() {
     late AttendanceRepository attendanceRepo;
     late InstituteStore instituteStore;
     late AttendanceStore attendanceStore;
+    late RBACStore rbacStore;
 
     setUp(() async {
+      PermissionService.instance.reset();
+      rbacStore = RBACStore();
+      final adminRole = Role(
+        id: 'r_admin',
+        name: 'Administrator',
+        code: 'admin',
+        isInstituteWide: true,
+      );
+      PermissionService.instance.loadRoles([adminRole]);
+      for (final code in const [
+        PermissionCodes.classManage,
+        PermissionCodes.teacherCreate,
+        PermissionCodes.teacherEdit,
+        PermissionCodes.teacherView,
+        PermissionCodes.studentCreate,
+        PermissionCodes.studentEdit,
+        PermissionCodes.studentView,
+        PermissionCodes.attendanceView,
+        PermissionCodes.attendanceMark,
+        PermissionCodes.attendanceEdit,
+      ]) {
+        PermissionService.instance.grantPermissionToRole(adminRole.id, code);
+      }
+      PermissionService.instance.assignRoleToUser('u_admin', adminRole.id);
+      PermissionService.instance.currentUserId = 'u_admin';
+      rbacStore.isLoaded = true;
+
       db = await databaseFactory.openDatabase(inMemoryDatabasePath);
       await FreshDatabaseCreator.createAndSeed(db);
 
@@ -60,6 +91,8 @@ void main() {
     });
 
     tearDown(() async {
+      rbacStore.clear();
+      PermissionService.instance.reset();
       await db.close();
     });
 

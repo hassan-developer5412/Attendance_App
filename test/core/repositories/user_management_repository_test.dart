@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 
@@ -23,6 +24,15 @@ void main() {
     dbHelper = DatabaseHelper.forTesting(db);
     userRepo = UserRepository(dbHelper: dbHelper);
     PermissionService.instance.reset();
+    final adminRole = Role(
+      id: 'r_admin',
+      name: 'Administrator',
+      code: 'admin',
+      isInstituteWide: true,
+    );
+    PermissionService.instance.loadRoles([adminRole]);
+    PermissionService.instance.assignRoleToUser('u_admin', adminRole.id);
+    PermissionService.instance.currentUserId = 'u_admin';
   });
 
   tearDown(() async {

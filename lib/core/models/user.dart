@@ -172,7 +172,6 @@ class User {
       'is_deleted': isDeleted,
       // Canonical profile columns consolidated onto public.users so
       // SyncService only pulls/pushes user records from one table.
-      'roll_no': rollNo,
       'employee_id': employeeId,
       'is_suspended': isSuspended,
       'suspended_at': suspendedAt,

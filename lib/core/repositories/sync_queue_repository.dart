@@ -27,6 +27,9 @@ class SyncQueueRepository {
   static const int _maxBackoffSeconds = 3600;
 
   /// Enqueues a sync operation for an entity.
+  /// All database operations run inside a transaction so that the active
+  /// [Transaction] object (`txn`) is used instead of the main [Database]
+  /// handle, preventing SQLite lock contention.
   Future<void> enqueue({
     required String entityType,
     required String entityId,
@@ -40,7 +43,9 @@ class SyncQueueRepository {
       operation: operation,
       payload: payload,
     );
-    await db.insert('sync_queue', item.toMap());
+    await db.transaction((txn) async {
+      await txn.insert('sync_queue', item.toMap());
+    });
   }
 
   /// Enqueues a `DELETE` sync operation for an entity so the deletion

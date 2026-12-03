@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
@@ -26,6 +27,7 @@ void main() {
   setUp(() async {
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
+    await SchemaMigrationV9.execute(db);
     dbHelper = DatabaseHelper.forTesting(db);
 
     studentRepo = StudentRepository(dbHelper: dbHelper);

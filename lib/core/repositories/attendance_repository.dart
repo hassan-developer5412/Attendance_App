@@ -312,6 +312,13 @@ class AttendanceRepository {
       }
     }
 
+    final sessionDate = sessionRows.isNotEmpty
+        ? sessionRows.first['session_date'] as String?
+        : null;
+    final recordDate = (sessionDate != null && sessionDate.isNotEmpty)
+        ? sessionDate
+        : AppDateUtils.dateKey(DateTime.now());
+
     final now = DateTime.now().toUtc().toIso8601String();
     if (existing.isNotEmpty) {
       await db.update(
@@ -330,7 +337,7 @@ class AttendanceRepository {
         'id': UuidUtils.deterministic('attendance_records', '$sessionId|$studentId'),
         'session_id': sessionId,
         'student_id': studentId,
-        'date': AppDateUtils.dateKey(DateTime.now()),
+        'date': recordDate,
         'status': status.name,
         if (checkInTime != null) 'check_in_time': checkInTime.toUtc().toIso8601String(),
         'created_at': now,
@@ -650,9 +657,24 @@ class AttendanceRepository {
   Future<List<Map<String, dynamic>>> getSubjectSessionHistory(String subjectId) async {
     final db = await _dbHelper.database;
     final rows = await db.rawQuery('''
-      SELECT s.id, s.session_date, s.remarks
+      SELECT
+        s.id,
+        s.session_date,
+        s.session_date AS sessionDate,
+        s.department_id AS departmentId,
+        s.created_at AS createdAt,
+        s.remarks,
+        COUNT(r.id) AS totalMarked,
+        SUM(CASE WHEN r.status = 'present' THEN 1 ELSE 0 END) AS presentCount,
+        SUM(CASE WHEN r.status = 'late' THEN 1 ELSE 0 END) AS lateCount,
+        SUM(CASE WHEN r.status = 'absent' THEN 1 ELSE 0 END) AS absentCount,
+        SUM(CASE WHEN r.status = 'leave' THEN 1 ELSE 0 END) AS leaveCount,
+        (SUM(CASE WHEN r.status IN ('present','late') THEN 1 ELSE 0 END) * 100.0)
+          / NULLIF(COUNT(r.id), 0) AS attendanceRate
       FROM attendance_sessions s
+      LEFT JOIN attendance_records r ON r.session_id = s.id AND r.is_deleted = 0
       WHERE s.subject_id = ? AND s.is_deleted = 0
+      GROUP BY s.id
       ORDER BY s.session_date DESC;
     ''', [subjectId]);
     return rows;
@@ -704,9 +726,20 @@ class AttendanceRepository {
   Future<List<Map<String, dynamic>>> getStudentAttendanceBySubject(String studentId) async {
     final db = await _dbHelper.database;
     final rows = await db.rawQuery('''
-      SELECT sub.id AS subjectId, sub.name AS subjectName,
+      SELECT
+        sub.id AS subjectId,
+        sub.name AS subjectName,
+        sub.code AS subjectCode,
+        sub.subject_type AS subjectType,
         COUNT(*) AS totalSessions,
-        SUM(CASE WHEN r.status IN ('present','late') THEN 1 ELSE 0 END) AS attended
+        SUM(CASE WHEN r.status = 'present' THEN 1 ELSE 0 END) AS presentCount,
+        SUM(CASE WHEN r.status = 'late' THEN 1 ELSE 0 END) AS lateCount,
+        SUM(CASE WHEN r.status IN ('present','late') THEN 1 ELSE 0 END) AS attended,
+        SUM(CASE WHEN r.status IN ('present','late') THEN 1 ELSE 0 END) AS attendedCount,
+        SUM(CASE WHEN r.status = 'absent' THEN 1 ELSE 0 END) AS absentCount,
+        SUM(CASE WHEN r.status = 'leave' THEN 1 ELSE 0 END) AS leaveCount,
+        (SUM(CASE WHEN r.status IN ('present','late') THEN 1 ELSE 0 END) * 100.0)
+          / NULLIF(COUNT(*), 0) AS attendanceRate
       FROM attendance_records r
       JOIN attendance_sessions s ON r.session_id = s.id AND s.is_deleted = 0
       JOIN subjects sub ON s.subject_id = sub.id
@@ -719,7 +752,7 @@ class AttendanceRepository {
   Future<List<Map<String, dynamic>>> getDetailedAttendanceForStudent(String studentId) async {
     final db = await _dbHelper.database;
     final rows = await db.rawQuery('''
-      SELECT r.*, s.session_date, sub.name AS subject_name
+      SELECT r.*, s.session_date, sub.name AS subject_name, sub.code AS subject_code
       FROM attendance_records r
       JOIN attendance_sessions s ON r.session_id = s.id AND s.is_deleted = 0
       JOIN subjects sub ON s.subject_id = sub.id

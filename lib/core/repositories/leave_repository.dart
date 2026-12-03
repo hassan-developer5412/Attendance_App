@@ -15,7 +15,7 @@ class LeaveRepository {
 
   static bool _schemaEnsured = false;
 
-  Future<void> _ensureSchema(Database db) async {
+  Future<void> _ensureSchema(DatabaseExecutor db) async {
     if (_schemaEnsured) return;
     await MigrationHelpers.addColumnIfNotExists(
       db,
@@ -216,7 +216,6 @@ class LeaveRepository {
     }
 
     final db = await _dbHelper.database;
-    await _ensureSchema(db);
     final now = DateTime.now().toUtc().toIso8601String();
     final rowMap = {
       'id': request.id,
@@ -234,7 +233,13 @@ class LeaveRepository {
       'sync_status': 'PENDING',
       'is_deleted': 0,
     };
-    await db.insert('leave_requests', rowMap);
+    // Run schema check and insert inside a transaction so that the active
+    // Transaction object (`txn`) is used instead of the main Database handle,
+    // preventing SQLite lock contention during concurrent writes.
+    await db.transaction((txn) async {
+      await _ensureSchema(txn);
+      await txn.insert('leave_requests', rowMap);
+    });
     SyncService.instance.schedulePush(
       'leave_requests',
       idColumn: 'id',

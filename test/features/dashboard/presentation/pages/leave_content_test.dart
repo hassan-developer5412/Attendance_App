@@ -2,10 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/leave_content.dart';
 
 class _FakeLeaveRepo extends LeaveRepository {
@@ -49,6 +53,7 @@ void main() {
   late _FakeLeaveRepo fakeRepo;
   late LeaveStore leaveStore;
   late AuthStore authStore;
+  late RBACStore rbacStore;
 
   setUp(() async {
     fakeRepo = _FakeLeaveRepo();
@@ -104,6 +109,31 @@ void main() {
     await leaveStore.loadAll();
 
     authStore = AuthStore();
+
+    // Configure RBAC so the current user holds institute-wide leave view and
+    // approve permissions. Without this, PermissionGuard fails closed and the
+    // Apply Leave / Approve / Reject buttons are hidden, and LeaveStore.requests
+    // returns an empty list (fail-closed when no user is authenticated).
+    PermissionService.instance.reset();
+    final adminRole = Role(
+      id: 'r_admin',
+      name: 'Administrator',
+      code: 'admin',
+      isInstituteWide: true,
+    );
+    PermissionService.instance.loadRoles([adminRole]);
+    PermissionService.instance.grantPermissionToRole(
+        adminRole.id, PermissionCodes.leaveView);
+    PermissionService.instance.grantPermissionToRole(
+        adminRole.id, PermissionCodes.leaveApprove);
+    PermissionService.instance.assignRoleToUser('admin_user_1', adminRole.id);
+    PermissionService.instance.currentUserId = 'admin_user_1';
+
+    rbacStore = RBACStore();
+  });
+
+  tearDown(() {
+    PermissionService.instance.reset();
   });
 
   Widget createWidgetUnderTest() {
@@ -111,6 +141,7 @@ void main() {
       providers: [
         ChangeNotifierProvider<LeaveStore>.value(value: leaveStore),
         ChangeNotifierProvider<AuthStore>.value(value: authStore),
+        ChangeNotifierProvider<RBACStore>.value(value: rbacStore),
       ],
       child: const MaterialApp(
         home: Scaffold(

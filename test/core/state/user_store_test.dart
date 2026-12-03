@@ -4,8 +4,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
+import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 
 void main() {
@@ -13,6 +17,7 @@ void main() {
   late Database db;
   late UserRepository userRepo;
   late UserStore userStore;
+  late RBACStore rbacStore;
 
   setUpAll(() async {
     sqfliteFfiInit();
@@ -26,9 +31,41 @@ void main() {
     userRepo = UserRepository(dbHelper: dbHelper);
     userStore = UserStore(userRepository: userRepo);
     PermissionService.instance.reset();
+
+    // Seed an active Admin user and load RBAC grants for authenticated operations.
+    const adminId = 'admin_test_id';
+    final now = DateTime.now().toIso8601String();
+    await db.insert('users', {
+      'id': adminId,
+      'username': 'admin_test',
+      'display_name': 'Test Admin',
+      'password_hash': 'hash',
+      'role': 'admin',
+      'is_suspended': 0,
+      'is_deleted': 0,
+      'created_at': now,
+      'updated_at': now,
+    });
+    await db.insert('user_roles', {
+      'id': 'ur_admin_test',
+      'user_id': adminId,
+      'role_id': 'role_admin',
+      'is_deleted': 0,
+      'created_at': now,
+      'updated_at': now,
+    });
+
+    rbacStore = RBACStore(
+      roleRepository: RoleRepository(dbHelper: dbHelper),
+      userRoleRepository: UserRoleRepository(dbHelper: dbHelper),
+      permissionRepository: PermissionRepository(dbHelper: dbHelper),
+      userRepository: userRepo,
+    );
+    await rbacStore.loadForUser(adminId);
   });
 
   tearDown(() async {
+    rbacStore.clear();
     PermissionService.instance.reset();
     await db.close();
   });

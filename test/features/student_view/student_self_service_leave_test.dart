@@ -20,6 +20,7 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/leave_content.dart';
 import 'package:attendance_app/features/student_view/presentation/student_self_view_content.dart';
+import 'package:sqflite_common/utils/utils.dart' show setLockWarningInfo;
 
 void main() {
   late Database sharedDb;
@@ -33,6 +34,11 @@ void main() {
     await FreshDatabaseCreator.createAndSeed(sharedDb);
     DatabaseHelper.setTestDatabase(sharedDb);
     dbHelper = DatabaseHelper.forTesting(sharedDb);
+    // Disable sqflite's lock-watchdog warning: the test pump advances
+    // simulated time by 11 seconds which exceeds the default 10-second
+    // lock warning threshold, even though all DB operations complete in
+    // milliseconds with no actual lock contention.
+    setLockWarningInfo(callback: () {});
   });
 
   tearDownAll(() async {

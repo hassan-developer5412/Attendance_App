@@ -4,15 +4,19 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/models/permission.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 
 void main() {
   late DatabaseHelper dbHelper;
   late Database db;
   late AttendanceRepository attendanceRepo;
   late StudentRepository studentRepo;
+  late RBACStore rbacStore;
 
   setUpAll(() async {
     sqfliteFfiInit();
@@ -26,12 +30,80 @@ void main() {
     attendanceRepo = AttendanceRepository(dbHelper: dbHelper);
     studentRepo = StudentRepository(dbHelper: dbHelper);
     PermissionService.instance.reset();
+    rbacStore = RBACStore();
   });
 
   tearDown(() async {
+    rbacStore.clear();
     PermissionService.instance.reset();
     await db.close();
   });
+
+  void signInAsRole({
+    required String userId,
+    required String roleId,
+    required String roleName,
+    required String roleCode,
+    required bool isInstituteWide,
+    required List<String> permissions,
+  }) {
+    final role = Role(
+      id: roleId,
+      name: roleName,
+      code: roleCode,
+      isInstituteWide: isInstituteWide,
+    );
+    PermissionService.instance.loadRoles([role]);
+    for (final code in permissions) {
+      PermissionService.instance.grantPermissionToRole(role.id, code);
+    }
+    PermissionService.instance.assignRoleToUser(userId, role.id);
+    PermissionService.instance.currentUserId = userId;
+    rbacStore.isLoaded = true;
+  }
+
+  void signInAsAdmin() {
+    signInAsRole(
+      userId: 'u_admin',
+      roleId: 'r_admin',
+      roleName: 'Administrator',
+      roleCode: 'admin',
+      isInstituteWide: true,
+      permissions: const [
+        PermissionCodes.attendanceEdit,
+        PermissionCodes.attendanceMark,
+        PermissionCodes.attendanceView,
+      ],
+    );
+  }
+
+  void signInAsTeacher() {
+    signInAsRole(
+      userId: 'u_teacher',
+      roleId: 'r_teacher',
+      roleName: 'Teacher',
+      roleCode: 'teacher',
+      isInstituteWide: false,
+      permissions: const [
+        PermissionCodes.attendanceMark,
+        PermissionCodes.attendanceView,
+      ],
+    );
+  }
+
+  void signInAsStudent() {
+    signInAsRole(
+      userId: 'u_student',
+      roleId: 'r_student',
+      roleName: 'Student',
+      roleCode: 'student',
+      isInstituteWide: false,
+      permissions: const [
+        PermissionCodes.attendanceView,
+        PermissionCodes.studentView,
+      ],
+    );
+  }
 
   group('Attendance Correction & Locking UI/Logic', () {
     test('isSessionLocked returns false for fresh session (<24h)', () async {
@@ -147,7 +219,8 @@ void main() {
         'institute_id': AppConstants.defaultInstituteId,
       });
 
-      // Override is true -> must succeed
+      // Override is true -> must succeed for authorized HOD/Admin
+      signInAsAdmin();
       await attendanceRepo.upsertAttendanceForSession(
         sessionId: 'sess_locked_admin',
         studentId: 'std_override',
@@ -209,13 +282,15 @@ void main() {
         'institute_id': AppConstants.defaultInstituteId,
       });
 
+      signInAsTeacher();
       await attendanceRepo.upsertAttendanceForSession(
         sessionId: 'sess_algo_1',
         studentId: 'std_self',
         status: AttendanceStatus.present,
       );
 
-      // Verify getDetailedAttendanceForStudent
+      // Verify getDetailedAttendanceForStudent as student
+      signInAsStudent();
       final detailedRecords = await attendanceRepo.getDetailedAttendanceForStudent('std_self');
       expect(detailedRecords.isNotEmpty, isTrue);
       expect(detailedRecords.first['status'], equals('present'));
