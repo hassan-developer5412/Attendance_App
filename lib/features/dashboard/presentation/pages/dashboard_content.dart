@@ -19,6 +19,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/notice_form_dialog.dart';
 
 /// Dashboard overview page driven entirely by real database data and academic hierarchy stats.
@@ -279,31 +280,50 @@ class _DashboardContentState extends State<DashboardContent> {
                 const SizedBox(height: 18),
               ],
 
-              // Today's summary label
+              // Today's summary label & Quick Actions
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Live Overview',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        'Live Overview',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
+                      PermissionGuard(
+                        permission: PermissionCodes.testManage,
+                        fallback: const SizedBox.shrink(),
+                        child: FilledButton.icon(
+                          key: const ValueKey('dashboard_schedule_test_button'),
+                          onPressed: () => showScheduledTestFormDialog(context),
+                          icon: const Icon(Icons.assignment_add, size: 18),
+                          label: const Text('Schedule Test'),
                         ),
                       ),
-                      Text(
-                        DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                      IconButton(
+                        onPressed: _loadDashboardData,
+                        icon: const Icon(Icons.refresh_rounded),
+                        tooltip: 'Refresh data',
                       ),
                     ],
-                  ),
-                  IconButton(
-                    onPressed: _loadDashboardData,
-                    icon: const Icon(Icons.refresh_rounded),
-                    tooltip: 'Refresh data',
                   ),
                 ],
               ),

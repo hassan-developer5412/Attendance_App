@@ -1,0 +1,184 @@
+import 'package:flutter/foundation.dart';
+
+import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/repositories/scheduled_test_repository.dart';
+
+/// Manages scheduled class tests and exams backed by [ScheduledTestRepository].
+///
+/// Reading cached tests works fully offline via SQLite, while publishing,
+/// updating, rescheduling, cancelling, or deleting a test delegates to
+/// [ScheduledTestRepository], which enforces RBAC and connectivity/Supabase
+/// readiness before persisting.
+class ScheduledTestStore extends ChangeNotifier {
+  ScheduledTestStore({ScheduledTestRepository? repository})
+      : _repository = repository ?? ScheduledTestRepository();
+
+  final ScheduledTestRepository _repository;
+
+  final List<ScheduledTestWithTopics> _tests = [];
+
+  /// All non-deleted tests with their linked topic IDs and titles.
+  List<ScheduledTestWithTopics> get testsWithTopics => List.unmodifiable(_tests);
+
+  /// All non-deleted [ScheduledTest] items.
+  List<ScheduledTest> get tests =>
+      List.unmodifiable(_tests.map((item) => item.test));
+
+  /// Returns the [ScheduledTestWithTopics] matching [id], or null if not found.
+  ScheduledTestWithTopics? testById(String id) {
+    if (id.isEmpty) return null;
+    for (final item in _tests) {
+      if (item.test.id == id) return item;
+    }
+    return null;
+  }
+
+  /// Active tests for [classId], ordered by date and start time.
+  List<ScheduledTestWithTopics> testsForClass(String classId) {
+    return _tests
+        .where((item) => !item.test.isDeleted && item.test.classId == classId)
+        .toList();
+  }
+
+  /// Active tests for [subjectId], ordered by date and start time.
+  List<ScheduledTestWithTopics> testsForSubject(String subjectId) {
+    return _tests
+        .where(
+          (item) => !item.test.isDeleted && item.test.subjectId == subjectId,
+        )
+        .toList();
+  }
+
+  /// Active tests for [teacherId], ordered by date and start time.
+  List<ScheduledTestWithTopics> testsForTeacher(String teacherId) {
+    return _tests
+        .where(
+          (item) => !item.test.isDeleted && item.test.teacherId == teacherId,
+        )
+        .toList();
+  }
+
+  /// Non-cancelled tests on or after today's ISO date (`YYYY-MM-DD`).
+  List<ScheduledTestWithTopics> upcomingTests({
+    String? classId,
+    String? subjectId,
+    String? teacherId,
+    DateTime? now,
+  }) {
+    final current = now ?? DateTime.now();
+    final todayIso =
+        '${current.year.toString().padLeft(4, '0')}-'
+        '${current.month.toString().padLeft(2, '0')}-'
+        '${current.day.toString().padLeft(2, '0')}';
+
+    return _tests.where((item) {
+      final test = item.test;
+      if (test.isDeleted || test.status == TestStatus.cancelled) return false;
+      if (test.testDate.compareTo(todayIso) < 0) return false;
+      if (classId != null && test.classId != classId) return false;
+      if (subjectId != null && test.subjectId != subjectId) return false;
+      if (teacherId != null && test.teacherId != teacherId) return false;
+      return true;
+    }).toList();
+  }
+
+  /// Loads all non-deleted tests and their attached topics from SQLite.
+  Future<void> init() async {
+    final loaded = await _repository.getAllWithTopics();
+    _tests
+      ..clear()
+      ..addAll(loaded);
+    notifyListeners();
+  }
+
+  /// Alias for [init], used when refreshing after a sync pull.
+  Future<void> reload() => init();
+
+  /// Creates and publishes a new scheduled test with optional [topicIds].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<ScheduledTest> createTest({
+    required String instituteId,
+    String? academicSessionId,
+    required String classId,
+    required String subjectId,
+    required String teacherId,
+    required TestType testType,
+    required String title,
+    required String testDate,
+    String? startTime,
+    double? totalMarks,
+    double? passingMarks,
+    String? instructions,
+    List<String> topicIds = const [],
+  }) async {
+    final test = ScheduledTest(
+      instituteId: instituteId,
+      academicSessionId: academicSessionId,
+      classId: classId,
+      subjectId: subjectId,
+      teacherId: teacherId,
+      testType: testType,
+      title: title.trim(),
+      testDate: testDate,
+      startTime: startTime?.trim(),
+      totalMarks: totalMarks,
+      passingMarks: passingMarks,
+      instructions: instructions?.trim(),
+    );
+    await _repository.insert(test, topicIds);
+    await init();
+    return test;
+  }
+
+  /// Updates an existing test and replaces its linked [topicIds].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> updateTest(ScheduledTest updated, List<String> topicIds) async {
+    await _repository.update(updated, topicIds);
+    await init();
+  }
+
+  /// Reschedules [testId] to [newDate] and [newStartTime].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> rescheduleTest(
+    String testId,
+    String newDate,
+    String? newStartTime, {
+    TestStatus status = TestStatus.postponed,
+  }) async {
+    await _repository.reschedule(
+      testId,
+      newDate,
+      newStartTime,
+      status: status,
+    );
+    await init();
+  }
+
+  /// Cancels [testId] by setting its status to [TestStatus.cancelled].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> cancelTest(String testId) async {
+    await _repository.cancel(testId);
+    await init();
+  }
+
+  /// Updates the status of [testId].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> updateTestStatus(String testId, TestStatus status) async {
+    await _repository.updateStatus(testId, status);
+    await init();
+  }
+
+  /// Soft-deletes [id].
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> deleteTest(String id) async {
+    await _repository.softDelete(id);
+    _tests.removeWhere((item) => item.test.id == id);
+    notifyListeners();
+  }
+}

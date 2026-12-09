@@ -5,8 +5,11 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/subject_outline_page.dart';
 
 /// Page that lists subjects for a given class and lets the user add or remove them.
 class SubjectsContent extends StatefulWidget {
@@ -118,10 +121,17 @@ class _SubjectsContentState extends State<SubjectsContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final store = context.watch<InstituteStore>();
+    final rbacStore = context.watch<RBACStore>();
+    final syllabusStore = context.watch<SyllabusStore>();
     final subjects = store.subjectsForClass(widget.schoolClass.id);
     final dept = store.departmentById(widget.schoolClass.departmentId);
     final session =
         store.academicSessionById(widget.schoolClass.academicSessionId);
+
+    /// Whether the current user may open a subject's course outline (read or
+    /// manage permission).
+    final canViewOutline = rbacStore.hasPermission(PermissionCodes.syllabusView) ||
+        rbacStore.hasPermission(PermissionCodes.syllabusManage);
 
     return Scaffold(
       appBar: AppBar(
@@ -287,9 +297,20 @@ class _SubjectsContentState extends State<SubjectsContent> {
                         itemCount: subjects.length,
                         itemBuilder: (context, index) {
                           final subject = subjects[index];
+                          final subjectChapters =
+                              syllabusStore.chaptersForSubject(subject.id);
+                          final subjectTopics =
+                              syllabusStore.topicsForSubject(subject.id);
+                          final coveredPct = subjectTopics.isEmpty
+                              ? 0
+                              : (syllabusStore
+                                      .completionRatioForSubject(subject.id) *
+                                  100)
+                                  .round();
                           return Card(
                             margin: const EdgeInsets.symmetric(vertical: 6),
                             child: ListTile(
+                              onTap: canViewOutline ? () => _openCourseOutline(subject) : null,
                               leading: CircleAvatar(
                                 backgroundColor:
                                     colorScheme.secondaryContainer,
@@ -359,22 +380,43 @@ class _SubjectsContentState extends State<SubjectsContent> {
                                           style: const TextStyle(fontSize: 10),
                                         ),
                                       ),
+                                    Text(
+                                      '${subjectChapters.length} Chapters • ${subjectTopics.length} Topics • $coveredPct% Covered',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                      ),
                                   ],
                                 ),
                               ),
-                              trailing: PermissionGuard(
-                                permission: PermissionCodes.classManage,
-                                departmentId: widget.schoolClass.departmentId,
-                                fallback: const SizedBox.shrink(),
-                                child: IconButton(
-                                  tooltip: 'Delete subject',
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: colorScheme.error,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  PermissionGuard(
+                                    permission: PermissionCodes.syllabusView,
+                                    child: IconButton(
+                                      tooltip: 'Course Outline',
+                                      icon: const Icon(Icons.description_rounded),
+                                      onPressed: () =>
+                                          _openCourseOutline(subject),
+                                    ),
                                   ),
-                                  onPressed: () =>
-                                      _confirmDelete(store, subject),
-                                ),
+                                  const SizedBox(width: 6),
+                                  PermissionGuard(
+                                    permission: PermissionCodes.classManage,
+                                    departmentId: widget.schoolClass.departmentId,
+                                    fallback: const SizedBox.shrink(),
+                                    child: IconButton(
+                                      tooltip: 'Delete subject',
+                                      icon: Icon(
+                                        Icons.delete_outline_rounded,
+                                        color: colorScheme.error,
+                                      ),
+                                      onPressed: () =>
+                                          _confirmDelete(store, subject),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           );
@@ -384,6 +426,14 @@ class _SubjectsContentState extends State<SubjectsContent> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  void _openCourseOutline(Subject subject) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SubjectOutlinePage(subject: subject),
       ),
     );
   }

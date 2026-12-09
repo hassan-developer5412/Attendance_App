@@ -8,6 +8,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart
 import 'package:attendance_app/core/database/migrations/schema_migration_v10.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v11.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v12.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v13.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -35,7 +36,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 12,
+      version: 13,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -172,6 +173,13 @@ class DatabaseHelper {
       // v12 adds the `timetable_slots` table and seeds timetable.view /
       // timetable.manage RBAC permissions with their role grants.
       await SchemaMigrationV12.execute(db);
+      await MigrationHelpers.seedRolesAndPermissions(db);
+    }
+    if (oldVersion < 13) {
+      // v13 adds Course Outline & Test Scheduling:
+      // subject_chapters, subject_topics, scheduled_tests, scheduled_test_topics
+      // plus syllabus.view/manage and test.view/manage RBAC permissions.
+      await SchemaMigrationV13.execute(db);
       await MigrationHelpers.seedRolesAndPermissions(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');

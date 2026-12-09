@@ -18,6 +18,7 @@ import 'package:attendance_app/features/dashboard/presentation/pages/reports_con
 import 'package:attendance_app/features/dashboard/presentation/pages/settings_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/students_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/teachers_content.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/timetable_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/sync_status_pill.dart';
 import 'package:attendance_app/features/parent_view/presentation/parent_view_content.dart';
@@ -41,6 +42,7 @@ class DashboardShell extends StatefulWidget {
         'dashboard',
         'attendance',
         'timetable',
+        'tests_exams',
         'classes',
         'students',
         'leave',
@@ -51,6 +53,7 @@ class DashboardShell extends StatefulWidget {
         'dashboard',
         'attendance',
         'timetable',
+        'tests_exams',
         'classes',
         'teachers',
         'students',
@@ -64,6 +67,7 @@ class DashboardShell extends StatefulWidget {
       'dashboard',
       'attendance',
       'timetable',
+      'tests_exams',
       'classes',
       'teachers',
       'students',
@@ -111,6 +115,7 @@ class _DashboardShellState extends State<DashboardShell> {
     PermissionCodes.feeView,
     PermissionCodes.feeManage,
     PermissionCodes.timetableManage,
+    PermissionCodes.testManage,
     PermissionCodes.noticeManage,
   ];
 
@@ -191,6 +196,15 @@ class _DashboardShellState extends State<DashboardShell> {
         label: 'Timetable',
         permission: PermissionCodes.timetableView,
         builder: () => const TimetableContent(),
+      ),
+      _MenuItem(
+        id: 'tests_exams',
+        icon: Icons.assignment_rounded,
+        label: 'Tests & Exams',
+        permissionCheck: (rbac) =>
+            rbac.hasPermission(PermissionCodes.testManage) ||
+            rbac.hasPermission(PermissionCodes.testView),
+        builder: () => const TestsManagementPage(),
       ),
       _MenuItem(
         id: 'classes',

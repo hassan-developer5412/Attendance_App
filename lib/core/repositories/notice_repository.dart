@@ -28,6 +28,26 @@ class NoticeRepository {
     }
   }
 
+  /// Throws [PermissionDeniedException] unless the current user can manage
+  /// either notices or scheduled tests (allowing teachers to auto-publish
+  /// notices when scheduling, rescheduling, or cancelling tests).
+  void _requireNoticeOrTestManage({String? departmentId}) {
+    final canManageNotice = PermissionService.instance.hasPermission(
+      PermissionCodes.noticeManage,
+      departmentId: departmentId,
+    );
+    final canManageTest = PermissionService.instance.hasPermission(
+      PermissionCodes.testManage,
+      departmentId: departmentId,
+    );
+    if (!canManageNotice && !canManageTest) {
+      throw PermissionDeniedException(
+        PermissionCodes.testManage,
+        departmentId: departmentId,
+      );
+    }
+  }
+
   /// Returns all non-deleted notices sorted pinned-first, then newest-first.
   Future<List<Notice>> getAll({bool includeDeleted = false}) async {
     final db = await _dbHelper.database;
@@ -108,6 +128,18 @@ class NoticeRepository {
   /// Inserts [notice] into SQLite and queues a Supabase push.
   Future<Notice> insert(Notice notice) async {
     _requireNoticeManage();
+    return _persistNotice(notice);
+  }
+
+  /// Inserts an auto-generated test/exam [notice] into SQLite and queues a
+  /// Supabase push. Permitted for users holding [PermissionCodes.noticeManage]
+  /// or [PermissionCodes.testManage].
+  Future<Notice> insertTestNotice(Notice notice) async {
+    _requireNoticeOrTestManage(departmentId: notice.departmentId);
+    return _persistNotice(notice);
+  }
+
+  Future<Notice> _persistNotice(Notice notice) async {
     final db = await _dbHelper.database;
     await db.insert('notices', notice.toMap());
     SyncService.instance.schedulePush(

@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
 import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
@@ -27,6 +28,11 @@ void main() {
   setUp(() async {
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
+    // Mirror production onCreate: add the RBAC catalogue tables
+    // (roles, permissions, role_permissions, user_roles, user_departments)
+    // and seed the built-in roles so UserRepository role lookups succeed
+    // during createUser / updateUserRole.
+    await SchemaMigrationV9.execute(db);
     dbHelper = DatabaseHelper.forTesting(db);
     userRepo = UserRepository(dbHelper: dbHelper);
     userStore = UserStore(userRepository: userRepo);
@@ -38,21 +44,34 @@ void main() {
     await db.insert('users', {
       'id': adminId,
       'username': 'admin_test',
+      'email': 'admin_test@gilt.edu.pk',
       'display_name': 'Test Admin',
       'password_hash': 'hash',
       'role': 'admin',
       'is_suspended': 0,
       'is_deleted': 0,
+      'sync_status': 'PENDING',
       'created_at': now,
       'updated_at': now,
     });
+
+    // Grant the seeded built-in admin role so the user.create and
+    // user.manage_roles permission guards pass for the authenticated admin.
+    final adminRoleRow = await db.query(
+      'roles',
+      where: 'code = ? AND is_deleted = 0',
+      whereArgs: ['admin'],
+      limit: 1,
+    );
     await db.insert('user_roles', {
       'id': 'ur_admin_test',
       'user_id': adminId,
-      'role_id': 'role_admin',
-      'is_deleted': 0,
-      'created_at': now,
+      'role_id': adminRoleRow.first['id'],
+      'institute_id': AppConstants.defaultInstituteId,
+      'assigned_at': now,
       'updated_at': now,
+      'sync_status': 'PENDING',
+      'is_deleted': 0,
     });
 
     rbacStore = RBACStore(
@@ -65,9 +84,19 @@ void main() {
   });
 
   tearDown(() async {
-    rbacStore.clear();
+    // setUp may fail partway (e.g. a fixture constraint violation) before
+    // rbacStore / db are assigned, so guard both against that.
+    try {
+      rbacStore.clear();
+    } catch (_) {
+      // rbacStore was never initialized in this setUp.
+    }
     PermissionService.instance.reset();
-    await db.close();
+    try {
+      await db.close();
+    } catch (_) {
+      // db was never opened in this setUp.
+    }
   });
 
   group('UserStore state operations', () {

@@ -40,7 +40,10 @@ class AppConstants {
   ///     `notice.view` and `notice.manage` RBAC permissions.
   /// 12 — Weekly Class & Lab Timetable: `timetable_slots` table with
   ///     `timetable.view` and `timetable.manage` RBAC permissions.
-  static const int databaseVersion = 12;
+  /// 13 — Course Outline & Test Scheduling: `subject_chapters`, `subject_topics`,
+  ///     `scheduled_tests`, `scheduled_test_topics` tables with
+  ///     `syllabus.view/manage` and `test.view/manage` RBAC permissions.
+  static const int databaseVersion = 13;
 
   // Default admin credentials reference. No longer seeded on first launch
   // (fresh installs start with an empty `users` table); retained here so the
@@ -313,6 +316,22 @@ class PermissionCodes {
   /// Grants authority to create, edit, and delete timetable slots
   /// (Admin, Principal, Vice Principal, HOD).
   static const timetableManage = 'timetable.manage';
+
+  // ┌── Course Outline (Syllabus) ─────────────────────────────────────────
+  /// Grants read access to the course outline / syllabus (all roles).
+  static const syllabusView = 'syllabus.view';
+
+  /// Grants authority to create, edit, and delete syllabus chapters and topics
+  /// (Admin, Principal, Vice Principal, HOD, Teacher).
+  static const syllabusManage = 'syllabus.manage';
+
+  // ┌── Test Scheduling ────────────────────────────────────────────────────
+  /// Grants read access to scheduled tests (all roles).
+  static const testView = 'test.view';
+
+  /// Grants authority to create, reschedule, and cancel tests
+  /// (Admin, Principal, Vice Principal, HOD, Teacher).
+  static const testManage = 'test.manage';
 
   // ┌── Settings ──────────────────────────────────────────────────────────
   static const settingManage = 'setting.manage';

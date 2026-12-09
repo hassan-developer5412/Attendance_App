@@ -16,6 +16,8 @@ import 'package:attendance_app/core/state/lab_inventory_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart'; // ADD THIS
+import 'package:attendance_app/core/state/scheduled_test_store.dart';
+import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
@@ -89,6 +91,12 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
     final timetableStore = TimetableStore();
     await timetableStore.init();
 
+    final syllabusStore = SyllabusStore();
+    await syllabusStore.init();
+
+    final scheduledTestStore = ScheduledTestStore();
+    await scheduledTestStore.init();
+
     final attendanceStore = AttendanceStore();
 
     final leaveStore = LeaveStore();
@@ -107,6 +115,8 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
       await labInventoryStore.init();
       await noticeStore.init();
       await timetableStore.init();
+      await syllabusStore.init();
+      await scheduledTestStore.init();
       await leaveStore.loadAll();
       await userStore.loadUsers();
       await rbacStore.refresh();
@@ -130,6 +140,8 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
       labInventoryStore: labInventoryStore,
       noticeStore: noticeStore,
       timetableStore: timetableStore,
+      syllabusStore: syllabusStore,
+      scheduledTestStore: scheduledTestStore,
       attendanceStore: attendanceStore,
       leaveStore: leaveStore,
       rbacStore: rbacStore,
@@ -249,6 +261,8 @@ class AttendanceApp extends StatelessWidget {
     required this.labInventoryStore,
     required this.noticeStore,
     required this.timetableStore,
+    required this.syllabusStore,
+    required this.scheduledTestStore,
     required this.attendanceStore,
     required this.leaveStore,
     required this.rbacStore,
@@ -261,6 +275,8 @@ class AttendanceApp extends StatelessWidget {
   final LabInventoryStore labInventoryStore;
   final NoticeStore noticeStore;
   final TimetableStore timetableStore;
+  final SyllabusStore syllabusStore;
+  final ScheduledTestStore scheduledTestStore;
   final AttendanceStore attendanceStore;
   final LeaveStore leaveStore;
   final RBACStore rbacStore;
@@ -276,6 +292,8 @@ class AttendanceApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: labInventoryStore),
         ChangeNotifierProvider.value(value: noticeStore),
         ChangeNotifierProvider.value(value: timetableStore),
+        ChangeNotifierProvider.value(value: syllabusStore),
+        ChangeNotifierProvider.value(value: scheduledTestStore),
         ChangeNotifierProvider.value(value: attendanceStore),
         ChangeNotifierProvider.value(value: leaveStore),
         ChangeNotifierProvider.value(value: userStore),

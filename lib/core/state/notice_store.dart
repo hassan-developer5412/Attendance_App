@@ -114,6 +114,38 @@ class NoticeStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Creates and persists an auto-generated notice for a test or exam event
+  /// (scheduled, rescheduled, postponed, or cancelled).
+  ///
+  /// Uses [NoticeRepository.insertTestNotice] so teachers holding
+  /// [PermissionCodes.testManage] can publish test notices without full
+  /// [PermissionCodes.noticeManage] privileges.
+  Future<Notice> addTestNotice({
+    required String instituteId,
+    required String title,
+    required String body,
+    required String publishedBy,
+    String? publishedByName,
+    String? targetRole = 'all',
+    String? departmentId,
+    bool isPinned = false,
+  }) async {
+    final notice = Notice(
+      instituteId: instituteId,
+      title: title.trim(),
+      body: body.trim(),
+      publishedBy: publishedBy,
+      publishedByName: publishedByName,
+      targetRole: targetRole,
+      departmentId: departmentId,
+      isPinned: isPinned,
+    );
+    await _repository.insertTestNotice(notice);
+    _notices.insert(0, notice);
+    notifyListeners();
+    return notice;
+  }
+
   /// Persists changes to [updated] and replaces the in-memory copy.
   Future<void> updateNotice(Notice updated) async {
     await _repository.update(updated);

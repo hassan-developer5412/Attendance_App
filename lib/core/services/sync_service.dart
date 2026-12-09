@@ -15,6 +15,8 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/models/subject_outline_models.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/models/sync_queue_item.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -86,11 +88,17 @@ class SyncService with ChangeNotifier {
   /// app configured credentials AND `Supabase.initialize()` succeeded.
   bool get _enabled => SupabaseConfig.isReady;
 
+  /// Public read-only view of whether Supabase is configured and initialized.
+  bool get isEnabled => _enabled;
+
   /// Pushes are only allowed when an authenticated Supabase session exists so
   /// every cloud request carries the signed-in user's JWT (auth.uid()).
   /// We never push anonymously under the anon key.
   bool get _authenticated =>
       _enabled && Supabase.instance.client.auth.currentUser != null;
+
+  /// Public read-only view of whether an authenticated Supabase session exists.
+  bool get isAuthenticated => _authenticated;
 
   /// Current engine lifecycle state: `idle`, `syncing`, `offline`, `error`.
   SyncState get syncState => _state;
@@ -135,6 +143,10 @@ class SyncService with ChangeNotifier {
     'lab_inventory': 'id',
     'notices': 'id',
     'timetable_slots': 'id',
+    'subject_chapters': 'id',
+    'subject_topics': 'id',
+    'scheduled_tests': 'id',
+    'scheduled_test_topics': 'id',
   };
 
   /// Row → Supabase payload converters. Keys double as the list of tables
@@ -157,6 +169,15 @@ class SyncService with ChangeNotifier {
     'lab_inventory': (row) => LabInventory.fromMap(row).toSupabaseJson(),
     'notices': (row) => Notice.fromMap(row).toSupabaseJson(),
     'timetable_slots': (row) => TimetableSlot.fromMap(row).toSupabaseJson(),
+    'subject_chapters': (row) => SubjectChapter.fromMap(row).toSupabaseJson(),
+    'subject_topics': (row) => SubjectTopic.fromMap(row).toSupabaseJson(),
+    'scheduled_tests': (row) => ScheduledTest.fromMap(row).toSupabaseJson(),
+    'scheduled_test_topics': (row) => {
+      'id': row['id'],
+      'scheduled_test_id': row['scheduled_test_id'],
+      'topic_id': row['topic_id'],
+      'created_at': row['created_at'],
+    },
   };
 
   // ===========================================================================
@@ -208,6 +229,21 @@ class SyncService with ChangeNotifier {
     }
     _log('schedulePush TRIGGERED for table "$table" ($idColumn =$idValue)');
     unawaited(_pushLocalRow(table, idColumn, idValue));
+  }
+
+  /// Best-effort deletion of remote rows matching [column] == [value] in [table].
+  /// Used for join tables without soft-delete flags (e.g. `scheduled_test_topics`).
+  Future<void> deleteRemoteByColumn(
+    String table, {
+    required String column,
+    required Object value,
+  }) async {
+    if (!_authenticated) return;
+    try {
+      await Supabase.instance.client.from(table).delete().eq(column, value);
+    } catch (e, s) {
+      _logError('Remote delete failed for $table ($column=$value)', e, s);
+    }
   }
 
   /// Uploads an attachment to Supabase Storage.
@@ -527,6 +563,11 @@ class SyncService with ChangeNotifier {
     );
   }
 
+  /// Join tables whose remote schema has no `institute_id` column.
+  static const Set<String> _tablesWithoutInstituteId = <String>{
+    'scheduled_test_topics',
+  };
+
   Future<void> _upsert(
     String table,
     Map<String, dynamic> payload,
@@ -535,7 +576,8 @@ class SyncService with ChangeNotifier {
     final client = Supabase.instance.client;
     final finalPayload = <String, dynamic>{
       ...payload,
-      'institute_id': context.instituteId,
+      if (!_tablesWithoutInstituteId.contains(table))
+        'institute_id': context.instituteId,
     };
     _log(
       'Sending Supabase UPSERT to table "$table" '
@@ -551,11 +593,19 @@ class SyncService with ChangeNotifier {
       return;
     }
     final db = await DatabaseHelper.instance.database;
+    final localColumns = await _getLocalColumnNames(db, table);
+    if (!localColumns.contains('is_synced') ||
+        !localColumns.contains('sync_status')) {
+      return;
+    }
+    final hasUpdatedAt = localColumns.contains('updated_at');
     final rowsUpdated = await db.update(
       table,
       {'is_synced': 1, 'sync_status': 'SYNCED'},
-      where: '$idColumn = ? AND updated_at = ?',
-      whereArgs: [payload['id'], payload['updated_at']],
+      where: hasUpdatedAt ? '$idColumn = ? AND updated_at = ?' : '$idColumn = ?',
+      whereArgs: hasUpdatedAt
+          ? [payload['id'], payload['updated_at']]
+          : [payload['id']],
     );
     if (rowsUpdated > 0) {
       _log('Marked local row as SYNCED in "$table" (id: ${payload['id']})');
@@ -580,6 +630,11 @@ class SyncService with ChangeNotifier {
     int newlyEnqueued = 0;
 
     for (final table in _converters.keys) {
+      final localColumns = await _getLocalColumnNames(db, table);
+      if (!localColumns.contains('is_synced') ||
+          !localColumns.contains('sync_status')) {
+        continue;
+      }
       final rows = await db.query(
         table,
         where: "is_synced = 0 OR sync_status = 'PENDING'",
@@ -780,6 +835,10 @@ class SyncService with ChangeNotifier {
     'teachers',
     'students',
     'subjects',
+    'subject_chapters',
+    'subject_topics',
+    'scheduled_tests',
+    'scheduled_test_topics',
     'attendance_sessions',
     'attendance_records',
     'leave_requests',
@@ -833,7 +892,9 @@ class SyncService with ChangeNotifier {
           final lastSynced = prefs.getString('last_synced_at_$table');
           var builder = Supabase.instance.client.from(table).select('*');
           if (lastSynced != null && lastSynced.isNotEmpty) {
-            builder = builder.gt('updated_at', lastSynced);
+            final watermarkColumn =
+                table == 'scheduled_test_topics' ? 'created_at' : 'updated_at';
+            builder = builder.gt(watermarkColumn, lastSynced);
           }
           final rows = await builder;
           _log('pullAll: fetched ${rows.length} row(s) from "$table" '
@@ -945,6 +1006,7 @@ class SyncService with ChangeNotifier {
     'is_deleted',
     'is_pinned',
     'is_lab',
+    'is_covered',
     'is_current',
     'is_suspended',
     'is_default_password',
@@ -970,6 +1032,20 @@ class SyncService with ChangeNotifier {
       'room_name': '',
       'start_time': '',
       'end_time': '',
+    },
+    'subject_chapters': <String, Object>{
+      'title': '',
+      'chapter_number': 0,
+    },
+    'subject_topics': <String, Object>{
+      'title': '',
+      'topic_order': 0,
+    },
+    'scheduled_tests': <String, Object>{
+      'title': '',
+      'test_type': 'class_test',
+      'test_date': '',
+      'status': 'scheduled',
     },
     'attendance_sessions': <String, Object>{
       'subject_code': '',

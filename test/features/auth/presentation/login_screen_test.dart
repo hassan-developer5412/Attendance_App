@@ -9,6 +9,8 @@ import 'package:attendance_app/core/state/lab_inventory_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/state/scheduled_test_store.dart';
+import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/theme/theme_notifier.dart';
@@ -26,6 +28,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),
@@ -59,6 +63,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),
@@ -84,6 +90,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),
@@ -109,6 +117,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),
@@ -142,6 +152,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),
@@ -169,6 +181,8 @@ void main() {
         labInventoryStore: LabInventoryStore(),
         noticeStore: NoticeStore(),
         timetableStore: TimetableStore(),
+        syllabusStore: SyllabusStore(),
+        scheduledTestStore: ScheduledTestStore(),
         attendanceStore: AttendanceStore(),
         leaveStore: LeaveStore(),
         rbacStore: RBACStore(),

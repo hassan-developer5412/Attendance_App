@@ -23,7 +23,7 @@ import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/dashboard_content.dart';
 
 class _FakeAuthStore extends AuthStore {
-  _FakeAuthStore({User? user}) : _user = user;
+  _FakeAuthStore() : _user = null;
   final User? _user;
 
   @override
