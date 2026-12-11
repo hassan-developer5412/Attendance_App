@@ -66,9 +66,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 4,
+      length: 5,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 3),
+      initialIndex: widget.initialTab.clamp(0, 4),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadAllData());
   }
@@ -77,7 +77,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
   void didUpdateWidget(covariant StudentSelfViewContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab) {
-      _tabController.animateTo(widget.initialTab.clamp(0, 3));
+      _tabController.animateTo(widget.initialTab.clamp(0, 4));
     }
   }
 
@@ -399,6 +399,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
             Tab(icon: Icon(Icons.fact_check_rounded), text: 'Attendance'),
             Tab(icon: Icon(Icons.event_busy_rounded), text: 'My Leaves'),
             Tab(icon: Icon(Icons.campaign_rounded), text: 'Notices'),
+            Tab(icon: Icon(Icons.event_note_rounded), text: 'Tests & Exams'),
           ],
         ),
       ),
@@ -454,6 +455,16 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                     onRefresh: _loadAllData,
                   ),
                 ),
+                guardPortalSection(
+                  context,
+                  permission: PermissionCodes.testView,
+                  sectionName: 'Tests & Exams',
+                  child: PortalTestsAndExamsView(
+                    classId: _student?.classId,
+                    academicSessionId: _student?.academicSessionId,
+                    isParentView: false,
+                  ),
+                ),
               ],
             ),
     );
@@ -476,6 +487,12 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
               student: _student,
               studentClass: _studentClass,
               department: _department,
+            ),
+            const SizedBox(height: 20),
+            UpcomingTestsSummaryCard(
+              classId: _student?.classId,
+              academicSessionId: _student?.academicSessionId,
+              onViewAll: () => _tabController.animateTo(4),
             ),
             const SizedBox(height: 20),
             Text(

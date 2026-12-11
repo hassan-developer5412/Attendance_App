@@ -56,9 +56,9 @@ class _ParentViewContentState extends State<ParentViewContent>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 4,
+      length: 5,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 3),
+      initialIndex: widget.initialTab.clamp(0, 4),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadAllData());
   }
@@ -67,7 +67,7 @@ class _ParentViewContentState extends State<ParentViewContent>
   void didUpdateWidget(covariant ParentViewContent oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.initialTab != oldWidget.initialTab) {
-      _tabController.animateTo(widget.initialTab.clamp(0, 3));
+      _tabController.animateTo(widget.initialTab.clamp(0, 4));
     }
     if (widget.studentId != oldWidget.studentId) {
       _loadAllData();
@@ -318,6 +318,7 @@ class _ParentViewContentState extends State<ParentViewContent>
             Tab(icon: Icon(Icons.fact_check_rounded), text: 'Attendance'),
             Tab(icon: Icon(Icons.event_busy_rounded), text: 'Leaves'),
             Tab(icon: Icon(Icons.campaign_rounded), text: 'Notices'),
+            Tab(icon: Icon(Icons.event_note_rounded), text: 'Tests & Exams'),
           ],
         ),
       ),
@@ -373,6 +374,16 @@ class _ParentViewContentState extends State<ParentViewContent>
                     onRefresh: _loadAllData,
                   ),
                 ),
+                guardPortalSection(
+                  context,
+                  permission: PermissionCodes.testView,
+                  sectionName: 'Tests & Exams',
+                  child: PortalTestsAndExamsView(
+                    classId: _student?.classId,
+                    academicSessionId: _student?.academicSessionId,
+                    isParentView: true,
+                  ),
+                ),
               ],
             ),
     );
@@ -397,6 +408,12 @@ class _ParentViewContentState extends State<ParentViewContent>
               ),
               const SizedBox(height: 20),
             ],
+            UpcomingTestsSummaryCard(
+              classId: _student?.classId,
+              academicSessionId: _student?.academicSessionId,
+              onViewAll: () => _tabController.animateTo(4),
+            ),
+            const SizedBox(height: 20),
             Text(
               'Weekly Class & Lab Timetable',
               style: theme.textTheme.titleMedium?.copyWith(

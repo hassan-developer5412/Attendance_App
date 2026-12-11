@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/utils/date_utils.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 
@@ -426,7 +427,254 @@ class DevDataSeeder {
       subjectTeacherId[subjectCode] = teacherId;
     }
 
-    // ── 8. Timetable slots ───────────────────────────────────────────────
+    // ── 8. Subject Chapters & Topics (Course Outline) ─────────────────────
+    final chapterIds = <String, String>{}; // '$subjectCode:$chapterNumber' → chapterId
+    final topicIds = <String, String>{}; // '$subjectCode:$chapterNumber:$topicOrder' → topicId
+    for (final entry in _kDemoSubjects) {
+      final subjectCode = entry['code']!;
+      final subjectId = subjectIds[subjectCode]!;
+      final subjectName = entry['name']!;
+
+      // 2 chapters per subject.
+      for (var ch = 1; ch <= 2; ch++) {
+        final chapterId = UuidUtils.deterministic(
+          'subject_chapters',
+          '$subjectCode:ch$ch',
+        );
+        final existing = await db.query(
+          'subject_chapters',
+          where: 'id = ? AND is_deleted = 0',
+          whereArgs: [chapterId],
+          limit: 1,
+        );
+        final row = <String, dynamic>{
+          'id': chapterId,
+          'institute_id': instituteId,
+          'subject_id': subjectId,
+          'title': 'Chapter $ch: ${_chapterTitle(subjectCode, ch)}',
+          'chapter_number': ch,
+          'description':
+              'Core concepts of $subjectName, part $ch of the course outline.',
+          'created_at': now,
+          'updated_at': now,
+          'sync_status': 'SYNCED',
+          'is_deleted': 0,
+          'is_synced': 1,
+        };
+        if (existing.isEmpty) {
+          await db.insert('subject_chapters', row);
+        } else {
+          await db.update(
+            'subject_chapters',
+            row..remove('id'),
+            where: 'id = ?',
+            whereArgs: [chapterId],
+          );
+        }
+        chapterIds['$subjectCode:$ch'] = chapterId;
+
+        // 3 topics per chapter.
+        for (var t = 1; t <= 3; t++) {
+          final topicId = UuidUtils.deterministic(
+            'subject_topics',
+            '$subjectCode:ch$ch:t$t',
+          );
+          // Mark the first topic of chapter 1 covered for every subject so
+          // portals show realistic taught/untested split out of the box.
+          final isCovered = (ch == 1 && t == 1) ? 1 : 0;
+          final topicExisting = await db.query(
+            'subject_topics',
+            where: 'id = ? AND is_deleted = 0',
+            whereArgs: [topicId],
+            limit: 1,
+          );
+          final topicRow = <String, dynamic>{
+            'id': topicId,
+            'institute_id': instituteId,
+            'subject_id': subjectId,
+            'chapter_id': chapterId,
+            'title': _topicTitle(subjectCode, ch, t),
+            'topic_order': t,
+            'is_covered': isCovered,
+            'covered_at': isCovered == 1 ? now : null,
+            'created_at': now,
+            'updated_at': now,
+            'sync_status': 'SYNCED',
+            'is_deleted': 0,
+            'is_synced': 1,
+          };
+          if (topicExisting.isEmpty) {
+            await db.insert('subject_topics', topicRow);
+          } else {
+            await db.update(
+              'subject_topics',
+              topicRow..remove('id'),
+              where: 'id = ?',
+              whereArgs: [topicId],
+            );
+          }
+          topicIds['$subjectCode:$ch:$t'] = topicId;
+        }
+      }
+    }
+
+    // ── 9. Scheduled Tests & Test Topics ──────────────────────────────────
+    // A realistic mix of upcoming Class Tests & Exams plus 1 past test and
+    // 1 postponed test so all portals show data out of the box.
+    final today = DateTime.utc(
+      DateTime.now().year,
+      DateTime.now().month,
+      DateTime.now().day,
+    );
+    String isoDate(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+
+    final scheduledTestData = <Map<String, Object?>>[
+      {
+        'subjectCode': 'PROG-101',
+        'classId': classIds[AcademicYears.firstYear]!,
+        'teacherId': teacherIds['teacher_cit_1']!,
+        'testType': TestType.classTest.value,
+        'title': 'Unit 1 Class Test — Programming Fundamentals',
+        'testDate': isoDate(today.add(const Duration(days: 3))),
+        'startTime': '09:30',
+        'totalMarks': 25,
+        'passingMarks': 10,
+        'instructions': 'Bring a scientific calculator.',
+        'status': TestStatus.scheduled.value,
+        'topics': ['PROG-101:1:1', 'PROG-101:1:2'],
+      },
+      {
+        'subjectCode': 'MATH-103',
+        'classId': classIds[AcademicYears.firstYear]!,
+        'teacherId': teacherIds['teacher_cit_3']!,
+        'testType': TestType.exam.value,
+        'title': 'Midterm Exam — Engineering Mathematics',
+        'testDate': isoDate(today.add(const Duration(days: 7))),
+        'startTime': '10:00',
+        'totalMarks': 50,
+        'passingMarks': 20,
+        'instructions': null,
+        'status': TestStatus.scheduled.value,
+        'topics': ['MATH-103:1:1', 'MATH-103:1:2', 'MATH-103:1:3'],
+      },
+      {
+        'subjectCode': 'DBS-201',
+        'classId': classIds[AcademicYears.secondYear]!,
+        'teacherId': teacherIds['teacher_cit_1']!,
+        'testType': TestType.classTest.value,
+        'title': 'SQL Fundamentals Class Test',
+        'testDate': isoDate(today.add(const Duration(days: 5))),
+        'startTime': '11:15',
+        'totalMarks': 20,
+        'passingMarks': 8,
+        'instructions': null,
+        'status': TestStatus.scheduled.value,
+        'topics': ['DBS-201:1:1', 'DBS-201:1:2'],
+      },
+      {
+        'subjectCode': 'CAP-102',
+        'classId': classIds[AcademicYears.firstYear]!,
+        'teacherId': teacherIds['teacher_cit_2']!,
+        'testType': TestType.classTest.value,
+        'title': 'Past Class Test — Computer Applications',
+        'testDate': isoDate(today.subtract(const Duration(days: 5))),
+        'startTime': '09:00',
+        'totalMarks': 15,
+        'passingMarks': 6,
+        'instructions': null,
+        'status': TestStatus.scheduled.value,
+        'topics': ['CAP-102:1:1'],
+      },
+      {
+        'subjectCode': 'SWE-301',
+        'classId': classIds[AcademicYears.thirdYear]!,
+        'teacherId': teacherIds['teacher_cit_4']!,
+        'testType': TestType.exam.value,
+        'title': 'Postponed Final Exam — Software Engineering',
+        'testDate': isoDate(today.add(const Duration(days: 12))),
+        'startTime': '14:00',
+        'totalMarks': 100,
+        'passingMarks': 40,
+        'instructions': 'Open book.',
+        'status': TestStatus.postponed.value,
+        'topics': ['SWE-301:1:1', 'SWE-301:1:2', 'SWE-301:1:3'],
+      },
+    ];
+
+    for (final entry in scheduledTestData) {
+      final subjectCode = entry['subjectCode']! as String;
+      final subjectId = subjectIds[subjectCode]!;
+      final testId = UuidUtils.deterministic(
+        'scheduled_tests',
+        '$subjectCode:${entry['title']!}',
+      );
+      final existing = await db.query(
+        'scheduled_tests',
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [testId],
+        limit: 1,
+      );
+      final row = <String, dynamic>{
+        'id': testId,
+        'institute_id': instituteId,
+        'academic_session_id': sessionId,
+        'class_id': entry['classId']! as String,
+        'subject_id': subjectId,
+        'teacher_id': entry['teacherId']! as String,
+        'test_type': entry['testType']! as String,
+        'title': entry['title']! as String,
+        'test_date': entry['testDate']! as String,
+        'start_time': entry['startTime']! as String,
+        'total_marks': entry['totalMarks']! as num,
+        'passing_marks': entry['passingMarks']! as num,
+        'instructions': entry['instructions'],
+        'status': entry['status']! as String,
+        'created_at': now,
+        'updated_at': now,
+        'sync_status': 'SYNCED',
+        'is_deleted': 0,
+        'is_synced': 1,
+      };
+      if (existing.isEmpty) {
+        await db.insert('scheduled_tests', row);
+      } else {
+        await db.update(
+          'scheduled_tests',
+          row..remove('id'),
+          where: 'id = ?',
+          whereArgs: [testId],
+        );
+      }
+      // Link test → topics.
+      final topicKeys = entry['topics']! as List<String>;
+      for (final key in topicKeys) {
+        final topicId = topicIds[key];
+        if (topicId == null) continue;
+        final linkId = UuidUtils.deterministic(
+          'scheduled_test_topics',
+          '$testId:$topicId',
+        );
+        final linkExisting = await db.query(
+          'scheduled_test_topics',
+          where: 'id = ?',
+          whereArgs: [linkId],
+          limit: 1,
+        );
+        if (linkExisting.isEmpty) {
+          await db.insert('scheduled_test_topics', {
+            'id': linkId,
+            'scheduled_test_id': testId,
+            'topic_id': topicId,
+            'created_at': now,
+          });
+        }
+      }
+    }
+
+    // ── 10. Timetable slots ───────────────────────────────────────────────
     // Each class: Mon–Fri, periods 1–3, subjects rotate through the year's
     // three subjects with their assigned teacher.
     for (final year in years) {
@@ -513,6 +761,11 @@ class DevDataSeeder {
       await db.delete('attendance_records');
       await db.delete('attendance_sessions');
       await db.delete('timetable_slots');
+      // Course outline & test scheduling children (before their parents).
+      await db.delete('scheduled_test_topics');
+      await db.delete('subject_topics');
+      await db.delete('subject_chapters');
+      await db.delete('scheduled_tests');
       await db.delete('subjects');
       await db.delete('students');
       await db.delete('teachers');
@@ -989,4 +1242,45 @@ String _studentFirstName(int index) {
     'Kiran', 'Lena', 'Mohan', 'Nina', 'Omar',
   ];
   return names[index - 1];
+}
+
+/// Friendly chapter title for a given subject code and chapter number.
+String _chapterTitle(String subjectCode, int chapterNumber) {
+  switch (subjectCode) {
+    case 'PROG-101':
+      return chapterNumber == 1 ? 'Introduction to Programming' : 'Control Flow & Functions';
+    case 'CAP-102':
+      return chapterNumber == 1 ? 'Word Processing' : 'Spreadsheets & Presentations';
+    case 'MATH-103':
+      return chapterNumber == 1 ? 'Calculus Basics' : 'Linear Algebra';
+    case 'DBS-201':
+      return chapterNumber == 1 ? 'Relational Model' : 'SQL Queries';
+    case 'WEB-202':
+      return chapterNumber == 1 ? 'HTML & CSS' : 'JavaScript Fundamentals';
+    case 'OOP-203':
+      return chapterNumber == 1 ? 'Classes & Objects' : 'Inheritance & Polymorphism';
+    case 'SWE-301':
+      return chapterNumber == 1 ? 'Software Lifecycle' : 'Design Patterns';
+    case 'NET-302':
+      return chapterNumber == 1 ? 'OSI Model' : 'Routing & Switching';
+    case 'PRJ-303':
+      return chapterNumber == 1 ? 'Project Planning' : 'Implementation & Testing';
+    default:
+      return 'Chapter $chapterNumber';
+  }
+}
+
+/// Friendly topic title for a given subject code, chapter, and topic order.
+String _topicTitle(String subjectCode, int chapterNumber, int topicOrder) {
+  final base = _chapterTitle(subjectCode, chapterNumber);
+  switch (topicOrder) {
+    case 1:
+      return '$base — Fundamentals';
+    case 2:
+      return '$base — Core Concepts';
+    case 3:
+      return '$base — Advanced Topics';
+    default:
+      return '$base — Topic $topicOrder';
+  }
 }
