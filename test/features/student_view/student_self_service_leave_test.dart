@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
+// ignore: depend_on_referenced_packages
+import 'package:cross_file/cross_file.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -286,8 +290,28 @@ void main() {
       expect(find.text('Awaiting review and remarks from faculty or administration.'), findsOneWidget);
     });
 
-    testWidgets('Apply for Leave modal allows filling dates, reason, attaching medical note and submitting',
+    testWidgets('Apply for Leave modal allows filling dates, reason, attaching image and submitting',
         (tester) async {
+      final previousPlatform = FilePickerPlatform.instance;
+      addTearDown(() => FilePickerPlatform.instance = previousPlatform);
+
+      // Minimal valid 1x1 transparent PNG
+      final samplePngBytes = Uint8List.fromList(<int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+      final fakePicker = _FakeFilePickerPlatform(
+        fileToReturn: _FakePlatformFile(
+          name: 'medical_note.png',
+          bytes: samplePngBytes,
+        ),
+      );
+      FilePickerPlatform.instance = fakePicker;
+
       await tester.pumpWidget(createTestWidget(initialTab: 2));
       await tester.pumpAndSettle();
 
@@ -299,18 +323,27 @@ void main() {
       expect(find.text('Reason for Leave'), findsOneWidget);
       expect(find.text('Submit Leave Request'), findsOneWidget);
 
+      // Dummy attachment buttons should be removed
+      expect(find.text('Attach Medical Certificate'), findsNothing);
+      expect(find.text('Attach Doctor Note'), findsNothing);
+      expect(find.text('Attach Prescription'), findsNothing);
+
       // Enter Reason
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Reason for Leave'),
         'High fever, doctor recommended 2 days rest',
       );
 
-      // Tap Attach Medical Certificate
-      await tester.ensureVisible(find.text('Attach Medical Certificate'));
-      await tester.tap(find.text('Attach Medical Certificate'));
+      // Tap Attach Image (JPG, PNG, WEBP)
+      await tester.ensureVisible(find.text('Attach Image (JPG, PNG, WEBP)'));
+      await tester.tap(find.text('Attach Image (JPG, PNG, WEBP)'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('medical_certificate'), findsOneWidget);
+      expect(fakePicker.lastType, FileType.custom);
+      expect(fakePicker.lastAllowedExtensions, ['jpg', 'jpeg', 'png', 'webp']);
+      expect(find.text('medical_note.png'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byTooltip('Remove attachment'), findsOneWidget);
 
       // Submit
       await tester.ensureVisible(find.text('Submit Leave Request'));
@@ -463,4 +496,61 @@ class _MockLeaveRepo extends LeaveRepository {
       }
     }
   }
+}
+
+class _FakeFilePickerPlatform extends FilePickerPlatform {
+  _FakeFilePickerPlatform({required this.fileToReturn});
+
+  final PlatformFile? fileToReturn;
+  FileType? lastType;
+  List<String>? lastAllowedExtensions;
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    lastType = type;
+    lastAllowedExtensions = allowedExtensions;
+    return fileToReturn;
+  }
+}
+
+final class _FakePlatformFile extends PlatformFile {
+  _FakePlatformFile({
+    required this.name,
+    required this.bytes,
+  });
+
+  @override
+  final String name;
+
+  final Uint8List bytes;
+
+  @override
+  Uri get uri => Uri.parse('content://test/$name');
+
+  @override
+  XFile get xFile => XFile.fromData(bytes, name: name);
+
+  @override
+  int? lengthSync() => bytes.length;
+
+  @override
+  Future<int?> length() async => bytes.length;
+
+  @override
+  Future<Uint8List> readAsBytes() async => bytes;
+
+  @override
+  Stream<Uint8List> readAsByteStream() => Stream.value(bytes);
 }

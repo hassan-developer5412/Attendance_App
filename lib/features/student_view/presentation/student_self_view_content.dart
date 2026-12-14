@@ -1,6 +1,7 @@
-import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -785,18 +786,48 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
     });
   }
 
-  void _selectSampleAttachment(String type) {
-    final sanitizedName =
-        '${type.toLowerCase().replaceAll(' ', '_')}_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf';
-    // Simulated medical note / document payload
-    final dummyContent =
-        'Official Supporting Medical Note for ${widget.studentName} (${widget.studentId})\nDate: ${DateTime.now().toIso8601String()}\nDocument Type: $type';
-    final bytes = Uint8List.fromList(utf8.encode(dummyContent));
+  static const _allowedImageExtensions = {'jpg', 'jpeg', 'png', 'webp'};
 
+  Future<void> _pickImageAttachment() async {
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'webp'],
+    );
+    if (picked == null) return;
+
+    final name = picked.name;
+    final dotIndex = name.lastIndexOf('.');
+    final ext = (picked.extension ??
+            (dotIndex >= 0 ? name.substring(dotIndex + 1) : ''))
+        .toLowerCase();
+    if (!_allowedImageExtensions.contains(ext)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a JPG, JPEG, PNG, or WEBP image.'),
+        ),
+      );
+      return;
+    }
+
+    Uint8List bytes = await picked.readAsBytes();
+    if (bytes.isEmpty && picked.path != null) {
+      bytes = await File(picked.path!).readAsBytes();
+    }
+    if (bytes.isEmpty) return;
+
+    if (!mounted) return;
     setState(() {
-      _attachedFileName = sanitizedName;
+      _attachedFileName = name;
       _attachedFileBytes = bytes;
     });
+  }
+
+  String _imageContentType(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
   }
 
   void _clearAttachment() {
@@ -817,11 +848,7 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
         attachmentUrl = await SyncService.instance.uploadAttachment(
           fileName: _attachedFileName!,
           bytes: _attachedFileBytes!,
-          contentType: _attachedFileName!.endsWith('.png')
-              ? 'image/png'
-              : _attachedFileName!.endsWith('.jpg') || _attachedFileName!.endsWith('.jpeg')
-                  ? 'image/jpeg'
-                  : 'application/pdf',
+          contentType: _imageContentType(_attachedFileName!),
         );
       } catch (e) {
         // Fallback to queue via sync service if unexpected exception occurs
@@ -986,26 +1013,10 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               const SizedBox(height: 8),
 
               if (_attachedFileName == null) ...[
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.medical_services_outlined, size: 16),
-                      label: const Text('Attach Medical Certificate'),
-                      onPressed: () => _selectSampleAttachment('Medical Certificate'),
-                    ),
-                    ActionChip(
-                      avatar: const Icon(Icons.note_add_outlined, size: 16),
-                      label: const Text('Attach Doctor Note'),
-                      onPressed: () => _selectSampleAttachment('Doctor Note'),
-                    ),
-                    ActionChip(
-                      avatar: const Icon(Icons.file_present_rounded, size: 16),
-                      label: const Text('Attach Prescription'),
-                      onPressed: () => _selectSampleAttachment('Prescription'),
-                    ),
-                  ],
+                OutlinedButton.icon(
+                  onPressed: _pickImageAttachment,
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                  label: const Text('Attach Image (JPG, PNG, WEBP)'),
                 ),
               ] else ...[
                 Container(
@@ -1017,7 +1028,22 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.description_rounded, color: colorScheme.primary),
+                      if (_attachedFileBytes != null)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.memory(
+                            _attachedFileBytes!,
+                            width: 44,
+                            height: 44,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              Icons.image_not_supported_outlined,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        )
+                      else
+                        Icon(Icons.image_rounded, color: colorScheme.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(

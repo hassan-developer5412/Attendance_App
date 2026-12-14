@@ -3,6 +3,7 @@ import 'package:bcrypt/bcrypt.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
@@ -309,4 +310,211 @@ void main() {
       expect(storedId, isNull);
     });
   });
+
+  group('AuthStore fresh-install Supabase email login', () {
+    late DatabaseHelper dbHelper;
+    late UserRepository repo;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      SharedPreferences.setMockInitialValues({});
+      SupabaseConfig.instituteId = AppConstants.defaultInstituteId;
+
+      final db = await openUsersDb();
+      dbHelper = DatabaseHelper.forTesting(db);
+      repo = UserRepository(dbHelper: dbHelper);
+    });
+
+    tearDown(() async {
+      SupabaseConfig.instituteId = AppConstants.defaultInstituteId;
+      await dbHelper.close();
+    });
+
+    test(
+      'succeeds on empty local DB when Supabase returns session and active profile, then works offline',
+      () async {
+        final cloudGateway = _FakeAuthCloudGateway(
+          isReady: true,
+          response: CloudAuthProfile(
+            authUserId: 'auth-uid-123',
+            profile: {
+              'id': 'auth-uid-123',
+              'institute_id': 'inst-gilt-001',
+              'role': 'principal',
+              'display_name': 'Dr. Ayesha Khan',
+              'email': 'ayesha@gilt.edu.pk',
+              'is_suspended': false,
+            },
+          ),
+        );
+        final cloudStore = AuthStore(
+          userRepository: repo,
+          secureStorage: FakeSecureStorage(),
+          databaseHelper: dbHelper,
+          cloudGateway: cloudGateway,
+        );
+
+        final user = await cloudStore.login(
+          '  ayesha@gilt.edu.pk ',
+          'CloudPass123!',
+        );
+
+        expect(user, isNotNull);
+        expect(cloudStore.isLoggedIn, isTrue);
+        expect(user!.displayName, equals('Dr. Ayesha Khan'));
+        expect(user.email, equals('ayesha@gilt.edu.pk'));
+        expect(user.role, equals(UserRole.principal));
+        expect(SupabaseConfig.instituteId, equals('inst-gilt-001'));
+        expect(cloudGateway.pullAllCount, equals(1));
+        expect(cloudGateway.lastSignedInEmail, equals('ayesha@gilt.edu.pk'));
+
+        // Verify session tokens persisted in secure storage.
+        expect(
+          await cloudStore.sessionStorage.read(key: 'session_user_id'),
+          equals(user.id),
+        );
+        expect(
+          await cloudStore.sessionStorage.read(key: 'session_user_role'),
+          equals('principal'),
+        );
+        expect(
+          await cloudStore.sessionStorage.read(key: 'session_expires_at'),
+          isNotNull,
+        );
+
+        // Verify local SQLite users row was upserted with bcrypt hash and profile fields.
+        final rows = await dbHelper.query(
+          'users',
+          where: 'id = ?',
+          whereArgs: [user.id],
+        );
+        expect(rows, hasLength(1));
+        final dbRow = rows.first;
+        expect(dbRow['institute_id'], equals('inst-gilt-001'));
+        expect(dbRow['role'], equals('principal'));
+        expect(dbRow['display_name'], equals('Dr. Ayesha Khan'));
+        expect(dbRow['email'], equals('ayesha@gilt.edu.pk'));
+        expect(
+          BCrypt.checkpw('CloudPass123!', dbRow['password_hash'] as String),
+          isTrue,
+        );
+
+        // Verify subsequent offline login works without Supabase.
+        await cloudStore.logout(clearSecure: true);
+        final offlineStore = AuthStore(
+          userRepository: repo,
+          secureStorage: FakeSecureStorage(),
+          databaseHelper: dbHelper,
+          cloudGateway: _FakeAuthCloudGateway(isReady: false),
+        );
+        final offlineUser = await offlineStore.login(
+          user.username,
+          'CloudPass123!',
+        );
+        expect(offlineUser, isNotNull);
+        expect(offlineStore.isLoggedIn, isTrue);
+        expect(offlineUser!.id, equals(user.id));
+
+        await offlineStore.logout(clearSecure: true);
+      },
+    );
+
+    test(
+      'rejects login when public.profiles row has is_suspended == true',
+      () async {
+        final cloudGateway = _FakeAuthCloudGateway(
+          isReady: true,
+          response: CloudAuthProfile(
+            authUserId: 'auth-uid-susp',
+            profile: {
+              'id': 'auth-uid-susp',
+              'institute_id': 'inst-gilt-001',
+              'role': 'teacher',
+              'display_name': 'Suspended Teacher',
+              'email': 'susp@gilt.edu.pk',
+              'is_suspended': true,
+            },
+          ),
+        );
+        final cloudStore = AuthStore(
+          userRepository: repo,
+          secureStorage: FakeSecureStorage(),
+          databaseHelper: dbHelper,
+          cloudGateway: cloudGateway,
+        );
+
+        final user = await cloudStore.login('susp@gilt.edu.pk', 'Pass123!');
+        expect(user, isNull);
+        expect(cloudStore.isLoggedIn, isFalse);
+        expect(cloudStore.lastAuthError, contains('suspended'));
+        expect(cloudGateway.signOutCount, equals(1));
+        expect(await dbHelper.query('users'), isEmpty);
+      },
+    );
+
+    test(
+      'rejects login when no public.profiles row exists',
+      () async {
+        final cloudGateway = _FakeAuthCloudGateway(
+          isReady: true,
+          response: const CloudAuthProfile(
+            authUserId: 'auth-uid-noprofile',
+            profile: null,
+          ),
+        );
+        final cloudStore = AuthStore(
+          userRepository: repo,
+          secureStorage: FakeSecureStorage(),
+          databaseHelper: dbHelper,
+          cloudGateway: cloudGateway,
+        );
+
+        final user = await cloudStore.login('ghost@gilt.edu.pk', 'Pass123!');
+        expect(user, isNull);
+        expect(cloudStore.isLoggedIn, isFalse);
+        expect(cloudStore.lastAuthError, isNotNull);
+        expect(cloudGateway.signOutCount, equals(1));
+        expect(await dbHelper.query('users'), isEmpty);
+      },
+    );
+  });
+}
+
+class _FakeAuthCloudGateway implements AuthCloudGateway {
+  _FakeAuthCloudGateway({
+    required this.isReady,
+    this.response,
+  });
+
+  @override
+  final bool isReady;
+
+  final CloudAuthProfile? response;
+  String? lastSignedInEmail;
+  int pullAllCount = 0;
+  int signOutCount = 0;
+
+  @override
+  Future<CloudAuthProfile?> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    lastSignedInEmail = email;
+    return response;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCount++;
+  }
+
+  @override
+  Future<void> pullAll() async {
+    pullAllCount++;
+  }
+
+  @override
+  Future<void> flushSyncQueue() async {}
 }

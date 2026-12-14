@@ -69,6 +69,108 @@ class FakeSecureStorage implements SecureStorage {
   }
 }
 
+/// Result of a cloud email/password sign-in against Supabase Auth and
+/// `public.profiles` (plus optional `public.users`).
+class CloudAuthProfile {
+  const CloudAuthProfile({
+    required this.authUserId,
+    this.profile,
+    this.publicUser,
+  });
+
+  final String authUserId;
+  final Map<String, dynamic>? profile;
+  final Map<String, dynamic>? publicUser;
+}
+
+/// Abstraction over Supabase Auth, profile lookup, and sync triggers so
+/// [AuthStore] can be unit-tested without a live Supabase instance.
+abstract class AuthCloudGateway {
+  bool get isReady;
+
+  Future<CloudAuthProfile?> signInWithPassword({
+    required String email,
+    required String password,
+  });
+
+  Future<void> signOut();
+
+  Future<void> pullAll();
+
+  Future<void> flushSyncQueue();
+}
+
+class _SupabaseAuthCloudGateway implements AuthCloudGateway {
+  const _SupabaseAuthCloudGateway();
+
+  @override
+  bool get isReady => SupabaseConfig.isReady;
+
+  @override
+  Future<CloudAuthProfile?> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final client = Supabase.instance.client;
+    final res = await client.auth
+        .signInWithPassword(
+          email: email.trim(),
+          password: password,
+        )
+        .timeout(const Duration(seconds: 10));
+    final authUser = res.user;
+    if (authUser == null) return null;
+
+    final profileRow = await client
+        .from('profiles')
+        .select()
+        .eq('id', authUser.id)
+        .maybeSingle()
+        .timeout(const Duration(seconds: 10));
+
+    Map<String, dynamic>? publicUserRow;
+    if (profileRow != null) {
+      try {
+        publicUserRow = await client
+            .from('users')
+            .select()
+            .eq('auth_user_id', authUser.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 10));
+        publicUserRow ??= await client
+            .from('users')
+            .select()
+            .eq('id', authUser.id)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('Optional public.users lookup failed: $e');
+      }
+    }
+
+    return CloudAuthProfile(
+      authUserId: authUser.id,
+      profile: profileRow != null ? Map<String, dynamic>.from(profileRow) : null,
+      publicUser:
+          publicUserRow != null ? Map<String, dynamic>.from(publicUserRow) : null,
+    );
+  }
+
+  @override
+  Future<void> signOut() async {
+    await Supabase.instance.client.auth
+        .signOut()
+        .timeout(const Duration(seconds: 10));
+  }
+
+  @override
+  Future<void> pullAll() =>
+      SyncService.instance.pullAll().timeout(const Duration(seconds: 10));
+
+  @override
+  Future<void> flushSyncQueue() => SyncService.instance.flushSyncQueue();
+}
+
 /// Manages user authentication state backed by UserRepository.
 ///
 /// SQLite remains the authority for app access (offline-first): a user must
@@ -92,13 +194,16 @@ class AuthStore extends ChangeNotifier {
     UserRepository? userRepository,
     SecureStorage? secureStorage,
     DatabaseHelper? databaseHelper,
+    AuthCloudGateway? cloudGateway,
   })  : _userRepository = userRepository ?? UserRepository(),
         _secureStorage = secureStorage ?? const FlutterSecureStorageAdapter(),
-        _databaseHelper = databaseHelper ?? DatabaseHelper.instance;
+        _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
+        _cloudGateway = cloudGateway ?? const _SupabaseAuthCloudGateway();
 
   final UserRepository _userRepository;
   final SecureStorage _secureStorage;
   final DatabaseHelper _databaseHelper;
+  final AuthCloudGateway _cloudGateway;
 
   /// Optional RBAC store that caches the current user's grants. Wired up by
   /// the composition root (`main.dart`) after construction.
@@ -289,30 +394,37 @@ class AuthStore extends ChangeNotifier {
     notifyListeners();
 
     try {
+      var signedInViaCloud = false;
       var result = await _userRepository
           .authenticate(identifier, password)
           .timeout(const Duration(seconds: 10));
       if (result == null) {
-        // User not found locally — pull canonical data from Supabase in case
-        // the user exists in the cloud but hasn't been synced down yet, then
-        // try the local lookup one more time before failing.
-        if (SupabaseConfig.isReady) {
-          try {
-            await SyncService.instance
-                .pullAll()
-                .timeout(const Duration(seconds: 10));
-          } catch (e) {
-            debugPrint('SyncService.pullAll failed or timed out: $e');
+        if (identifier.contains('@') && _cloudGateway.isReady) {
+          result = await _loginViaSupabase(identifier.trim(), password);
+          if (result == null) {
+            return null;
           }
+          signedInViaCloud = true;
+        } else {
+          // User not found locally — pull canonical data from Supabase in case
+          // the user exists in the cloud but hasn't been synced down yet, then
+          // try the local lookup one more time before failing.
+          if (_cloudGateway.isReady) {
+            try {
+              await _cloudGateway.pullAll();
+            } catch (e) {
+              debugPrint('SyncService.pullAll failed or timed out: $e');
+            }
+          }
+          final retry = await _userRepository
+              .authenticate(identifier, password)
+              .timeout(const Duration(seconds: 10));
+          if (retry == null) {
+            _lastAuthError = 'Invalid identifier or password.';
+            return null;
+          }
+          result = retry;
         }
-        final retry = await _userRepository
-            .authenticate(identifier, password)
-            .timeout(const Duration(seconds: 10));
-        if (retry == null) {
-          _lastAuthError = 'Invalid identifier or password.';
-          return null;
-        }
-        result = retry;
       }
 
       final user = result.user;
@@ -334,11 +446,13 @@ class AuthStore extends ChangeNotifier {
       }
 
       // Best-effort cloud sign-in with 10-second timeout; never blocks or fails local session.
-      try {
-        await _signInToSupabase(user, password)
-            .timeout(const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint('Supabase sign-in timed out or failed: $e');
+      if (!signedInViaCloud) {
+        try {
+          await _signInToSupabase(user, password)
+              .timeout(const Duration(seconds: 10));
+        } catch (e) {
+          debugPrint('Supabase sign-in timed out or failed: $e');
+        }
       }
 
       final now = DateTime.now().toUtc();
@@ -388,11 +502,24 @@ class AuthStore extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 10));
 
-      // Seed cloud sync under the newly verified session. Runs in the background
-      // without blocking the local session.
-      if (SupabaseConfig.isReady) {
-        unawaited(SyncService.instance.flushSyncQueue());
-        unawaited(SyncService.instance.pullAll());
+      // Seed cloud sync under the newly verified session. On a fresh-install
+      // cloud login, await the pull so RBAC roles, permissions, and institute
+      // records hydrate locally; otherwise run in the background without
+      // blocking the local session.
+      if (_cloudGateway.isReady) {
+        if (signedInViaCloud) {
+          try {
+            await _cloudGateway.pullAll();
+            await _rbacStore
+                ?.loadForUser(user.id)
+                .timeout(const Duration(seconds: 10));
+          } catch (e) {
+            debugPrint('SyncService.pullAll after cloud login failed: $e');
+          }
+        } else {
+          unawaited(_cloudGateway.flushSyncQueue());
+          unawaited(_cloudGateway.pullAll());
+        }
       }
 
       return _currentUser;
@@ -937,11 +1064,9 @@ class AuthStore extends ChangeNotifier {
   /// otherwise they are retained (used for TTL-driven expiry).
   Future<void> logout({bool clearSecure = false}) async {
     // Best-effort cloud sign-out; local logout always proceeds.
-    if (SupabaseConfig.isReady) {
+    if (_cloudGateway.isReady) {
       try {
-        await Supabase.instance.client.auth
-            .signOut()
-            .timeout(const Duration(seconds: 10));
+        await _cloudGateway.signOut();
       } catch (e) {
         debugPrint('Supabase signOut failed (continuing local logout): $e');
       }
@@ -961,6 +1086,196 @@ class AuthStore extends ChangeNotifier {
       await prefs.remove(AppConstants.prefUserRole);
     }
     notifyListeners();
+  }
+
+  /// Authenticates an email identifier against Supabase Auth, verifies an
+  /// active `public.profiles` row, and upserts the user into local SQLite so
+  /// subsequent logins work offline.
+  Future<AuthenticationResult?> _loginViaSupabase(
+    String email,
+    String password,
+  ) async {
+    CloudAuthProfile? cloudAuth;
+    try {
+      cloudAuth = await _cloudGateway.signInWithPassword(
+        email: email,
+        password: password,
+      );
+    } catch (e) {
+      debugPrint('Supabase email sign-in failed: $e');
+      _lastAuthError = 'Invalid identifier or password.';
+      return null;
+    }
+
+    if (cloudAuth == null) {
+      _lastAuthError = 'Invalid identifier or password.';
+      return null;
+    }
+
+    final profile = cloudAuth.profile;
+    final publicUser = cloudAuth.publicUser;
+    if (profile == null || profile.isEmpty) {
+      await _bestEffortCloudSignOut();
+      _lastAuthError = 'No active profile found for this account.';
+      return null;
+    }
+
+    if (_isTruthy(profile['is_deleted']) ||
+        _isTruthy(publicUser?['is_deleted'])) {
+      await _bestEffortCloudSignOut();
+      _lastAuthError = 'This account is no longer active.';
+      return null;
+    }
+
+    if (_isTruthy(profile['is_suspended']) ||
+        _isTruthy(publicUser?['is_suspended'])) {
+      await _bestEffortCloudSignOut();
+      _lastAuthError =
+          'This account is suspended. Contact your institute administrator.';
+      return null;
+    }
+
+    final instituteIdRaw = profile['institute_id']?.toString().trim();
+    if (instituteIdRaw != null && instituteIdRaw.isNotEmpty) {
+      await _adoptInstituteId(instituteIdRaw)
+          .timeout(const Duration(seconds: 10));
+    }
+    final instituteId = (instituteIdRaw != null && instituteIdRaw.isNotEmpty)
+        ? instituteIdRaw
+        : SupabaseConfig.instituteId;
+
+    final roleStr =
+        (profile['role'] ?? publicUser?['role'])?.toString().trim() ?? '';
+    final role = UserRole.fromString(roleStr.isEmpty ? 'teacher' : roleStr);
+
+    final resolvedEmailRaw =
+        (profile['email'] ?? publicUser?['email'])?.toString().trim();
+    final resolvedEmail = (resolvedEmailRaw != null && resolvedEmailRaw.isNotEmpty)
+        ? resolvedEmailRaw
+        : email;
+
+    final displayNameRaw = (profile['display_name'] ??
+            profile['full_name'] ??
+            publicUser?['display_name'])
+        ?.toString()
+        .trim();
+    final displayName = (displayNameRaw != null && displayNameRaw.isNotEmpty)
+        ? displayNameRaw
+        : resolvedEmail;
+
+    final usernameRaw =
+        (publicUser?['username'] ?? profile['username'])?.toString().trim();
+    final username = (usernameRaw != null && usernameRaw.isNotEmpty)
+        ? usernameRaw
+        : resolvedEmail;
+
+    final userIdRaw =
+        (publicUser?['id'] ?? profile['id'])?.toString().trim();
+    final candidateUserId = (userIdRaw != null && userIdRaw.isNotEmpty)
+        ? userIdRaw
+        : cloudAuth.authUserId;
+
+    final user = await _upsertCloudUser(
+      candidateId: candidateUserId,
+      authUserId: cloudAuth.authUserId,
+      username: username,
+      password: password,
+      displayName: displayName,
+      email: resolvedEmail,
+      role: role,
+      instituteId: instituteId,
+      rollNo: publicUser?['roll_no']?.toString(),
+      employeeId: publicUser?['employee_id']?.toString(),
+    );
+
+    return AuthenticationResult(user: user);
+  }
+
+  Future<void> _bestEffortCloudSignOut() async {
+    try {
+      await _cloudGateway.signOut();
+    } catch (_) {}
+  }
+
+  static bool _isTruthy(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final lower = value.trim().toLowerCase();
+      return lower == 'true' || lower == '1';
+    }
+    return false;
+  }
+
+  Future<User> _upsertCloudUser({
+    required String candidateId,
+    required String authUserId,
+    required String username,
+    required String password,
+    required String displayName,
+    required String email,
+    required UserRole role,
+    required String instituteId,
+    String? rollNo,
+    String? employeeId,
+  }) async {
+    final db = await _databaseHelper.database
+        .timeout(const Duration(seconds: 10));
+    final columns = await _usersTableColumns(db);
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final passwordHash = BCrypt.hashpw(password, BCrypt.gensalt());
+
+    final existing = await db.query(
+      'users',
+      where: 'id = ? OR username = ?',
+      whereArgs: [candidateId, username],
+      limit: 1,
+    );
+
+    final userId = existing.isNotEmpty
+        ? existing.first['id'].toString()
+        : candidateId;
+
+    final row = <String, dynamic>{
+      'id': userId,
+      'username': username,
+      'password_hash': passwordHash,
+      'display_name': displayName,
+      'email': email,
+      'role': role.value,
+      'updated_at': nowIso,
+      'sync_status': 'SYNCED',
+      'is_deleted': 0,
+      if (columns.contains('institute_id')) 'institute_id': instituteId,
+      if (columns.contains('is_synced')) 'is_synced': 1,
+      if (columns.contains('auth_user_id')) 'auth_user_id': authUserId,
+      if (columns.contains('is_default_password')) 'is_default_password': 0,
+      if (columns.contains('is_suspended')) 'is_suspended': 0,
+      if (columns.contains('failed_login_attempts')) 'failed_login_attempts': 0,
+      if (columns.contains('locked_until')) 'locked_until': null,
+      if (columns.contains('roll_no') && rollNo != null) 'roll_no': rollNo,
+      if (columns.contains('employee_id') && employeeId != null)
+        'employee_id': employeeId,
+    };
+
+    if (existing.isNotEmpty) {
+      await db.update(
+        'users',
+        row,
+        where: 'id = ?',
+        whereArgs: [userId],
+      );
+      row['created_at'] = existing.first['created_at'] ?? nowIso;
+    } else {
+      row['created_at'] = nowIso;
+      await db.insert(
+        'users',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+
+    return User.fromMap(row);
   }
 
   /// Attempts a Supabase password sign-in for [user]'s email.

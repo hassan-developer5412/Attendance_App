@@ -37,26 +37,31 @@ class ScheduledTestStore extends ChangeNotifier {
   /// Active tests for [classId], ordered by date and start time.
   List<ScheduledTestWithTopics> testsForClass(String classId) {
     return _tests
-        .where((item) => !item.test.isDeleted && item.test.classId == classId)
+        .where((item) =>
+            !item.test.isDeleted &&
+            item.test.classId == classId &&
+            item.test.status != TestStatus.cancelled)
         .toList();
   }
 
   /// Active tests for [subjectId], ordered by date and start time.
   List<ScheduledTestWithTopics> testsForSubject(String subjectId) {
-    return _tests
-        .where(
-          (item) => !item.test.isDeleted && item.test.subjectId == subjectId,
-        )
-        .toList();
+    return _tests.where(
+      (item) =>
+          !item.test.isDeleted &&
+          item.test.subjectId == subjectId &&
+          item.test.status != TestStatus.cancelled,
+    ).toList();
   }
 
   /// Active tests for [teacherId], ordered by date and start time.
   List<ScheduledTestWithTopics> testsForTeacher(String teacherId) {
-    return _tests
-        .where(
-          (item) => !item.test.isDeleted && item.test.teacherId == teacherId,
-        )
-        .toList();
+    return _tests.where(
+      (item) =>
+          !item.test.isDeleted &&
+          item.test.teacherId == teacherId &&
+          item.test.status != TestStatus.cancelled,
+    ).toList();
   }
 
   /// Non-cancelled tests on or after today's ISO date (`YYYY-MM-DD`).
