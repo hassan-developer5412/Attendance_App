@@ -3,14 +3,15 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 /// A role in the RBAC model.
 ///
-/// Predefined roles (Principal, Vice Principal, Admin, HOD, Teacher, Student,
-/// Parent, Accountant, Lab In-Charge, Assistant) ship with default permission
-/// grants. Administrators can create [isCustom] roles and edit their grants via
-/// the role management UI.
+/// Predefined roles (Super Admin, Admin, Principal, Vice Principal, HOD,
+/// Teacher, Student, Parent, Accountant, Lab In-Charge, Assistant) ship with
+/// default permission grants. Administrators can create [isCustom] roles and
+/// edit their grants via the role management UI.
 ///
 /// [isInstituteWide] marks roles whose grants apply institute-wide regardless of
-/// department (Admin, Principal, Vice Principal). Department-scoped roles such
-/// as HOD only apply their grants within the user's assigned departments.
+/// department (Super Admin, Admin, Principal, Vice Principal).
+/// Department-scoped roles such as HOD only apply their grants within the
+/// user's assigned departments.
 class Role {
   Role({
     String? id,
@@ -49,6 +50,7 @@ class Role {
   /// Predefined role codes shipped with the app.
   static const _kPredefined = <String>{
     'admin',
+    'super_admin',
     'principal',
     'vice_principal',
     'hod',
@@ -63,6 +65,7 @@ class Role {
   /// Roles whose grants apply institute-wide regardless of department.
   static const _kInstituteWide = <String>{
     'admin',
+    'super_admin',
     'principal',
     'vice_principal',
   };
@@ -77,15 +80,24 @@ class Role {
       name: (map['name'] as String?) ?? '',
       code: (map['code'] as String?) ?? '',
       description: (map['description'] as String?) ?? '',
-      isCustom: (map['is_custom'] as int?) == 1,
-      isInstituteWide: (map['is_institute_wide'] as int?) == 1,
+      isCustom: _asInt(map['is_custom']) == 1,
+      isInstituteWide: _asInt(map['is_institute_wide']) == 1,
       createdAt: _parse(map['created_at']),
       updatedAt: _parse(map['updated_at']),
       syncStatus: SyncStatus.fromString(map['sync_status'] as String?),
-      isDeleted: (map['is_deleted'] as int?) == 1,
-      isSynced: (map['is_synced'] as int?) == 1,
+      isDeleted: _asInt(map['is_deleted']) == 1,
+      isSynced: _asInt(map['is_synced']) == 1,
       instituteId: (map['institute_id'] as String?) ?? AppConstants.defaultInstituteId,
     );
+  }
+
+  /// Coerces SQLite `INTEGER` (0/1) and Supabase JSON `boolean` values to an
+  /// int so the same factory works for both local and cloud rows.
+  static int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is bool) return value ? 1 : 0;
+    if (value is num) return value.toInt();
+    return 0;
   }
 
   Map<String, dynamic> toMap() {

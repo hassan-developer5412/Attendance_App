@@ -6,8 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
+import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 Future<Database> openUsersDb() async {
@@ -479,6 +484,129 @@ void main() {
         expect(await dbHelper.query('users'), isEmpty);
       },
     );
+  });
+
+  group('RBACStore web / cloud fallback hydration', () {
+    late DatabaseHelper dbHelper;
+    late Database db;
+    late RBACStore store;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+      SharedPreferences.setMockInitialValues({});
+      // Keep the cloud path off so the SQLite-unavailable fallback is exercised.
+      SupabaseConfig.isInitialized = false;
+
+      db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+      // Only the `users` table exists — no RBAC catalogue tables — so SQLite
+      // RBAC loading must fail and fall back to the fallback role.
+      await db.execute('''CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        roll_no TEXT,
+        employee_id TEXT UNIQUE,
+        password_hash TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'teacher',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        institute_id TEXT NOT NULL DEFAULT 'default_institute',
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        auth_user_id TEXT,
+        is_default_password INTEGER DEFAULT 0,
+        is_suspended INTEGER DEFAULT 0,
+        suspended_at TEXT,
+        suspended_reason TEXT,
+        failed_login_attempts INTEGER DEFAULT 0,
+        locked_until TEXT,
+        password_changed_at TEXT,
+        last_login_at TEXT,
+        session_expires_at TEXT
+      )''');
+      dbHelper = DatabaseHelper.forTesting(db);
+      store = RBACStore(
+        roleRepository: RoleRepository(dbHelper: dbHelper),
+        userRoleRepository: UserRoleRepository(dbHelper: dbHelper),
+        permissionRepository: PermissionRepository(dbHelper: dbHelper),
+        userRepository: UserRepository(dbHelper: dbHelper),
+      );
+      PermissionService.instance.reset();
+    });
+
+    tearDown(() async {
+      await db.close();
+      PermissionService.instance.reset();
+      SupabaseConfig.isInitialized = false;
+    });
+
+    test('loadForUser falls back to super_admin when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_super', fallbackRole: UserRole.superAdmin);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.isAuthenticated, isTrue);
+      expect(store.currentUserRoles, hasLength(1));
+      expect(store.currentUserRoles.first.code, equals('super_admin'));
+      expect(store.currentUserRoles.first.isInstituteWide, isTrue);
+
+      // Super admin holds every module permission via the fallback.
+      expect(store.hasPermission(PermissionCodes.studentCreate), isTrue);
+      expect(store.hasPermission(PermissionCodes.studentDelete), isTrue);
+      expect(store.hasPermission(PermissionCodes.settingManage), isTrue);
+      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+      expect(store.hasPermission(PermissionCodes.dashboardView), isTrue);
+      expect(store.hasPermission(PermissionCodes.attendanceMark), isTrue);
+      expect(store.currentUserPermissions, isNotEmpty);
+      expect(
+        store.currentUserPermissions,
+        contains(PermissionCodes.settingManage),
+      );
+    });
+
+    test('loadForUser falls back to admin when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.currentUserRoles.first.code, equals('admin'));
+      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+      expect(
+        PermissionService.instance.canManageRoles(userId: 'u_admin'),
+        isTrue,
+      );
+    });
+
+    test('loadForUser falls back to principal when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_principal', fallbackRole: UserRole.principal);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.currentUserRoles.first.code, equals('principal'));
+      expect(store.currentUserRoles.first.isInstituteWide, isTrue);
+      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+    });
+
+    test('loadForUser falls back to vice_principal when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_vp', fallbackRole: UserRole.vicePrincipal);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.currentUserRoles.first.code, equals('vice_principal'));
+      expect(store.currentUserRoles.first.isInstituteWide, isTrue);
+      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+    });
+
+    test('loadForUser degrades to teacher fallback when no institute-wide role given', () async {
+      await store.loadForUser('u_teacher', fallbackRole: UserRole.teacher);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.currentUserRoles.first.code, equals('teacher'));
+      // Teacher fallback is granted all permissions and is not department-scoped,
+      // so module permissions still resolve.
+      expect(store.hasPermission(PermissionCodes.studentView), isTrue);
+      expect(store.hasPermission(PermissionCodes.attendanceMark), isTrue);
+    });
   });
 }
 

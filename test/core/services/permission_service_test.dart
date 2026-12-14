@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -227,6 +228,57 @@ void main() {
         expect(service.canManageRoles(), isFalse);
       });
       expect(service.isSyncBypassActive, isFalse);
+    });
+  });
+
+  group('Super Admin role', () {
+    test('UserRole.fromString maps super_admin and superAdmin to superAdmin', () {
+      expect(UserRole.fromString('super_admin'), equals(UserRole.superAdmin));
+      expect(UserRole.fromString('superAdmin'), equals(UserRole.superAdmin));
+      expect(UserRole.fromString('  super_admin  '), equals(UserRole.superAdmin));
+      expect(UserRole.superAdmin.code, equals('super_admin'));
+      expect(UserRole.superAdmin.value, equals('super_admin'));
+    });
+
+    test('super_admin is predefined and institute-wide', () {
+      expect(Role.predefinedCodes, contains('super_admin'));
+      expect(Role.instituteWideCodes, contains('super_admin'));
+      expect(Role.isCodeInstituteWide('super_admin'), isTrue);
+      expect(Role.isCodeInstituteWide('teacher'), isFalse);
+    });
+
+    test('super_admin role holds every permission and can manage roles', () {
+      final superAdminRole = Role(
+        id: 'r_super',
+        name: 'Super Administrator',
+        code: 'super_admin',
+        isInstituteWide: true,
+      );
+      service.loadRoles([superAdminRole]);
+      // Register every permission so the institute-wide union reflects all modules.
+      service.loadPermissions(
+        PermissionCodes.allCodes.map(
+          (code) => Permission(
+            id: 'p_$code',
+            code: code,
+            module: code.split('.').first,
+            description: code,
+          ),
+        ),
+      );
+      service.assignRoleToUser('u_super', superAdminRole.id);
+      service.currentUserId = 'u_super';
+
+      // Institute-wide authority bypasses all permission checks.
+      expect(service.hasPermission(PermissionCodes.studentCreate, userId: 'u_super'), isTrue);
+      expect(service.hasPermission(PermissionCodes.settingManage, userId: 'u_super'), isTrue);
+      expect(service.hasPermission(PermissionCodes.userManageRoles, userId: 'u_super'), isTrue);
+      expect(service.hasPermission(PermissionCodes.attendanceMark, userId: 'u_super'), isTrue);
+      expect(service.canManageRoles(userId: 'u_super'), isTrue);
+      expect(
+        service.permissionsForUser('u_super'),
+        contains(PermissionCodes.dashboardView),
+      );
     });
   });
 }

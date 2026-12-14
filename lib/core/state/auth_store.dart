@@ -213,7 +213,9 @@ class AuthStore extends ChangeNotifier {
   void attachRbacStore(RBACStore store) {
     _rbacStore = store;
     if (_currentUser != null) {
-      unawaited(store.loadForUser(_currentUser!.id));
+      unawaited(
+        store.loadForUser(_currentUser!.id, fallbackRole: _currentUser!.role),
+      );
     }
   }
 
@@ -358,7 +360,8 @@ class AuthStore extends ChangeNotifier {
 
       _currentUser = user;
       try {
-        await _rbacStore?.loadForUser(user.id)
+        await _rbacStore
+            ?.loadForUser(user.id, fallbackRole: user.role)
             .timeout(const Duration(seconds: 10));
       } catch (_) {}
       // Refresh idle activity on restore.
@@ -471,7 +474,7 @@ class AuthStore extends ChangeNotifier {
       // Load the signed-in user's RBAC grants (roles, departments, permissions).
       try {
         await _rbacStore
-            ?.loadForUser(user.id)
+            ?.loadForUser(user.id, fallbackRole: user.role)
             .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('RBAC store loadForUser error: $e');
@@ -511,7 +514,7 @@ class AuthStore extends ChangeNotifier {
           try {
             await _cloudGateway.pullAll();
             await _rbacStore
-                ?.loadForUser(user.id)
+                ?.loadForUser(user.id, fallbackRole: user.role)
                 .timeout(const Duration(seconds: 10));
           } catch (e) {
             debugPrint('SyncService.pullAll after cloud login failed: $e');
@@ -765,6 +768,8 @@ class AuthStore extends ChangeNotifier {
 
   String _devDisplayNameFor(String roleCode) {
     switch (roleCode) {
+      case 'super_admin':
+        return 'Dev Super Administrator';
       case 'admin':
         return 'Dev Administrator';
       case 'principal':

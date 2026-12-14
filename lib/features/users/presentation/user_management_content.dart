@@ -1114,6 +1114,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
 
   Color _roleColor(UserRole role) {
     switch (role) {
+      case UserRole.superAdmin:
       case UserRole.admin:
       case UserRole.principal:
       case UserRole.vicePrincipal:

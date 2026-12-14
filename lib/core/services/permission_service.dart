@@ -417,6 +417,7 @@ class PermissionService {
       final role = _roles[roleId] ?? _rolesByCode[roleId];
       if (role == null || role.isDeleted) continue;
       if (role.isInstituteWide ||
+          Role.isCodeInstituteWide(role.code) ||
           role.code == 'admin' ||
           role.code == 'principal' ||
           role.code == 'vice_principal') {

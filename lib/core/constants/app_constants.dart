@@ -222,6 +222,7 @@ enum InventoryCategory {
 /// is evaluated by [PermissionService].
 enum UserRole {
   admin('admin'),
+  superAdmin('super_admin'),
   principal('principal'),
   vicePrincipal('vice_principal'),
   hod('hod'),
@@ -243,8 +244,15 @@ enum UserRole {
   String get value => _code;
 
   static UserRole fromString(String value) {
+    final normalized = value.trim();
+    // Accept both the snake_case code (`super_admin`) and the camelCase name
+    // (`superAdmin`) for the super admin role so neither falls through to the
+    // teacher default.
+    if (normalized == 'super_admin' || normalized == 'superAdmin') {
+      return UserRole.superAdmin;
+    }
     return UserRole.values.firstWhere(
-      (role) => role.code == value || role.name == value,
+      (role) => role.code == normalized || role.name == normalized,
       orElse: () => UserRole.teacher,
     );
   }
@@ -340,6 +348,48 @@ class PermissionCodes {
 
   // ┌── Dashboard ─────────────────────────────────────────────────────────
   static const dashboardView = 'dashboard.view';
+
+  /// Every permission code declared above. Used for bulk grants (e.g. the
+  /// Flutter Web / cloud RBAC fallback where institute-wide roles such as
+  /// `super_admin`, `admin`, `principal` and `vice_principal` hold all modules).
+  static List<String> get allCodes => <String>[
+    studentView,
+    studentCreate,
+    studentEdit,
+    studentDelete,
+    teacherView,
+    teacherCreate,
+    teacherEdit,
+    teacherDelete,
+    attendanceView,
+    attendanceMark,
+    attendanceEdit,
+    attendanceDelete,
+    attendanceCorrectAfterDeadline,
+    leaveView,
+    leaveApprove,
+    userView,
+    userCreate,
+    userEdit,
+    userDelete,
+    userManageRoles,
+    classManage,
+    reportView,
+    feeView,
+    feeManage,
+    labView,
+    labManage,
+    noticeView,
+    noticeManage,
+    timetableView,
+    timetableManage,
+    syllabusView,
+    syllabusManage,
+    testView,
+    testManage,
+    settingManage,
+    dashboardView,
+  ];
 }
 
 /// The daily attendance status for a given record.

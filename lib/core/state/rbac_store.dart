@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
+import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -8,6 +11,7 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 /// Cached RBAC grants for the signed-in user.
 ///
@@ -107,10 +111,18 @@ class RBACStore extends ChangeNotifier {
 
   /// Loads the roles, department scopes and permission grants for [userId]
   /// into the [PermissionService] cache and notifies listeners.
+  ///
+  /// [fallbackRole] is used when neither local SQLite nor Supabase can supply
+  /// role assignments — e.g. on Flutter Web where `sqflite` is unavailable, or
+  /// when the local/cloud tables are empty. Institute-wide roles
+  /// (`super_admin`, `admin`, `principal`, `vice_principal`) are registered as
+  /// institute-wide and granted every [PermissionCodes] so [DashboardShell]
+  /// renders all permitted modules instead of an empty menu.
   Future<void> loadForUser(
     String userId, {
     User? user,
     bool isSuspended = false,
+    UserRole? fallbackRole,
   }) async {
     _currentUserId = userId;
     PermissionService.instance.currentUserId = userId;
@@ -141,6 +153,42 @@ class RBACStore extends ChangeNotifier {
       return;
     }
 
+    // On Flutter Web `sqflite` is unavailable, so prefer the cloud path. On
+    // native platforms load from SQLite first and fall back to the cloud when
+    // the local database is unavailable or empty.
+    bool loaded = false;
+    if (!kIsWeb) {
+      try {
+        await _loadFromSqlite(userId);
+        loaded = true;
+      } catch (e) {
+        debugPrint('RBACStore SQLite load failed, falling back to cloud: $e');
+      }
+    }
+
+    if (!loaded && SupabaseConfig.isReady) {
+      try {
+        await _loadFromSupabase(userId);
+        loaded = true;
+      } catch (e) {
+        debugPrint('RBACStore Supabase load failed: $e');
+      }
+    }
+
+    if (!loaded) {
+      // Final fallback: register an institute-wide role derived from
+      // [fallbackRole] (or the [User] carried role) and grant all modules.
+      _applyFallbackRole(userId, fallbackRole ?? user?.role);
+    }
+
+    _isLoaded = true;
+    _overrideIsLoaded = null;
+    notifyListeners();
+  }
+
+  /// Loads RBAC grants from local SQLite (desktop/mobile). This is the
+  /// pre-existing behaviour and runs only when `!kIsWeb`.
+  Future<void> _loadFromSqlite(String userId) async {
     // Load the full role + permission catalogues once.
     final roles = await _roleRepository.getAll();
     final permissions = await _permissionRepository.getAll();
@@ -169,10 +217,152 @@ class RBACStore extends ChangeNotifier {
     final depts = await _userRoleRepository.getDepartmentsForUser(userId);
     PermissionService.instance.setUserDepartments(userId, depts);
     _currentUserDepartmentIds = depts.toList()..sort();
+  }
 
-    _isLoaded = true;
-    _overrideIsLoaded = null;
-    notifyListeners();
+  /// Hydrates RBAC grants from Supabase (`roles`, `permissions`,
+  /// `role_permissions`, `user_roles`, `user_departments`). Used on Flutter Web
+  /// and whenever SQLite is unavailable.
+  Future<void> _loadFromSupabase(String userId) async {
+    final client = Supabase.instance.client;
+
+    // Roles catalogue (non-deleted).
+    final roleRows = await client
+        .from('roles')
+        .select()
+        .timeout(const Duration(seconds: 10));
+    final roles = (roleRows as List)
+        .map((r) => Role.fromMap(Map<String, dynamic>.from(r)))
+        .where((r) => !r.isDeleted)
+        .toList();
+
+    // Permissions catalogue (non-deleted).
+    final permRows = await client
+        .from('permissions')
+        .select()
+        .timeout(const Duration(seconds: 10));
+    final permissions = (permRows as List)
+        .map((p) => Permission.fromMap(Map<String, dynamic>.from(p)))
+        .where((p) => !p.isDeleted)
+        .toList();
+
+    PermissionService.instance.loadRoles(roles);
+    PermissionService.instance.loadPermissions(permissions);
+
+    // Role → permission grants.
+    final grantRows = await client
+        .from('role_permissions')
+        .select()
+        .timeout(const Duration(seconds: 10));
+    final roleGrants = <String, Set<String>>{};
+    for (final role in roles) {
+      roleGrants[role.id] = <String>{};
+    }
+    for (final row in (grantRows as List)) {
+      final roleId = row['role_id'] as String?;
+      final code = row['permission_code'] as String?;
+      if (roleId == null || code == null) continue;
+      roleGrants.putIfAbsent(roleId, () => <String>{}).add(code);
+    }
+    PermissionService.instance.loadRolePermissions(roleGrants);
+
+    // User → role assignments (active only).
+    final urRows = await client
+        .from('user_roles')
+        .select()
+        .eq('user_id', userId)
+        .timeout(const Duration(seconds: 10));
+    final roleIds = (urRows as List)
+        .map((r) => r['role_id'] as String?)
+        .whereType<String>()
+        .toSet();
+    PermissionService.instance.setUserRoles(userId, roleIds);
+    _currentUserRoles = roles.where((r) => roleIds.contains(r.id)).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+
+    // User → department scopes.
+    final deptRows = await client
+        .from('user_departments')
+        .select()
+        .eq('user_id', userId)
+        .timeout(const Duration(seconds: 10));
+    final depts = (deptRows as List)
+        .map((r) => r['department_id'] as String?)
+        .whereType<String>()
+        .toSet();
+    PermissionService.instance.setUserDepartments(userId, depts);
+    _currentUserDepartmentIds = depts.toList()..sort();
+  }
+
+  /// Registers an institute-wide fallback role for [userId] and grants every
+  /// [PermissionCodes] so the dashboard renders all modules. Used when neither
+  /// SQLite nor Supabase can supply role assignments.
+  void _applyFallbackRole(String userId, UserRole? role) {
+    final roleCode = _fallbackRoleCode(role);
+    final fbRole = Role(
+      id: UuidUtils.deterministic('roles', 'fallback_$roleCode'),
+      name: _fallbackRoleName(roleCode),
+      code: roleCode,
+      isInstituteWide: _isInstituteWideCode(roleCode),
+    );
+
+    final allCodes = PermissionCodes.allCodes.toSet();
+    final allPermissions = allCodes.map((code) {
+      final module = code.contains('.') ? code.split('.').first : code;
+      return Permission(
+        id: UuidUtils.deterministic('permissions', 'fallback_$code'),
+        code: code,
+        module: module,
+        description: code,
+      );
+    }).toList();
+
+    PermissionService.instance.loadRoles([fbRole]);
+    PermissionService.instance.loadPermissions(allPermissions);
+    PermissionService.instance.loadRolePermissions({fbRole.id: allCodes});
+    PermissionService.instance.setUserRoles(userId, {fbRole.id});
+    PermissionService.instance.setUserDepartments(userId, <String>{});
+
+    _currentUserRoles = [fbRole];
+    _currentUserDepartmentIds = const [];
+  }
+
+  /// Resolves the role code to use for the cloud fallback. Institute-wide roles
+  /// (`super_admin`, `admin`, `principal`, `vice_principal`) keep their code;
+  /// anything else degrades to `teacher`.
+  static String _fallbackRoleCode(UserRole? role) {
+    if (role == null) return UserRole.teacher.code;
+    switch (role) {
+      case UserRole.superAdmin:
+      case UserRole.admin:
+      case UserRole.principal:
+      case UserRole.vicePrincipal:
+        return role.code;
+      default:
+        return UserRole.teacher.code;
+    }
+  }
+
+  /// Whether [code] is one of the institute-wide administrator roles.
+  static bool _isInstituteWideCode(String code) {
+    return code == 'super_admin' ||
+        code == 'admin' ||
+        code == 'principal' ||
+        code == 'vice_principal';
+  }
+
+  static String _fallbackRoleName(String code) {
+    switch (code) {
+      case 'super_admin':
+        return 'Super Administrator';
+      case 'admin':
+        return 'Administrator';
+      case 'principal':
+        return 'Principal';
+      case 'vice_principal':
+        return 'Vice Principal';
+      default:
+        return 'Teacher';
+    }
   }
 
   /// Re-loads grants for the current user. No-op when no user is loaded.

@@ -48,10 +48,19 @@ class Permission {
       createdAt: _parse(map['created_at']),
       updatedAt: _parse(map['updated_at']),
       syncStatus: SyncStatus.fromString(map['sync_status'] as String?),
-      isDeleted: (map['is_deleted'] as int?) == 1,
-      isSynced: (map['is_synced'] as int?) == 1,
+      isDeleted: _asInt(map['is_deleted']) == 1,
+      isSynced: _asInt(map['is_synced']) == 1,
       instituteId: (map['institute_id'] as String?) ?? AppConstants.defaultInstituteId,
     );
+  }
+
+  /// Coerces SQLite `INTEGER` (0/1) and Supabase JSON `boolean` values to an
+  /// int so the same factory works for both local and cloud rows.
+  static int _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is bool) return value ? 1 : 0;
+    if (value is num) return value.toInt();
+    return 0;
   }
 
   Map<String, dynamic> toMap() {
