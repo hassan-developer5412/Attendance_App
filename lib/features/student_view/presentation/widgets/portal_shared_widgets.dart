@@ -6,6 +6,7 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -1759,11 +1760,13 @@ class PortalTestsAndExamsView extends StatefulWidget {
     super.key,
     required this.classId,
     required this.academicSessionId,
+    this.studentId,
     this.isParentView = false,
   });
 
   final String? classId;
   final String? academicSessionId;
+  final String? studentId;
   final bool isParentView;
 
   @override
@@ -1774,16 +1777,135 @@ class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
 
+  bool _isLoading = true;
+  List<TestResult> _studentResults = [];
+  List<StudentTopicAssessment> _studentAssessments = [];
+  List<StudentTopicAggregate> _topicAggregates = [];
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this, initialIndex: 0);
+    _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant PortalTestsAndExamsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.studentId != oldWidget.studentId ||
+        widget.classId != oldWidget.classId) {
+      _loadData();
+    }
   }
 
   @override
   void dispose() {
     _tabController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadData() async {
+    setState(() => _isLoading = true);
+    try {
+      ScheduledTestStore? testStore;
+      InstituteStore? instituteStore;
+      try {
+        testStore = Provider.of<ScheduledTestStore>(context, listen: false);
+      } catch (_) {}
+      try {
+        instituteStore = Provider.of<InstituteStore>(context, listen: false);
+      } catch (_) {}
+
+      final studentId = widget.studentId;
+      if (testStore != null && studentId != null && studentId.isNotEmpty) {
+        final results = await testStore.getResultsForStudent(studentId);
+        final assessments = await testStore.getAssessmentsForStudent(studentId);
+
+        // Compute topic aggregates across subjects for TopicStrengthsWeaknessesCard
+        final subjectIds = <String>{
+          for (final item in testStore.testsWithTopics)
+            if (widget.classId == null || item.test.classId == widget.classId)
+              item.test.subjectId,
+        };
+        final aggregates = <StudentTopicAggregate>[];
+        for (final subjectId in subjectIds) {
+          try {
+            final subjectAggs = await testStore
+                .getTopicAggregatesForStudentInSubject(studentId, subjectId);
+            aggregates.addAll(subjectAggs);
+          } catch (_) {}
+        }
+
+        // Fallback aggregation in memory if repository aggregates returned empty
+        // while individual assessments exist.
+        if (aggregates.isEmpty && assessments.isNotEmpty) {
+          final topicTitleById = <String, String>{};
+          final topicSubjectById = <String, String>{};
+          for (final item in testStore.testsWithTopics) {
+            for (var i = 0; i < item.topicIds.length; i++) {
+              final tid = item.topicIds[i];
+              if (i < item.topicTitles.length) {
+                topicTitleById.putIfAbsent(tid, () => item.topicTitles[i]);
+              }
+              topicSubjectById.putIfAbsent(tid, () => item.test.subjectId);
+            }
+          }
+          final grouped = <String, List<StudentTopicAssessment>>{};
+          for (final a in assessments) {
+            if (!a.isDeleted) {
+              grouped.putIfAbsent(a.topicId, () => []).add(a);
+            }
+          }
+          for (final entry in grouped.entries) {
+            final tid = entry.key;
+            final list = entry.value;
+            final subId = topicSubjectById[tid] ?? '';
+            final subName = instituteStore?.subjectById(subId)?.name ?? subId;
+            aggregates.add(
+              StudentTopicAggregate(
+                topicId: tid,
+                topicTitle: topicTitleById[tid] ?? tid,
+                subjectId: subId,
+                subjectName: subName,
+                wellPreparedCount: list
+                    .where((a) =>
+                        a.readinessLevel == TopicReadinessLevel.wellPrepared)
+                    .length,
+                partlyPreparedCount: list
+                    .where((a) =>
+                        a.readinessLevel == TopicReadinessLevel.partlyPrepared)
+                    .length,
+                needsAttentionCount: list
+                    .where((a) =>
+                        a.readinessLevel == TopicReadinessLevel.needsAttention)
+                    .length,
+                totalAssessments: list.length,
+              ),
+            );
+          }
+        }
+
+        if (mounted) {
+          setState(() {
+            _studentResults = results;
+            _studentAssessments = assessments;
+            _topicAggregates = aggregates;
+            _isLoading = false;
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _studentResults = [];
+            _studentAssessments = [];
+            _topicAggregates = [];
+            _isLoading = false;
+          });
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -1805,6 +1927,13 @@ class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
           style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 14),
+
+        // Topic Strengths & Weaknesses summary card
+        if (!_isLoading && _topicAggregates.isNotEmpty) ...[
+          TopicStrengthsWeaknessesCard(aggregates: _topicAggregates),
+          const SizedBox(height: 16),
+        ],
+
         TabBar(
           controller: _tabController,
           labelColor: colorScheme.primary,
@@ -1832,6 +1961,8 @@ class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
                 academicSessionId: widget.academicSessionId,
                 upcomingOnly: false,
                 isParentView: widget.isParentView,
+                studentResults: _studentResults,
+                studentAssessments: _studentAssessments,
               ),
             ],
           ),
@@ -1848,12 +1979,16 @@ class _PortalTestsTabContent extends StatelessWidget {
     required this.academicSessionId,
     required this.upcomingOnly,
     required this.isParentView,
+    this.studentResults = const [],
+    this.studentAssessments = const [],
   });
 
   final String? classId;
   final String? academicSessionId;
   final bool upcomingOnly;
   final bool isParentView;
+  final List<TestResult> studentResults;
+  final List<StudentTopicAssessment> studentAssessments;
 
   @override
   Widget build(BuildContext context) {
@@ -1925,14 +2060,26 @@ class _PortalTestsTabContent extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ...items.map(
-            (item) => _PortalTestCard(
+          ...items.map((item) {
+            final result = upcomingOnly
+                ? null
+                : studentResults
+                    .where((r) => r.scheduledTestId == item.test.id && !r.isDeleted)
+                    .firstOrNull;
+            final assessments = upcomingOnly
+                ? const <StudentTopicAssessment>[]
+                : studentAssessments
+                    .where((a) => a.scheduledTestId == item.test.id && !a.isDeleted)
+                    .toList();
+            return _PortalTestCard(
               item: item,
               instituteStore: instituteStore,
               syllabusStore: syllabusStore,
               isParentView: isParentView,
-            ),
-          ),
+              result: result,
+              topicAssessments: assessments,
+            );
+          }),
         ],
       ),
     );
@@ -1946,12 +2093,16 @@ class _PortalTestCard extends StatelessWidget {
     this.instituteStore,
     this.syllabusStore,
     required this.isParentView,
+    this.result,
+    this.topicAssessments = const [],
   });
 
   final ScheduledTestWithTopics item;
   final InstituteStore? instituteStore;
   final SyllabusStore? syllabusStore;
   final bool isParentView;
+  final TestResult? result;
+  final List<StudentTopicAssessment> topicAssessments;
 
   @override
   Widget build(BuildContext context) {
@@ -2119,7 +2270,211 @@ class _PortalTestCard extends StatelessWidget {
                 colorScheme: colorScheme,
               ),
             ],
+            if (result != null) ...[
+              const SizedBox(height: 14),
+              _PortalPublishedResultSection(
+                test: test,
+                item: item,
+                result: result!,
+                topicAssessments: topicAssessments,
+                theme: theme,
+                colorScheme: colorScheme,
+              ),
+            ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Displays published marks, pass/fail indicator (or Absent badge), remarks,
+/// and per-topic readiness badges on a past/completed test card.
+class _PortalPublishedResultSection extends StatelessWidget {
+  const _PortalPublishedResultSection({
+    required this.test,
+    required this.item,
+    required this.result,
+    required this.topicAssessments,
+    required this.theme,
+    required this.colorScheme,
+  });
+
+  final ScheduledTest test;
+  final ScheduledTestWithTopics item;
+  final TestResult result;
+  final List<StudentTopicAssessment> topicAssessments;
+  final ThemeData theme;
+  final ColorScheme colorScheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAbsent = result.isAbsent;
+    final marks = result.marksObtained;
+    final total = test.totalMarks;
+    final passing = test.passingMarks;
+
+    bool? isPassed;
+    if (!isAbsent && marks != null && passing != null) {
+      isPassed = marks >= passing;
+    }
+
+    String formatNum(double v) =>
+        v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(1);
+
+    final marksSummary = isAbsent
+        ? 'Absent'
+        : marks != null
+            ? total != null
+                ? '${formatNum(marks)} / ${formatNum(total)}'
+                : formatNum(marks)
+            : '—';
+
+    final assessmentByTopicId = {
+      for (final a in topicAssessments) a.topicId: a.readinessLevel,
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.assessment_rounded, size: 17, color: colorScheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                'Published Result',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Spacer(),
+              if (isAbsent)
+                _ResultStatusChip(
+                  label: 'Absent',
+                  color: Colors.red.shade700,
+                )
+              else ...[
+                Text(
+                  marksSummary,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.primary,
+                  ),
+                ),
+                if (isPassed != null) ...[
+                  const SizedBox(width: 8),
+                  _ResultStatusChip(
+                    label: isPassed ? 'Passed' : 'Failed',
+                    color: isPassed ? Colors.green.shade700 : Colors.red.shade700,
+                  ),
+                ],
+              ],
+            ],
+          ),
+          if (result.remarks != null && result.remarks!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Remarks: ${result.remarks!.trim()}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
+          if (item.topicIds.isNotEmpty && assessmentByTopicId.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Topic-Wise Performance Breakdown',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 6),
+            ...List.generate(item.topicIds.length, (i) {
+              final topicId = item.topicIds[i];
+              final topicTitle = i < item.topicTitles.length
+                  ? item.topicTitles[i]
+                  : topicId;
+              final level = assessmentByTopicId[topicId];
+              if (level == null) return const SizedBox.shrink();
+              final levelColor = _topicReadinessColor(level);
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        topicTitle,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: levelColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: levelColor.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Text(
+                        level.displayLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: levelColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultStatusChip extends StatelessWidget {
+  const _ResultStatusChip({
+    required this.label,
+    required this.color,
+  });
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: color,
         ),
       ),
     );
@@ -2313,12 +2668,13 @@ class _PortalTopicsList extends StatelessWidget {
   }
 }
 
-/// Parent-focused preparation & status callouts for a test card.
+
+/// Parent-focused callouts shown below a test card.
 class _PortalParentCallouts extends StatelessWidget {
   const _PortalParentCallouts({
     required this.test,
     required this.item,
-    this.syllabusStore,
+    required this.syllabusStore,
     required this.theme,
     required this.colorScheme,
   });
@@ -2331,127 +2687,281 @@ class _PortalParentCallouts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final callouts = <Widget>[];
-    if (test.status != TestStatus.cancelled &&
-        test.testDate.compareTo(_portalTodayIso()) >= 0 &&
-        _portalIsTestUrgent(test.testDate)) {
-      callouts.add(
-        _PortalCalloutChip(
-          label: 'Urgent: exam within 48 hours',
-          icon: Icons.warning_amber_rounded,
-          color: Colors.orange,
-        ),
-      );
-    }
-    if (syllabusStore != null && item.topicIds.isNotEmpty) {
-      final topics = syllabusStore!.topicsForSubject(test.subjectId);
-      final topicById = {for (final t in topics) t.id: t};
-      final uncovered = item.topicIds.where((tid) {
-        final t = topicById[tid];
-        return t != null && !t.isCovered;
-      }).length;
-      final total = item.topicIds.length;
-      if (uncovered > 0) {
-        callouts.add(
-          _PortalCalloutChip(
-            label: '$uncovered of $total syllabus topics not yet covered',
-            icon: Icons.school_rounded,
-            color: Colors.amber,
-          ),
-        );
-      } else {
-        callouts.add(
-          _PortalCalloutChip(
-            label: 'All syllabus topics covered',
-            icon: Icons.check_circle_rounded,
-            color: Colors.green,
-          ),
-        );
-      }
-    }
-    if (test.status == TestStatus.postponed) {
-      callouts.add(
-        _PortalCalloutChip(
-          label: 'This assessment has been postponed',
-          icon: Icons.schedule_rounded,
-          color: Colors.amber,
-        ),
-      );
-    } else if (test.status == TestStatus.cancelled) {
-      callouts.add(
-        _PortalCalloutChip(
-          label: 'This assessment has been cancelled',
-          icon: Icons.cancel_rounded,
-          color: Colors.red,
-        ),
-      );
-    } else if (test.testDate.compareTo(_portalTodayIso()) < 0) {
-      callouts.add(
-        _PortalCalloutChip(
-          label: 'Assessment completed',
-          icon: Icons.check_circle_rounded,
-          color: Colors.green,
-        ),
-      );
-    }
-    if (callouts.isEmpty) return const SizedBox.shrink();
+    final isUrgent = _portalIsTestUrgent(test.testDate);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Preparation & Status',
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: colorScheme.onSurfaceVariant,
+        if (isUrgent) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.orange.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.orange.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.schedule_rounded, size: 16, color: Colors.orange),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'This test is coming up soon. Ensure your child is prepared.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: Colors.orange.shade900,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: callouts,
-        ),
+          const SizedBox(height: 10),
+        ],
+        // Syllabus coverage highlight
+        if (syllabusStore != null && item.topicIds.isNotEmpty)
+          Row(
+            children: [
+              Icon(
+                Icons.menu_book_rounded,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Syllabus: ${syllabusStore!.topicsForSubject(test.subjectId).where((t) => item.topicIds.contains(t.id) && t.isCovered).length} of ${item.topicIds.length} topics covered',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }
 }
 
-/// A small callout chip used by [PortalParentCallouts].
-class _PortalCalloutChip extends StatelessWidget {
-  const _PortalCalloutChip({
-    required this.label,
-    required this.icon,
-    required this.color,
+/// Summary card showing topic strengths & weaknesses across completed tests.
+class TopicStrengthsWeaknessesCard extends StatelessWidget {
+  const TopicStrengthsWeaknessesCard({
+    super.key,
+    required this.aggregates,
   });
 
-  final String label;
-  final IconData icon;
-  final Color color;
+  final List<StudentTopicAggregate> aggregates;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final strong = aggregates
+        .where((a) => a.overallReadiness == TopicReadinessLevel.wellPrepared)
+        .toList();
+    final partly = aggregates
+        .where((a) => a.overallReadiness == TopicReadinessLevel.partlyPrepared)
+        .toList();
+    final weak = aggregates
+        .where((a) => a.overallReadiness == TopicReadinessLevel.needsAttention)
+        .toList();
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colorScheme.outlineVariant),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: color,
-              fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.trending_up_rounded,
+                  color: colorScheme.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Topic Strengths & Weaknesses',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            if (aggregates.isEmpty)
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Icon(
+                        Icons.assessment_outlined,
+                        size: 40,
+                        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'No topic assessments available yet.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else ...[
+              _TopicGroupRow(
+                label: 'Strongest',
+                count: strong.length,
+                color: Colors.green,
+                icon: Icons.check_circle_rounded,
+                topics: strong,
+              ),
+              const SizedBox(height: 10),
+              _TopicGroupRow(
+                label: 'Partly Covered',
+                count: partly.length,
+                color: Colors.amber,
+                icon: Icons.remove_circle_rounded,
+                topics: partly,
+              ),
+              const SizedBox(height: 10),
+              _TopicGroupRow(
+                label: 'Needs Attention',
+                count: weak.length,
+                color: Colors.red,
+                icon: Icons.error_rounded,
+                topics: weak,
+              ),
+              const SizedBox(height: 12),
+              Divider(color: colorScheme.outlineVariant),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Total topics assessed',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    '${aggregates.length}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
+  }
+}
+
+/// A row within the strengths/weaknesses card showing a group of topics.
+class _TopicGroupRow extends StatelessWidget {
+  const _TopicGroupRow({
+    required this.label,
+    required this.count,
+    required this.color,
+    required this.icon,
+    required this.topics,
+  });
+
+  final String label;
+  final int count;
+  final Color color;
+  final IconData icon;
+  final List<StudentTopicAggregate> topics;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '($count)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (topics.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: topics.take(4).map((t) {
+              final overall = t.overallReadiness;
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: _topicReadinessColor(overall).withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  t.topicTitle.length > 20
+                      ? '${t.topicTitle.substring(0, 20)}...'
+                      : t.topicTitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 10.5,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        if (topics.length > 4)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              '+ ${topics.length - 4} more',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Color mapping for topic readiness levels.
+Color _topicReadinessColor(TopicReadinessLevel level) {
+  switch (level) {
+    case TopicReadinessLevel.wellPrepared:
+      return Colors.green;
+    case TopicReadinessLevel.partlyPrepared:
+      return Colors.amber;
+    case TopicReadinessLevel.needsAttention:
+      return Colors.red;
   }
 }

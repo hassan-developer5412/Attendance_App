@@ -381,6 +381,7 @@ class _ParentViewContentState extends State<ParentViewContent>
                   child: PortalTestsAndExamsView(
                     classId: _student?.classId,
                     academicSessionId: _student?.academicSessionId,
+                    studentId: _resolvedStudentId,
                     isParentView: true,
                   ),
                 ),

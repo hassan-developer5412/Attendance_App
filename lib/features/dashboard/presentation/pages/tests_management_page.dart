@@ -23,6 +23,7 @@ import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/test_results_entry_page.dart';
 
 /// Offline error message surfaced when attempting to publish, reschedule, or
 /// cancel a test without an active internet/Supabase connection.
@@ -770,6 +771,15 @@ class _TestsManagementPageState extends State<TestsManagementPage>
     );
   }
 
+  /// Navigates to [TestResultsEntryPage] for the selected [ScheduledTestWithTopics].
+  Future<void> _openResultsEntry(ScheduledTestWithTopics item) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => TestResultsEntryPage(test: item),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1157,6 +1167,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                   canManage: canManageTests,
                   instituteStore: instituteStore,
                   syllabusStore: syllabusStore,
+                  testStore: testStore,
+                  onPublishResults: _openResultsEntry,
                   emptyTitle: 'No upcoming tests scheduled',
                   emptySubtitle: canManageTests
                       ? 'Tap "Schedule Test" to publish a Class Test or Exam with syllabus topics.'
@@ -1168,6 +1180,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                   canManage: canManageTests,
                   instituteStore: instituteStore,
                   syllabusStore: syllabusStore,
+                  testStore: testStore,
+                  onPublishResults: _openResultsEntry,
                   emptyTitle: 'No past tests recorded',
                   emptySubtitle:
                       'Completed tests and exams prior to today will appear here.',
@@ -1186,8 +1200,10 @@ class _TestsManagementPageState extends State<TestsManagementPage>
     required bool canManage,
     required InstituteStore instituteStore,
     required SyllabusStore syllabusStore,
+    required ScheduledTestStore testStore,
     required String emptyTitle,
     required String emptySubtitle,
+    required Future<void> Function(ScheduledTestWithTopics item) onPublishResults,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -1233,7 +1249,7 @@ class _TestsManagementPageState extends State<TestsManagementPage>
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         itemCount: items.length,
         separatorBuilder: (_, _) => const SizedBox(height: 12),
-        itemBuilder: (context, index) {
+          itemBuilder: (context, index) {
           final item = items[index];
           return _ScheduledTestCard(
             item: item,
@@ -1241,9 +1257,11 @@ class _TestsManagementPageState extends State<TestsManagementPage>
             canManage: canManage,
             instituteStore: instituteStore,
             syllabusStore: syllabusStore,
+            testStore: testStore,
             onEdit: () => _openEditDialog(item),
             onPostpone: () => _postponeTest(item),
             onCancel: () => _cancelTest(item),
+            onPublishResults: () => onPublishResults(item),
           );
         },
       ),
@@ -1255,16 +1273,18 @@ class _TestsManagementPageState extends State<TestsManagementPage>
 // Test Card Widget
 // =============================================================================
 
-class _ScheduledTestCard extends StatelessWidget {
+class _ScheduledTestCard extends StatefulWidget {
   const _ScheduledTestCard({
     required this.item,
     required this.isUpcoming,
     required this.canManage,
     required this.instituteStore,
     required this.syllabusStore,
+    required this.testStore,
     required this.onEdit,
     required this.onPostpone,
     required this.onCancel,
+    required this.onPublishResults,
   });
 
   final ScheduledTestWithTopics item;
@@ -1272,23 +1292,58 @@ class _ScheduledTestCard extends StatelessWidget {
   final bool canManage;
   final InstituteStore instituteStore;
   final SyllabusStore syllabusStore;
+  final ScheduledTestStore testStore;
   final VoidCallback onEdit;
   final VoidCallback onPostpone;
   final VoidCallback onCancel;
+  final Future<void> Function() onPublishResults;
+
+  @override
+  State<_ScheduledTestCard> createState() => _ScheduledTestCardState();
+}
+
+class _ScheduledTestCardState extends State<_ScheduledTestCard> {
+  bool _resultsPublished = false;
+  bool _loadingResults = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadResultsStatus();
+  }
+
+  Future<void> _loadResultsStatus() async {
+    try {
+      final results =
+          await widget.testStore.getResultsWithAssessmentsForTest(
+        widget.item.test.id,
+      );
+      if (mounted) {
+        setState(() {
+          _resultsPublished = results.isNotEmpty;
+          _loadingResults = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loadingResults = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final test = item.test;
+    final test = widget.item.test;
 
-    final subject = instituteStore.subjectById(test.subjectId);
-    final schoolClass = instituteStore.classById(test.classId);
+    final subject = widget.instituteStore.subjectById(test.subjectId);
+    final schoolClass = widget.instituteStore.classById(test.classId);
     final subjectLabel = subject != null
         ? '${subject.name} (${subject.code})'
         : test.subjectId;
     final classLabel =
-        schoolClass?.displayName ?? instituteStore.classLabel(test.classId);
+        schoolClass?.displayName ?? widget.instituteStore.classLabel(test.classId);
 
     final isCancelled = test.status == TestStatus.cancelled;
     final isPostponed = test.status == TestStatus.postponed;
@@ -1305,26 +1360,28 @@ class _ScheduledTestCard extends StatelessWidget {
 
     // Resolve chapter + topic labels for covered syllabus display.
     final chaptersById = {
-      for (final c in syllabusStore.chaptersForSubject(test.subjectId)) c.id: c,
+      for (final c in widget.syllabusStore.chaptersForSubject(test.subjectId))
+        c.id: c,
     };
     final topicsById = {
-      for (final t in syllabusStore.topicsForSubject(test.subjectId)) t.id: t,
+      for (final t in widget.syllabusStore.topicsForSubject(test.subjectId))
+        t.id: t,
     };
 
     final topicLabels = <String>[];
-    for (var i = 0; i < item.topicIds.length; i++) {
-      final topic = topicsById[item.topicIds[i]];
+    for (var i = 0; i < widget.item.topicIds.length; i++) {
+      final topic = topicsById[widget.item.topicIds[i]];
       if (topic != null) {
         final ch = chaptersById[topic.chapterId];
         topicLabels.add(
           ch != null ? 'Ch.${ch.chapterNumber}: ${topic.title}' : topic.title,
         );
-      } else if (i < item.topicTitles.length) {
-        topicLabels.add(item.topicTitles[i]);
+      } else if (i < widget.item.topicTitles.length) {
+        topicLabels.add(widget.item.topicTitles[i]);
       }
     }
-    if (topicLabels.isEmpty && item.topicTitles.isNotEmpty) {
-      topicLabels.addAll(item.topicTitles);
+    if (topicLabels.isEmpty && widget.item.topicTitles.isNotEmpty) {
+      topicLabels.addAll(widget.item.topicTitles);
     }
 
     return Card(
@@ -1371,6 +1428,9 @@ class _ScheduledTestCard extends StatelessWidget {
                   color: colorScheme.secondary,
                   icon: Icons.class_outlined,
                 ),
+                // Results status pill (shown on non-cancelled test cards)
+                if (!isCancelled)
+                  _ResultsStatusPill(published: _resultsPublished),
               ],
             ),
             const SizedBox(height: 10),
@@ -1489,8 +1549,8 @@ class _ScheduledTestCard extends StatelessWidget {
               ),
             ],
 
-            // Lifecycle actions on upcoming tests
-            if (canManage && isUpcoming) ...[
+            // Lifecycle actions & Publish/Edit Results on non-cancelled tests
+            if (widget.canManage && (widget.isUpcoming || !isCancelled)) ...[
               const SizedBox(height: 12),
               const Divider(height: 1),
               const SizedBox(height: 8),
@@ -1499,34 +1559,60 @@ class _ScheduledTestCard extends StatelessWidget {
                 runSpacing: 8,
                 alignment: WrapAlignment.end,
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_calendar_rounded, size: 17),
-                    label: const Text('Reschedule / Edit'),
-                  ),
-                  if (!isCancelled)
+                  if (widget.isUpcoming) ...[
                     OutlinedButton.icon(
-                      onPressed: onPostpone,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.orange.shade800,
-                        side: BorderSide(
-                          color: Colors.orange.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      icon: const Icon(Icons.update_rounded, size: 17),
-                      label: const Text('Postpone'),
+                      onPressed: widget.onEdit,
+                      icon: const Icon(Icons.edit_calendar_rounded, size: 17),
+                      label: const Text('Reschedule / Edit'),
                     ),
-                  if (!isCancelled)
-                    OutlinedButton.icon(
-                      onPressed: onCancel,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colorScheme.error,
-                        side: BorderSide(
-                          color: colorScheme.error.withValues(alpha: 0.5),
+                    if (!isCancelled)
+                      OutlinedButton.icon(
+                        onPressed: widget.onPostpone,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.orange.shade800,
+                          side: BorderSide(
+                            color: Colors.orange.withValues(alpha: 0.5),
+                          ),
                         ),
+                        icon: const Icon(Icons.update_rounded, size: 17),
+                        label: const Text('Postpone'),
                       ),
-                      icon: const Icon(Icons.cancel_outlined, size: 17),
-                      label: const Text('Cancel'),
+                    if (!isCancelled)
+                      OutlinedButton.icon(
+                        onPressed: widget.onCancel,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colorScheme.error,
+                          side: BorderSide(
+                            color: colorScheme.error.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        icon: const Icon(Icons.cancel_outlined, size: 17),
+                        label: const Text('Cancel'),
+                      ),
+                  ],
+                  // Publish / Edit Results button
+                  if (!isCancelled)
+                    FilledButton.icon(
+                      key: ValueKey('publish_results_btn_${test.id}'),
+                      onPressed: _loadingResults
+                          ? null
+                          : () async {
+                              await widget.onPublishResults();
+                              if (mounted) {
+                                await _loadResultsStatus();
+                              }
+                            },
+                      icon: _resultsPublished
+                          ? const Icon(Icons.edit_rounded, size: 17)
+                          : const Icon(Icons.publish_rounded, size: 17),
+                      label: Text(
+                        _resultsPublished ? 'Edit Results' : 'Publish Results',
+                      ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _resultsPublished
+                            ? Colors.blue.shade700
+                            : Colors.green.shade700,
+                      ),
                     ),
                 ],
               ),
@@ -1635,6 +1721,38 @@ class _InlineErrorBanner extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Status pill shown on test cards to indicate whether results are published.
+class _ResultsStatusPill extends StatelessWidget {
+  const _ResultsStatusPill({required this.published});
+
+  final bool published;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: published
+            ? Colors.green.withValues(alpha: 0.14)
+            : Colors.amber.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: published
+              ? Colors.green.withValues(alpha: 0.45)
+              : Colors.amber.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Text(
+        published ? 'Results Published' : 'Pending Results',
+        style: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+        ),
       ),
     );
   }

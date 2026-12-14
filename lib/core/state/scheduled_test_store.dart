@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/repositories/scheduled_test_repository.dart';
 
 /// Manages scheduled class tests and exams backed by [ScheduledTestRepository].
@@ -180,5 +181,70 @@ class ScheduledTestStore extends ChangeNotifier {
     await _repository.softDelete(id);
     _tests.removeWhere((item) => item.test.id == id);
     notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // TEST RESULTS & TOPIC ASSESSMENTS
+  // ---------------------------------------------------------------------------
+
+  /// Publishes test results and topic assessments for a scheduled test.
+  ///
+  /// Propagates [TestOfflineException] when offline or unauthenticated.
+  Future<void> publishTestResults({
+    required String scheduledTestId,
+    required List<TestResult> results,
+    required List<StudentTopicAssessment> assessments,
+  }) async {
+    await _repository.publishTestResults(
+      scheduledTestId: scheduledTestId,
+      results: results,
+      assessments: assessments,
+    );
+  }
+
+  /// Gets all test results with their topic assessments for a scheduled test.
+  Future<List<TestResultWithAssessments>> getResultsWithAssessmentsForTest(
+    String scheduledTestId,
+  ) async {
+    return _repository.getResultsWithAssessmentsForTest(scheduledTestId);
+  }
+
+  /// Gets a specific student's test result for a scheduled test.
+  Future<TestResult?> getResultForStudent(
+    String scheduledTestId,
+    String studentId,
+  ) async {
+    return _repository.getResultForStudent(scheduledTestId, studentId);
+  }
+
+  /// Gets topic assessments for a specific student in a scheduled test.
+  Future<List<StudentTopicAssessment>> getAssessmentsForStudentInTest(
+    String scheduledTestId,
+    String studentId,
+  ) async {
+    return _repository.getAssessmentsForStudentInTest(scheduledTestId, studentId);
+  }
+
+  /// Gets all test results for a specific student across all tests.
+  Future<List<TestResult>> getResultsForStudent(String studentId) async {
+    return _repository.getResultsForStudent(studentId);
+  }
+
+  /// Gets all topic assessments for a specific student across all tests.
+  Future<List<StudentTopicAssessment>> getAssessmentsForStudent(
+    String studentId,
+  ) async {
+    return _repository.getAssessmentsForStudent(studentId);
+  }
+
+  /// Gets aggregated topic strengths/weaknesses for a student within a subject.
+  Future<List<StudentTopicAggregate>> getTopicAggregatesForStudentInSubject(
+    String studentId,
+    String subjectId,
+  ) async {
+    return _repository.getTopicAggregatesForStudentInSubject(
+      studentId,
+      subjectId,
+    );
   }
 }

@@ -586,7 +586,7 @@ class DevDataSeeder {
         'passingMarks': 6,
         'instructions': null,
         'status': TestStatus.scheduled.value,
-        'topics': ['CAP-102:1:1'],
+        'topics': ['CAP-102:1:1', 'CAP-102:1:2', 'CAP-102:1:3'],
       },
       {
         'subjectCode': 'SWE-301',
@@ -670,6 +670,113 @@ class DevDataSeeder {
             'topic_id': topicId,
             'created_at': now,
           });
+        }
+      }
+    }
+
+    // ── 9b. Published results & topic assessments for the seeded past test ──
+    final pastTestId = UuidUtils.deterministic(
+      'scheduled_tests',
+      'CAP-102:Past Class Test — Computer Applications',
+    );
+    final pastTopicKeys = ['CAP-102:1:1', 'CAP-102:1:2', 'CAP-102:1:3'];
+    final firstYearClassId = classIds[AcademicYears.firstYear]!;
+    final firstYearStudents = _kDemoStudents
+        .where((e) => studentClassId[e['username']!] == firstYearClassId)
+        .toList();
+    const readinessCycle = [
+      'well_prepared',
+      'partly_prepared',
+      'needs_attention',
+    ];
+    const sampleMarks = <double?>[13.0, 10.5, 5.0, 14.0, null];
+    const sampleRemarks = <String?>[
+      'Strong grasp of fundamentals.',
+      'Good progress; review core concepts.',
+      'Needs extra practice on advanced topics.',
+      'Excellent performance across topics.',
+      'Absent on test day.',
+    ];
+
+    for (var sIdx = 0; sIdx < firstYearStudents.length; sIdx++) {
+      final username = firstYearStudents[sIdx]['username']!;
+      final studentId = studentIds[username]!;
+      final isAbsent = sIdx == 4;
+      final marks = sampleMarks[sIdx % sampleMarks.length];
+      final remarks = sampleRemarks[sIdx % sampleRemarks.length];
+      final resultId = UuidUtils.deterministic(
+        'test_results',
+        '$pastTestId:$studentId',
+      );
+      final existingResult = await db.query(
+        'test_results',
+        where: 'id = ?',
+        whereArgs: [resultId],
+        limit: 1,
+      );
+      final resultRow = <String, dynamic>{
+        'id': resultId,
+        'institute_id': instituteId,
+        'scheduled_test_id': pastTestId,
+        'student_id': studentId,
+        'marks_obtained': isAbsent ? null : marks,
+        'is_absent': isAbsent ? 1 : 0,
+        'remarks': remarks,
+        'published_at': now,
+        'created_at': now,
+        'updated_at': now,
+        'sync_status': 'SYNCED',
+        'is_deleted': 0,
+        'is_synced': 1,
+      };
+      if (existingResult.isEmpty) {
+        await db.insert('test_results', resultRow);
+      } else {
+        await db.update(
+          'test_results',
+          resultRow..remove('id'),
+          where: 'id = ?',
+          whereArgs: [resultId],
+        );
+      }
+
+      for (var tIdx = 0; tIdx < pastTopicKeys.length; tIdx++) {
+        final topicId = topicIds[pastTopicKeys[tIdx]];
+        if (topicId == null) continue;
+        final readiness =
+            readinessCycle[(sIdx + tIdx) % readinessCycle.length];
+        final assessmentId = UuidUtils.deterministic(
+          'student_test_topic_assessments',
+          '$pastTestId:$studentId:$topicId',
+        );
+        final existingAssessment = await db.query(
+          'student_test_topic_assessments',
+          where: 'id = ?',
+          whereArgs: [assessmentId],
+          limit: 1,
+        );
+        final assessmentRow = <String, dynamic>{
+          'id': assessmentId,
+          'institute_id': instituteId,
+          'scheduled_test_id': pastTestId,
+          'student_id': studentId,
+          'topic_id': topicId,
+          'readiness_level': readiness,
+          'created_at': now,
+          'updated_at': now,
+          'sync_status': 'SYNCED',
+          'is_deleted': 0,
+          'is_synced': 1,
+        };
+        if (existingAssessment.isEmpty) {
+          await db.insert('student_test_topic_assessments', assessmentRow);
+        } else {
+          await db.update(
+            'student_test_topic_assessments',
+            assessmentRow..remove('id'),
+            where: 'id = ?',
+            whereArgs: [assessmentId],
+          );
         }
       }
     }
@@ -762,6 +869,8 @@ class DevDataSeeder {
       await db.delete('attendance_sessions');
       await db.delete('timetable_slots');
       // Course outline & test scheduling children (before their parents).
+      await db.delete('student_test_topic_assessments');
+      await db.delete('test_results');
       await db.delete('scheduled_test_topics');
       await db.delete('subject_topics');
       await db.delete('subject_chapters');

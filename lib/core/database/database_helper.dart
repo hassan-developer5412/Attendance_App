@@ -9,6 +9,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v10.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v11.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v12.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v13.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v14.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -36,7 +37,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 13,
+      version: 14,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -180,6 +181,13 @@ class DatabaseHelper {
       // subject_chapters, subject_topics, scheduled_tests, scheduled_test_topics
       // plus syllabus.view/manage and test.view/manage RBAC permissions.
       await SchemaMigrationV13.execute(db);
+      await MigrationHelpers.seedRolesAndPermissions(db);
+    }
+    if (oldVersion < 14) {
+      // v14 adds Test Results & Topic Assessments:
+      // test_results, student_test_topic_assessments tables with marks,
+      // absentee flags, and per-topic readiness ratings.
+      await SchemaMigrationV14.execute(db);
       await MigrationHelpers.seedRolesAndPermissions(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');

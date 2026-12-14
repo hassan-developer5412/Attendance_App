@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 test_results.json
 test_results.json
+analyze_results.json
+analyze_results.json
+test_results.json

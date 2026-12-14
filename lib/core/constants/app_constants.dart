@@ -43,7 +43,9 @@ class AppConstants {
   /// 13 — Course Outline & Test Scheduling: `subject_chapters`, `subject_topics`,
   ///     `scheduled_tests`, `scheduled_test_topics` tables with
   ///     `syllabus.view/manage` and `test.view/manage` RBAC permissions.
-  static const int databaseVersion = 13;
+  /// 14 — Test Results & Topic Assessments: `test_results`, `student_test_topic_assessments`
+  ///     tables with marks, absentee flags, and per-topic readiness ratings.
+  static const int databaseVersion = 14;
 
   // Default admin credentials reference. No longer seeded on first launch
   // (fresh installs start with an empty `users` table); retained here so the

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
@@ -447,4 +448,295 @@ class ScheduledTestRepository {
       idValue: id,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // TEST RESULTS & TOPIC ASSESSMENTS (requires Supabase connectivity)
+  // ---------------------------------------------------------------------------
+
+  /// Saves/publishes a batch of [TestResult] and [StudentTopicAssessment] rows
+  /// for a [scheduledTestId] in a single transaction.
+  ///
+  /// This enforces the same active network/Supabase check used when publishing tests.
+  /// The [publishedAt] timestamp is set to now for all test results that don't
+  /// already have one.
+  ///
+  /// Throws [TestOfflineException] if offline or unauthenticated.
+  Future<void> publishTestResults({
+    required String scheduledTestId,
+    required List<TestResult> results,
+    required List<StudentTopicAssessment> assessments,
+  }) async {
+    _requireTestManage();
+    await _assertSupabaseReady();
+
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc();
+    final createdResultIds = <String>[];
+    final createdAssessmentIds = <String>[];
+
+    await db.transaction((txn) async {
+      // Upsert test results
+      for (final result in results) {
+        final existing = await txn.query(
+          'test_results',
+          where: 'scheduled_test_id = ? AND student_id = ?',
+          whereArgs: [scheduledTestId, result.studentId],
+          limit: 1,
+        );
+
+        final updatedResult = result.copyWith(
+          updatedAt: now,
+          syncStatus: SyncStatus.pending,
+          isSynced: false,
+          publishedAt: result.publishedAt ?? now,
+        );
+
+        if (existing.isEmpty) {
+          // Insert new
+          await txn.insert('test_results', updatedResult.toMap());
+          createdResultIds.add(updatedResult.id);
+        } else {
+          // Update existing
+          final existingId = existing.first['id'] as String;
+          await txn.update(
+            'test_results',
+            updatedResult.copyWith(id: existingId).toMap(),
+            where: 'id = ?',
+            whereArgs: [existingId],
+          );
+          createdResultIds.add(existingId);
+        }
+      }
+
+      // Upsert topic assessments
+      for (final assessment in assessments) {
+        final existing = await txn.query(
+          'student_test_topic_assessments',
+          where: 'scheduled_test_id = ? AND student_id = ? AND topic_id = ?',
+          whereArgs: [scheduledTestId, assessment.studentId, assessment.topicId],
+          limit: 1,
+        );
+
+        final updatedAssessment = assessment.copyWith(
+          updatedAt: now,
+          syncStatus: SyncStatus.pending,
+          isSynced: false,
+        );
+
+        if (existing.isEmpty) {
+          // Insert new
+          await txn.insert('student_test_topic_assessments', updatedAssessment.toMap());
+          createdAssessmentIds.add(updatedAssessment.id);
+        } else {
+          // Update existing
+          final existingId = existing.first['id'] as String;
+          await txn.update(
+            'student_test_topic_assessments',
+            updatedAssessment.copyWith(id: existingId).toMap(),
+            where: 'id = ?',
+            whereArgs: [existingId],
+          );
+          createdAssessmentIds.add(existingId);
+        }
+      }
+    });
+
+    // Schedule sync pushes
+    for (final id in createdResultIds) {
+      SyncService.instance.schedulePush(
+        'test_results',
+        idColumn: 'id',
+        idValue: id,
+      );
+    }
+    for (final id in createdAssessmentIds) {
+      SyncService.instance.schedulePush(
+        'student_test_topic_assessments',
+        idColumn: 'id',
+        idValue: id,
+      );
+    }
+  }
+
+  /// Gets all test results for a specific scheduled test.
+  Future<List<TestResult>> getResultsForTest(String scheduledTestId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'test_results',
+      where: 'scheduled_test_id = ? AND is_deleted = 0',
+      whereArgs: [scheduledTestId],
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(TestResult.fromMap).toList();
+  }
+
+  /// Gets a specific student's test result for a scheduled test.
+  Future<TestResult?> getResultForStudent(
+    String scheduledTestId,
+    String studentId,
+  ) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'test_results',
+      where: 'scheduled_test_id = ? AND student_id = ? AND is_deleted = 0',
+      whereArgs: [scheduledTestId, studentId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return TestResult.fromMap(rows.first);
+  }
+
+  /// Gets all topic assessments for a specific scheduled test.
+  Future<List<StudentTopicAssessment>> getAssessmentsForTest(
+    String scheduledTestId,
+  ) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'student_test_topic_assessments',
+      where: 'scheduled_test_id = ? AND is_deleted = 0',
+      whereArgs: [scheduledTestId],
+      orderBy: 'student_id, created_at',
+    );
+    return rows.map(StudentTopicAssessment.fromMap).toList();
+  }
+
+  /// Gets topic assessments for a specific student in a scheduled test.
+  Future<List<StudentTopicAssessment>> getAssessmentsForStudentInTest(
+    String scheduledTestId,
+    String studentId,
+  ) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'student_test_topic_assessments',
+      where:
+          'scheduled_test_id = ? AND student_id = ? AND is_deleted = 0',
+      whereArgs: [scheduledTestId, studentId],
+      orderBy: 'created_at',
+    );
+    return rows.map(StudentTopicAssessment.fromMap).toList();
+  }
+
+  /// Gets all test results for a specific student across all tests.
+  Future<List<TestResult>> getResultsForStudent(String studentId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'test_results',
+      where: 'student_id = ? AND is_deleted = 0',
+      whereArgs: [studentId],
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(TestResult.fromMap).toList();
+  }
+
+  /// Gets all topic assessments for a specific student across all tests.
+  Future<List<StudentTopicAssessment>> getAssessmentsForStudent(
+    String studentId,
+  ) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'student_test_topic_assessments',
+      where: 'student_id = ? AND is_deleted = 0',
+      whereArgs: [studentId],
+      orderBy: 'scheduled_test_id, created_at',
+    );
+    return rows.map(StudentTopicAssessment.fromMap).toList();
+  }
+
+  /// Gets aggregated topic strengths/weaknesses for a student within a subject.
+  ///
+  /// Joins assessments with scheduled tests and topics to compute per-topic
+  /// readiness counts. Used for student/parent dashboards.
+  Future<List<StudentTopicAggregate>> getTopicAggregatesForStudentInSubject(
+    String studentId,
+    String subjectId,
+  ) async {
+    final db = await _dbHelper.database;
+    final rows = await db.rawQuery('''
+      SELECT
+        sta.topic_id,
+        t.title as topic_title,
+        st.subject_id,
+        s.name as subject_name,
+        SUM(CASE WHEN sta.readiness_level = 'well_prepared' THEN 1 ELSE 0 END) as well_prepared_count,
+        SUM(CASE WHEN sta.readiness_level = 'partly_prepared' THEN 1 ELSE 0 END) as partly_prepared_count,
+        SUM(CASE WHEN sta.readiness_level = 'needs_attention' THEN 1 ELSE 0 END) as needs_attention_count,
+        COUNT(*) as total_assessments
+      FROM student_test_topic_assessments sta
+      JOIN scheduled_tests st ON st.id = sta.scheduled_test_id
+      JOIN subject_topics t ON t.id = sta.topic_id
+      JOIN subjects s ON s.id = st.subject_id
+      WHERE sta.student_id = ?
+        AND sta.is_deleted = 0
+        AND st.is_deleted = 0
+        AND t.is_deleted = 0
+        AND s.is_deleted = 0
+        AND st.subject_id = ?
+      GROUP BY sta.topic_id, t.title, st.subject_id, s.name
+      ORDER BY t.topic_order ASC
+    ''', [studentId, subjectId]);
+
+    return rows.map((row) => StudentTopicAggregate(
+          topicId: row['topic_id'] as String,
+          topicTitle: row['topic_title'] as String,
+          subjectId: row['subject_id'] as String,
+          subjectName: row['subject_name'] as String,
+          wellPreparedCount: (row['well_prepared_count'] as num?)?.toInt() ?? 0,
+          partlyPreparedCount: (row['partly_prepared_count'] as num?)?.toInt() ?? 0,
+          needsAttentionCount: (row['needs_attention_count'] as num?)?.toInt() ?? 0,
+          totalAssessments: (row['total_assessments'] as num?)?.toInt() ?? 0,
+        )).toList();
+  }
+
+  /// Gets all test results for a test with their topic assessments (for teachers).
+  Future<List<TestResultWithAssessments>> getResultsWithAssessmentsForTest(
+    String scheduledTestId,
+  ) async {
+    final results = await getResultsForTest(scheduledTestId);
+    final assessments = await getAssessmentsForTest(scheduledTestId);
+
+    final assessmentsByStudent = <String, List<StudentTopicAssessment>>{};
+    for (final a in assessments) {
+      assessmentsByStudent
+          .putIfAbsent(a.studentId, () => [])
+          .add(a);
+    }
+
+    return results
+        .map((r) => TestResultWithAssessments(
+              result: r,
+              assessments: assessmentsByStudent[r.studentId] ?? const [],
+            ))
+        .toList();
+  }
+
+  /// Gets pending sync test results.
+  Future<List<TestResult>> getPendingSyncResults() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'test_results',
+      where: "sync_status = 'PENDING'",
+    );
+    return rows.map(TestResult.fromMap).toList();
+  }
+
+  /// Gets pending sync topic assessments.
+  Future<List<StudentTopicAssessment>> getPendingSyncAssessments() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'student_test_topic_assessments',
+      where: "sync_status = 'PENDING'",
+    );
+    return rows.map(StudentTopicAssessment.fromMap).toList();
+  }
+}
+
+/// Represents a test result with its associated topic assessments for a student.
+class TestResultWithAssessments {
+  const TestResultWithAssessments({
+    required this.result,
+    required this.assessments,
+  });
+
+  final TestResult result;
+  final List<StudentTopicAssessment> assessments;
 }

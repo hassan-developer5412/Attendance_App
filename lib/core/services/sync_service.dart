@@ -17,6 +17,7 @@ import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/subject_outline_models.dart';
+import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/models/sync_queue_item.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -147,6 +148,8 @@ class SyncService with ChangeNotifier {
     'subject_topics': 'id',
     'scheduled_tests': 'id',
     'scheduled_test_topics': 'id',
+    'test_results': 'id',
+    'student_test_topic_assessments': 'id',
   };
 
   /// Row → Supabase payload converters. Keys double as the list of tables
@@ -178,6 +181,9 @@ class SyncService with ChangeNotifier {
       'topic_id': row['topic_id'],
       'created_at': row['created_at'],
     },
+    'test_results': (row) => TestResult.fromMap(row).toSupabaseJson(),
+    'student_test_topic_assessments': (row) =>
+        StudentTopicAssessment.fromMap(row).toSupabaseJson(),
   };
 
   // ===========================================================================
@@ -839,6 +845,8 @@ class SyncService with ChangeNotifier {
     'subject_topics',
     'scheduled_tests',
     'scheduled_test_topics',
+    'test_results',
+    'student_test_topic_assessments',
     'attendance_sessions',
     'attendance_records',
     'leave_requests',
@@ -1046,6 +1054,12 @@ class SyncService with ChangeNotifier {
       'test_type': 'class_test',
       'test_date': '',
       'status': 'scheduled',
+    },
+    'test_results': <String, Object>{
+      'is_absent': 0,
+    },
+    'student_test_topic_assessments': <String, Object>{
+      'readiness_level': 'needs_attention',
     },
     'attendance_sessions': <String, Object>{
       'subject_code': '',

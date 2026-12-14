@@ -462,6 +462,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                   child: PortalTestsAndExamsView(
                     classId: _student?.classId,
                     academicSessionId: _student?.academicSessionId,
+                    studentId: _resolvedStudentId,
                     isParentView: false,
                   ),
                 ),
