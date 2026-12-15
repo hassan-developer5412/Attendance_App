@@ -607,6 +607,86 @@ void main() {
       expect(store.hasPermission(PermissionCodes.studentView), isTrue);
       expect(store.hasPermission(PermissionCodes.attendanceMark), isTrue);
     });
+
+    test('loadForUser falls back to super_admin when SQLite RBAC tables exist but are empty', () async {
+      // Create the RBAC catalogue tables with 0 rows so SQLite load succeeds
+      // but hydrates nothing — simulating native platforms before initial sync.
+      await db.execute('''CREATE TABLE roles (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        code TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        is_custom INTEGER NOT NULL DEFAULT 0,
+        is_institute_wide INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'SYNCED',
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        institute_id TEXT NOT NULL DEFAULT 'default_institute'
+      )''');
+      await db.execute('''CREATE TABLE permissions (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        module TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'SYNCED',
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        institute_id TEXT NOT NULL DEFAULT 'default_institute'
+      )''');
+      await db.execute('''CREATE TABLE role_permissions (
+        role_id TEXT NOT NULL,
+        permission_code TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (role_id, permission_code)
+      )''');
+      await db.execute('''CREATE TABLE user_roles (
+        id TEXT,
+        user_id TEXT NOT NULL,
+        role_id TEXT NOT NULL,
+        institute_id TEXT NOT NULL DEFAULT 'default_institute',
+        assigned_at TEXT,
+        assigned_by TEXT,
+        updated_at TEXT,
+        sync_status TEXT NOT NULL DEFAULT 'PENDING',
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, role_id)
+      )''');
+      await db.execute('''CREATE TABLE user_departments (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        department_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        sync_status TEXT NOT NULL DEFAULT 'PENDING',
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(user_id, department_id)
+      )''');
+
+      await store.loadForUser('u_super', fallbackRole: UserRole.superAdmin);
+
+      expect(store.isLoaded, isTrue);
+      expect(store.isAuthenticated, isTrue);
+      expect(store.currentUserRoles, hasLength(1));
+      expect(store.currentUserRoles.first.code, equals('super_admin'));
+      expect(store.currentUserRoles.first.isInstituteWide, isTrue);
+
+      // Super admin holds every module permission via the fallback.
+      expect(store.hasPermission(PermissionCodes.studentCreate), isTrue);
+      expect(store.hasPermission(PermissionCodes.studentDelete), isTrue);
+      expect(store.hasPermission(PermissionCodes.settingManage), isTrue);
+      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+      expect(store.hasPermission(PermissionCodes.dashboardView), isTrue);
+      expect(store.hasPermission(PermissionCodes.attendanceMark), isTrue);
+      expect(store.currentUserPermissions, isNotEmpty);
+      expect(
+        store.currentUserPermissions,
+        contains(PermissionCodes.settingManage),
+      );
+    });
   });
 }
 

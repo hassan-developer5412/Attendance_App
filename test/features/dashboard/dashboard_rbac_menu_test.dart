@@ -5,7 +5,10 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
+import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/dashboard_shell.dart';
@@ -107,7 +110,15 @@ void main() {
       await SchemaMigrationV9.execute(db);
 
       final dbHelper = DatabaseHelper.forTesting(db);
-      final rbacStore = RBACStore();
+      // Back the RBAC store with the same test database that is seeded with
+      // the RBAC catalogue and the dev user's role assignment, so hydration
+      // reads from the same SQLite database the dev bypass wrote to.
+      final rbacStore = RBACStore(
+        roleRepository: RoleRepository(dbHelper: dbHelper),
+        userRoleRepository: UserRoleRepository(dbHelper: dbHelper),
+        permissionRepository: PermissionRepository(dbHelper: dbHelper),
+        userRepository: UserRepository(dbHelper: dbHelper),
+      );
       final authStore = AuthStore(
         userRepository: UserRepository(dbHelper: dbHelper),
         secureStorage: FakeSecureStorage(),

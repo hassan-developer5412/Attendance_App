@@ -160,7 +160,8 @@ class RBACStore extends ChangeNotifier {
     if (!kIsWeb) {
       try {
         await _loadFromSqlite(userId);
-        loaded = true;
+        loaded = PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
+            PermissionService.instance.permissions.isNotEmpty;
       } catch (e) {
         debugPrint('RBACStore SQLite load failed, falling back to cloud: $e');
       }
@@ -169,7 +170,8 @@ class RBACStore extends ChangeNotifier {
     if (!loaded && SupabaseConfig.isReady) {
       try {
         await _loadFromSupabase(userId);
-        loaded = true;
+        loaded = PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
+            PermissionService.instance.permissions.isNotEmpty;
       } catch (e) {
         debugPrint('RBACStore Supabase load failed: $e');
       }
@@ -248,6 +250,11 @@ class RBACStore extends ChangeNotifier {
     PermissionService.instance.loadRoles(roles);
     PermissionService.instance.loadPermissions(permissions);
 
+    // Build a permission id -> code lookup so `role_permissions` rows that
+    // store `permission_id` (UUID) instead of `permission_code` (text) can
+    // still be resolved to a grant code.
+    final permCodeById = {for (final p in permissions) p.id: p.code};
+
     // Role → permission grants.
     final grantRows = await client
         .from('role_permissions')
@@ -258,20 +265,29 @@ class RBACStore extends ChangeNotifier {
       roleGrants[role.id] = <String>{};
     }
     for (final row in (grantRows as List)) {
+      // Ignore soft-deleted grants.
+      final isDeleted = row['is_deleted'];
+      if (isDeleted == true || isDeleted == 1) continue;
       final roleId = row['role_id'] as String?;
-      final code = row['permission_code'] as String?;
+      final permId = row['permission_id'] as String?;
+      final code = (row['permission_code'] as String?) ??
+          (permId != null ? permCodeById[permId] : null);
       if (roleId == null || code == null) continue;
       roleGrants.putIfAbsent(roleId, () => <String>{}).add(code);
     }
     PermissionService.instance.loadRolePermissions(roleGrants);
 
-    // User → role assignments (active only).
+    // User → role assignments (active only, ignore soft-deleted rows).
     final urRows = await client
         .from('user_roles')
         .select()
         .eq('user_id', userId)
         .timeout(const Duration(seconds: 10));
     final roleIds = (urRows as List)
+        .where((r) {
+          final isDeleted = r['is_deleted'];
+          return isDeleted != true && isDeleted != 1;
+        })
         .map((r) => r['role_id'] as String?)
         .whereType<String>()
         .toSet();
@@ -279,13 +295,17 @@ class RBACStore extends ChangeNotifier {
     _currentUserRoles = roles.where((r) => roleIds.contains(r.id)).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
 
-    // User → department scopes.
+    // User → department scopes (ignore soft-deleted rows).
     final deptRows = await client
         .from('user_departments')
         .select()
         .eq('user_id', userId)
         .timeout(const Duration(seconds: 10));
     final depts = (deptRows as List)
+        .where((r) {
+          final isDeleted = r['is_deleted'];
+          return isDeleted != true && isDeleted != 1;
+        })
         .map((r) => r['department_id'] as String?)
         .whereType<String>()
         .toSet();
