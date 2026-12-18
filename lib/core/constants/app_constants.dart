@@ -2,7 +2,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'GILT Institute Management';
+  static const String appName = 'GILT Management';
   static const String instituteFullName =
       'Govt. Institute of Leather Technology (GILT)';
 

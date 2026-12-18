@@ -520,7 +520,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Sign in to manage institute attendance',
+                      'All-in-One GILT Management System ',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colorScheme.onSurfaceVariant,
@@ -566,7 +566,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Identifier field Ã¢â‚¬â€ accepts username, roll number, or
                     // employee ID interchangeably.
                     Text(
-                      'Username / Roll No / Employee ID',
+                      'Email',
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -581,7 +581,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       enableSuggestions: false,
                       decoration: const InputDecoration(
                         hintText:
-                            'Enter your username, roll number, or employee ID',
+                            'Enter Your Email',
                         prefixIcon: Icon(Icons.person_outline_rounded),
                       ),
                       validator: (value) {
@@ -831,7 +831,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Footer / Help info
                     Center(
                       child: Text(
-                        'School & Institute Attendance',
+                        'Final Year Project by Hassan Rizwan',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                         ),
