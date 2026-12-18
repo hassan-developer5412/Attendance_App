@@ -609,8 +609,38 @@ class _DashboardShellState extends State<DashboardShell> {
         final isWide = constraints.maxWidth >= _kBreakpoint;
 
         if (isWide) {
-          // Desktop / Tablet layout
+                    // Desktop / Tablet layout
           return Scaffold(
+            appBar: AppBar(
+              title: Image.asset(
+                theme.brightness == Brightness.dark
+                    ? 'assets/images/header_logo_horizontal_white_transparent.png'
+                    : 'assets/images/header_logo_horizontal_brown_transparent.png',
+                height: 52,
+                fit: BoxFit.fitHeight,
+              ),
+              centerTitle: true,
+              toolbarHeight: 68,
+              automaticallyImplyLeading: false,
+              elevation: 0,
+              scrolledUnderElevation: 1,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+             actions: const [
+                Padding(
+                  padding: EdgeInsets.only(right: 20),
+                  child: SyncStatusPill(),
+                ),
+              ],
+
+
+            ),
             body: Row(
               children: [
                 // Permanent Sidebar
@@ -634,30 +664,15 @@ class _DashboardShellState extends State<DashboardShell> {
                 ),
                 // Main Content Area
                 Expanded(
-                  child: Scaffold(
-                    appBar: AppBar(
-                      title: Image.asset(
-                        theme.brightness == Brightness.dark
-                            ? 'assets/images/header_logo_horizontal_white_transparent.png'
-                            : 'assets/images/header_logo_horizontal_brown_transparent.png',
-                        height: 28,
-                        fit: BoxFit.contain,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: KeyedSubtree(
+                      key: ValueKey(
+                        '${currentItem?.id ?? 'default'}_${_preselectedClassId ?? ''}_${_preselectedSubjectId ?? ''}',
                       ),
-                      centerTitle: false,
-                      elevation: 0,
-                      scrolledUnderElevation: 1,
-                      actions: const [SyncStatusPill()],
-                    ),
-                    body: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: KeyedSubtree(
-                        key: ValueKey(
-                          '${currentItem?.id ?? 'default'}_${_preselectedClassId ?? ''}_${_preselectedSubjectId ?? ''}',
-                        ),
-                        child: currentItem != null
-                            ? currentItem.builder()
-                            : _buildNoModulesView(theme, colorScheme),
-                      ),
+                      child: currentItem != null
+                          ? currentItem.builder()
+                          : _buildNoModulesView(theme, colorScheme),
                     ),
                   ),
                 ),
@@ -666,20 +681,37 @@ class _DashboardShellState extends State<DashboardShell> {
           );
         }
 
+
         // Mobile drawer layout
         return Scaffold(
           appBar: AppBar(
+            centerTitle: true,
+            toolbarHeight: 68,  
             title: Image.asset(
               theme.brightness == Brightness.dark
                   ? 'assets/images/header_logo_horizontal_white_transparent.png'
                   : 'assets/images/header_logo_horizontal_brown_transparent.png',
-              height: 28,
+              height: 52,
               fit: BoxFit.contain,
             ),
-            centerTitle: false,
             elevation: 0,
             scrolledUnderElevation: 1,
-            actions: const [SyncStatusPill()],
+           actions: const [
+              Padding(
+                padding: EdgeInsets.only(right: 20),
+                child: SyncStatusPill(),
+              ),
+              ],
+
+                          bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+            
           ),
           drawer: SizedBox(
             width: _kSidebarWidth,
