@@ -200,7 +200,7 @@ class ScheduledTestStore extends ChangeNotifier {
     required List<TestResult> results,
     required List<StudentTopicAssessment> assessments,
   }) async {
-    await _repository../(
+    await _repository.publishTestResults(
       scheduledTestId: scheduledTestId,
       results: results,
       assessments: assessments,

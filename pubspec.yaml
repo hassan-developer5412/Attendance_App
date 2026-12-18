@@ -56,6 +56,9 @@ dependencies:
 dev_dependencies:
   flutter_launcher_icons: ^0.14.3
   flutter_native_splash: ^2.4.1
+  # Directly imported by test/features/student_view/student_self_service_leave_test.dart
+  # (setLockWarningInfo); declared here to satisfy `depend_on_referenced_packages`.
+  sqflite_common: ^2.5.19
   flutter_test:
     sdk: flutter
 
