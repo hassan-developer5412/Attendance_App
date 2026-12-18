@@ -636,9 +636,12 @@ class _DashboardShellState extends State<DashboardShell> {
                 Expanded(
                   child: Scaffold(
                     appBar: AppBar(
-                      title: Text(
-                        currentItem?.label ?? 'Dashboard',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      title: Image.asset(
+                        theme.brightness == Brightness.dark
+                            ? 'assets/images/header_logo_horizontal_white_transparent.png'
+                            : 'assets/images/header_logo_horizontal_brown_transparent.png',
+                        height: 28,
+                        fit: BoxFit.contain,
                       ),
                       centerTitle: false,
                       elevation: 0,
@@ -666,9 +669,12 @@ class _DashboardShellState extends State<DashboardShell> {
         // Mobile drawer layout
         return Scaffold(
           appBar: AppBar(
-            title: Text(
-              currentItem?.label ?? 'Dashboard',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+            title: Image.asset(
+              theme.brightness == Brightness.dark
+                  ? 'assets/images/header_logo_horizontal_white_transparent.png'
+                  : 'assets/images/header_logo_horizontal_brown_transparent.png',
+              height: 28,
+              fit: BoxFit.contain,
             ),
             centerTitle: false,
             elevation: 0,

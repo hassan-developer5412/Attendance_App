@@ -1,11 +1,11 @@
 {
-    "name": "attendance_app",
-    "short_name": "attendance_app",
+    "name": "GILT - Government Institute of Leather Technology",
+    "short_name": "GILT",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#3454D1",
-    "theme_color": "#3454D1",
-    "description": "A new Flutter project.",
+    "background_color": "#5B3716",
+    "theme_color": "#5B3716",
+    "description": "GILT - Government Institute of Leather Technology",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

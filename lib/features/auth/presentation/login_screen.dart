@@ -497,34 +497,14 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Brand / Logo Section
+                    // Brand / Logo Section (light / dark mode aware)
                     Center(
-                      child: Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              colorScheme.primary,
-                              colorScheme.primaryContainer,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: colorScheme.primary.withValues(alpha: 0.25),
-                              blurRadius: 14,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          Icons.school_rounded,
-                          size: 36,
-                          color: colorScheme.onPrimary,
-                        ),
+                      child: Image.asset(
+                        theme.brightness == Brightness.dark
+                            ? 'assets/images/header_logo_horizontal_white_transparent.png'
+                            : 'assets/images/header_logo_horizontal_brown_transparent.png',
+                        height: 64,
+                        fit: BoxFit.contain,
                       ),
                     ),
                     const SizedBox(height: 14),

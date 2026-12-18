@@ -54,6 +54,8 @@ dependencies:
   file_picker: ^13.6.3
 
 dev_dependencies:
+  flutter_launcher_icons: ^0.14.3
+  flutter_native_splash: ^2.4.1
   flutter_test:
     sdk: flutter
 
@@ -64,17 +66,46 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+flutter_launcher_icons:
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  image_path: "assets/icon/app_icon_dark_1024.png"
+  adaptive_icon_background: "#5B3716"
+  adaptive_icon_foreground: "assets/icon/ic_launcher_foreground_1024.png"
+  adaptive_icon_monochrome: "assets/icon/ic_launcher_monochrome_1024.png"
+  web:
+    generate: true
+    image_path: "assets/icon/app_icon_dark_1024.png"
+    background_color: "#5B3716"
+    theme_color: "#5B3716"
+
+  windows:
+generate: true
+image_path: assets/icon/app_icon_dark_1024.png
+icon_size: 256
+flutter_native_splash:
+  color: "#5B3716"
+  image: assets/images/splash_screen_mobile_1080x1920.png
+  color_web: "#5B3716"
+  image_web: assets/images/splash_screen_web_1920x1080.png
+  android: true
+  ios: true
+  web: true
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
 # The following section is specific to Flutter packages.
-  sqflite_common: any
 flutter:
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/images/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
