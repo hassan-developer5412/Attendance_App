@@ -12,7 +12,6 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
-import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -91,12 +90,6 @@ class _DashboardContentState extends State<DashboardContent> {
         _recentActivity = recent;
       });
 
-      // 3. Run SyncService in the background without blocking the UI
-      if (SupabaseConfig.isReady) {
-        unawaited(SyncService.instance.pullAll().catchError((e) {
-          debugPrint('DashboardContent background sync pull failed: $e');
-        }));
-      }
     } catch (e, stack) {
       debugPrint('DashboardContent._loadDashboardData error: $e\n$stack');
       if (mounted) {

@@ -97,6 +97,11 @@ abstract class AuthCloudGateway {
 
   Future<void> pullAll();
 
+  /// Lightweight pull of only the auth-bootstrap tables needed to verify a
+  /// user on login (institutes, roles, permissions, departments,
+  /// role_permissions, users, profiles, user_roles, user_departments).
+  Future<void> pullAuthBootstrap();
+
   Future<void> flushSyncQueue();
 }
 
@@ -166,6 +171,10 @@ class _SupabaseAuthCloudGateway implements AuthCloudGateway {
   @override
   Future<void> pullAll() =>
       SyncService.instance.pullAll().timeout(const Duration(seconds: 10));
+
+  @override
+  Future<void> pullAuthBootstrap() =>
+      SyncService.instance.pullAuthBootstrap().timeout(const Duration(seconds: 10));
 
   @override
   Future<void> flushSyncQueue() => SyncService.instance.flushSyncQueue();
@@ -409,14 +418,14 @@ class AuthStore extends ChangeNotifier {
           }
           signedInViaCloud = true;
         } else {
-          // User not found locally — pull canonical data from Supabase in case
-          // the user exists in the cloud but hasn't been synced down yet, then
-          // try the local lookup one more time before failing.
+          // User not found locally — pull only the lightweight bootstrap
+          // tables (institutes, roles, permissions, users, profiles, etc.) so
+          // the user can be verified without awaiting the full pullAll cycle.
           if (_cloudGateway.isReady) {
             try {
-              await _cloudGateway.pullAll();
+              await _cloudGateway.pullAuthBootstrap();
             } catch (e) {
-              debugPrint('SyncService.pullAll failed or timed out: $e');
+              debugPrint('SyncService.pullAuthBootstrap failed or timed out: $e');
             }
           }
           final retry = await _userRepository
@@ -506,18 +515,18 @@ class AuthStore extends ChangeNotifier {
           .timeout(const Duration(seconds: 10));
 
       // Seed cloud sync under the newly verified session. On a fresh-install
-      // cloud login, await the pull so RBAC roles, permissions, and institute
-      // records hydrate locally; otherwise run in the background without
-      // blocking the local session.
+      // cloud login, await only the lightweight bootstrap so RBAC roles,
+      // permissions, and institute records hydrate locally; the full pullAll
+      // runs in the background once inside DashboardShell.initState.
       if (_cloudGateway.isReady) {
         if (signedInViaCloud) {
           try {
-            await _cloudGateway.pullAll();
+            await _cloudGateway.pullAuthBootstrap();
             await _rbacStore
                 ?.loadForUser(user.id, fallbackRole: user.role)
                 .timeout(const Duration(seconds: 10));
           } catch (e) {
-            debugPrint('SyncService.pullAll after cloud login failed: $e');
+            debugPrint('SyncService.pullAuthBootstrap after cloud login failed: $e');
           }
         } else {
           unawaited(_cloudGateway.flushSyncQueue());

@@ -372,7 +372,9 @@ void main() {
         expect(user.email, equals('ayesha@gilt.edu.pk'));
         expect(user.role, equals(UserRole.principal));
         expect(SupabaseConfig.instituteId, equals('inst-gilt-001'));
-        expect(cloudGateway.pullAllCount, equals(1));
+        // Cloud login now awaits only the lightweight bootstrap, not full pullAll.
+        expect(cloudGateway.pullAuthBootstrapCount, equals(1));
+        expect(cloudGateway.pullAllCount, equals(0));
         expect(cloudGateway.lastSignedInEmail, equals('ayesha@gilt.edu.pk'));
 
         // Verify session tokens persisted in secure storage.
@@ -702,6 +704,7 @@ class _FakeAuthCloudGateway implements AuthCloudGateway {
   final CloudAuthProfile? response;
   String? lastSignedInEmail;
   int pullAllCount = 0;
+  int pullAuthBootstrapCount = 0;
   int signOutCount = 0;
 
   @override
@@ -721,6 +724,11 @@ class _FakeAuthCloudGateway implements AuthCloudGateway {
   @override
   Future<void> pullAll() async {
     pullAllCount++;
+  }
+
+  @override
+  Future<void> pullAuthBootstrap() async {
+    pullAuthBootstrapCount++;
   }
 
   @override

@@ -76,14 +76,57 @@ class SyncService with ChangeNotifier {
   /// Permanently failed (quarantined) queue rows.
   int _failedCount = 0;
 
-  /// Timestamp of the most recent successful pull cycle.
+  /// Timestamp of the most recent successful pull cycle, persisted locally
+  /// so repeat logins can delta-pull only changed rows.
   DateTime? _lastSyncedAt;
+
+  /// Safety overlap subtracted from the cursor to avoid clock-skew misses.
+  /// A 5-second buffer ensures we don't miss rows that were updated between
+  /// the Supabase server clock and the local device clock.
+  static const Duration _safetyOverlap = Duration(seconds: 5);
+
+  /// Single SharedPreferences key for the global [`_lastSyncedAt`] watermark.
+  /// Persisted so repeat logins can delta-pull only changed rows instead of
+  /// re-fetching entire tables.
+  static const String _prefsLastSyncedKey = 'last_synced_at';
+
+  /// Tables confirmed to have an `updated_at` column (mirrors Supabase schema).
+  /// Tables not in this set (e.g. `institutes`, `profiles`,
+  /// `role_permissions`, `scheduled_test_topics`, `user_departments`) always do
+  /// a full pull because they lack an `updated_at` column.
+  static const Set<String> _tablesWithUpdatedAt = <String>{
+    'academic_sessions',
+    'roles',
+    'permissions',
+    'departments',
+    'users',
+    'user_roles',
+    'classes',
+    'teachers',
+    'students',
+    'subjects',
+    'attendance_sessions',
+    'attendance_records',
+    'leave_requests',
+    'lab_inventory',
+    'notices',
+    'timetable_slots',
+    'subject_chapters',
+    'subject_topics',
+    'scheduled_tests',
+    'test_results',
+    'student_test_topic_assessments',
+  };
 
   /// Error captured during the last failed sync cycle, if any.
   Object? _lastError;
 
   /// Coalesces concurrent count-refresh passes.
   bool _countsRefreshing = false;
+
+  /// In-flight pull cycle, if any. Concurrent callers of [pullAll] await the
+  /// same cycle instead of firing duplicate HTTP requests (single-flight).
+  Future<void>? _inFlightPull;
 
   /// Master gate: never touch `Supabase.instance` (it asserts) unless the
   /// app configured credentials AND `Supabase.initialize()` succeeded.
@@ -391,6 +434,25 @@ class SyncService with ChangeNotifier {
     if (_lastSyncedAt == time) return;
     _lastSyncedAt = time;
     notifyListeners();
+  }
+
+  /// Loads [_lastSyncedAt] from SharedPreferences on first use so it survives
+  /// restarts and repeat logins. No-op once loaded.
+  Future<void> _ensureLastSyncedLoaded() async {
+    if (_lastSyncedAt != null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final iso = prefs.getString(_prefsLastSyncedKey);
+      if (iso != null && iso.isNotEmpty) {
+        final parsed = DateTime.tryParse(iso);
+        if (parsed != null) {
+          _lastSyncedAt = parsed;
+          _log('Loaded persisted lastSyncedAt: $_lastSyncedAt');
+        }
+      }
+    } catch (e) {
+      _log('Failed to load lastSyncedAt from SharedPreferences: $e');
+    }
   }
 
   /// Refreshes [pendingCount] and [failedCount] from [SyncQueueRepository].
@@ -826,33 +888,75 @@ class SyncService with ChangeNotifier {
   // PULL: Supabase -> SQLite (Supabase is the source of truth)
   // ===========================================================================
 
-  /// Foreign-key-safe order for pulling tables from Supabase. Parent tables are
-  /// pulled before their children so inserts never violate FK constraints.
-  static final List<String> _pullOrder = <String>[
-    'departments',
-    'academic_sessions',
-    'users',
+  /// Foreign-key dependency tiers for pulling tables from Supabase.
+  ///
+  /// Tables within a tier are pulled concurrently with `Future.wait`; tiers
+  /// run sequentially so parent tables land before their children. Per-table
+  /// errors are caught and logged so one failed table never aborts a tier.
+  ///
+  /// Tier 1 (independent): institutes, roles, permissions, academic_sessions
+  /// Tier 2 (depends on Tier 1): departments, role_permissions, users,
+  ///   profiles, user_roles, user_departments
+  /// Tier 3 (remaining pulled tables): classes, subject_chapters,
+  ///   scheduled_test_topics, test_results, student_test_topic_assessments,
+  ///   attendance_records, leave_requests, lab_inventory, notices
+  /// Tier 4 (Tier 3 tables that depend on another Tier 3 table): teachers,
+  ///   students, subjects, subject_topics, scheduled_tests, attendance_sessions,
+  ///   timetable_slots
+  static final List<String> _pullTier1 = <String>[
+    'institutes',
     'roles',
     'permissions',
+    'academic_sessions',
+  ];
+
+  static final List<String> _pullTier2 = <String>[
+    'departments',
     'role_permissions',
+    'users',
+    'profiles',
     'user_roles',
     'user_departments',
+  ];
+
+  static final List<String> _pullTier3 = <String>[
     'classes',
-    'teachers',
-    'students',
-    'subjects',
     'subject_chapters',
-    'subject_topics',
-    'scheduled_tests',
     'scheduled_test_topics',
     'test_results',
     'student_test_topic_assessments',
-    'attendance_sessions',
     'attendance_records',
     'leave_requests',
     'lab_inventory',
     'notices',
+  ];
+
+  static final List<String> _pullTier4 = <String>[
+    'teachers',
+    'students',
+    'subjects',
+    'subject_topics',
+    'scheduled_tests',
+    'attendance_sessions',
     'timetable_slots',
+  ];
+
+  /// Tables pulled during login bootstrap — only the data needed to verify a
+  /// user and hydrate RBAC grants. Tier 1 (independent) then Tier 2 (depends
+  /// on Tier 1), each tier pulled concurrently with `Future.wait`.
+  static final List<String> _bootstrapTier1 = <String>[
+    'institutes',
+    'roles',
+    'permissions',
+  ];
+
+  static final List<String> _bootstrapTier2 = <String>[
+    'departments',
+    'role_permissions',
+    'users',
+    'profiles',
+    'user_roles',
+    'user_departments',
   ];
 
   /// RBAC tables replicated from Supabase, pulled alongside the institute
@@ -869,9 +973,9 @@ class SyncService with ChangeNotifier {
   };
 
   /// Pulls incremental changes from Supabase into SQLite for every table in
-  /// [_pullOrder]. Per-table `last_synced_at` timestamps are tracked in
-  /// SharedPreferences so only rows with `updated_at` newer than the last sync
-  /// are fetched. Local rows whose `sync_status == 'PENDING'` are never
+  /// the dependency tiers. Per-table `last_synced_at` timestamps are tracked
+  /// in SharedPreferences so only rows with `updated_at` newer than the last
+  /// sync are fetched. Local rows whose `sync_status == 'PENDING'` are never
   /// overwritten — they are left alone until `drainQueue()` pushes them.
   /// Remote rows with `is_deleted == true` are removed from the local cache
   /// (soft-deletes are replicated as deletions) unless the matching local row
@@ -882,67 +986,174 @@ class SyncService with ChangeNotifier {
   /// local writes run inside [PermissionService.withSyncBypass] so remote
   /// admin changes can be persisted even when the logged-in device user is a
   /// teacher or student without admin write permissions. When the pull
-  /// completes, [onPullCompleted] fires so stores (e.g. [RBACStore] via
-  /// `rbacStore.refresh()`) reload from SQLite and newly granted or revoked
-  /// roles/permissions take effect immediately without a logout.
-  Future<void> pullAll() async {
+  /// completes, [onPullCompleted] fires exactly once so stores (e.g.
+  /// `RBACStore` via `rbacStore.refresh()` in `main.dart`) reload from SQLite
+  /// and newly granted or revoked roles/permissions take effect immediately
+  /// without a logout.
+  /// Pulls incremental changes from Supabase into SQLite for every table in
+  /// the dependency tiers. When [forceFull] is `true` (or no valid
+  /// `lastSyncedAt` exists yet), every table is fully re-fetched. Otherwise
+  /// tables with an `updated_at` column are delta-pulled using the persisted
+  /// `lastSyncedAt` watermark minus a small safety overlap.
+  Future<void> pullAll({bool forceFull = false}) {
     if (!_enabled) {
       _log('pullAll SKIPPED: SupabaseConfig.isReady is FALSE');
-      return;
+      return Future<void>.value();
     }
+    // Single-flight guard: concurrent callers (e.g. login + dashboard refresh)
+    // await the same pull cycle instead of firing duplicate HTTP requests.
+    return _inFlightPull ??=
+        _runPullAll(forceFull: forceFull).whenComplete(() => _inFlightPull = null);
+  }
+
+  /// Pulls only the auth-bootstrap tables needed to verify a user on login:
+  /// institutes, roles, permissions (tier 1), then departments,
+  /// role_permissions, users, profiles, user_roles, user_departments (tier 2).
+  /// Runs tiers sequentially with `Future.wait` within each tier so parent
+  /// tables land before children. Does not fire [onPullCompleted] — the full
+  /// [pullAll()] cycle handles that once inside the dashboard.
+  Future<void> pullAuthBootstrap() {
+    if (!_enabled) {
+      _log('pullAuthBootstrap SKIPPED: SupabaseConfig.isReady is FALSE');
+      return Future<void>.value();
+    }
+    // Single-flight guard: concurrent callers await the same bootstrap cycle.
+    return _inFlightPull ??=
+        _runPullAuthBootstrap().whenComplete(() => _inFlightPull = null);
+  }
+
+  Future<void> _runPullAuthBootstrap() async {
     final prefs = await SharedPreferences.getInstance();
     final db = await DatabaseHelper.instance.database;
     final now = DateTime.now().toUtc().toIso8601String();
 
-    for (final table in _pullOrder) {
-      try {
-        Future<void> pullTable() async {
-          final lastSynced = prefs.getString('last_synced_at_$table');
-          var builder = Supabase.instance.client.from(table).select('*');
-          if (lastSynced != null && lastSynced.isNotEmpty) {
-            final watermarkColumn =
-                table == 'scheduled_test_topics' ? 'created_at' : 'updated_at';
-            builder = builder.gt(watermarkColumn, lastSynced);
+    /// Pulls one table: watermark → fetch → apply each row → advance watermark.
+    Future<void> pullTable(String table) async {
+      final lastSynced = prefs.getString('last_synced_at_$table');
+      var builder = Supabase.instance.client.from(table).select('*');
+      if (lastSynced != null && lastSynced.isNotEmpty) {
+        final watermarkColumn =
+            table == 'scheduled_test_topics' ? 'created_at' : 'updated_at';
+        builder = builder.gt(watermarkColumn, lastSynced);
+      }
+      final rows = await builder;
+      _log('pullAuthBootstrap: fetched ${rows.length} row(s) from "$table" '
+          '(last_synced_at=$lastSynced)');
+
+      for (final remoteRow in rows) {
+        await applyRemoteRow(
+          db,
+          table,
+          Map<String, dynamic>.from(remoteRow),
+        );
+      }
+
+      // Advance the watermark only after this table's rows are applied.
+      await prefs.setString('last_synced_at_$table', now);
+    }
+
+    /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
+    /// whole tier before returning so the next (dependent) tier starts after
+    /// all parents in this tier are applied.
+    Future<void> pullTier(List<String> tier) async {
+      await Future.wait(tier.map((table) async {
+        try {
+          if (_rbacTables.contains(table)) {
+            await PermissionService.instance.withSyncBypass(() => pullTable(table));
+          } else {
+            await pullTable(table);
           }
-          final rows = await builder;
-          _log('pullAll: fetched ${rows.length} row(s) from "$table" '
-              '(last_synced_at=$lastSynced)');
-
-          for (final remoteRow in rows) {
-            await applyRemoteRow(
-              db,
-              table,
-              Map<String, dynamic>.from(remoteRow),
-            );
-          }
-
-          // Advance the watermark only after this table's rows are applied.
-          await prefs.setString('last_synced_at_$table', now);
+        } catch (e, s) {
+          _logError('pullAuthBootstrap failed for table "$table"', e, s);
         }
+      }));
+    }
 
-        if (_rbacTables.contains(table)) {
-          // RBAC data is written with the sync bypass held: Supabase is the
-          // source of truth, so remotely-pulled role/permission/assignment
-          // rows are persisted even when the logged-in device user is a
-          // teacher or student without admin write permissions. The bypass
-          // flag is always reset in a `finally` block, so normal app writes
-          // remain strictly fail-closed.
-          await PermissionService.instance.withSyncBypass(pullTable);
-        } else {
-          await pullTable();
-        }
-      } catch (e, s) {
-        _logError('pullAll failed for table "$table"', e, s);
+    // Tier 1 (independent) — no FK dependency on other pulled tables.
+    await pullTier(_bootstrapTier1);
+    // Tier 2 — depends on Tier 1.
+    await pullTier(_bootstrapTier2);
+
+    _log('pullAuthBootstrap: bootstrap pull complete (watermark=$now)');
+  }
+
+  Future<void> _runPullAll({bool forceFull = false}) async {
+    await _ensureLastSyncedLoaded();
+    final prefs = await SharedPreferences.getInstance();
+    final db = await DatabaseHelper.instance.database;
+    final now = DateTime.now().toUtc();
+
+    /// Pulls one table: watermark → fetch → apply each row → advance watermark.
+    /// When [forceFull] is true, the table has no `updated_at` column, or no
+    /// valid `lastSyncedAt` exists yet, a full pull is performed for that table.
+    /// Otherwise the query is filtered with `.gte('updated_at', cursorIso)` where
+    /// `cursorIso` is `lastSyncedAt` minus the 5-second safety overlap.
+    Future<void> pullTable(String table) async {
+      final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
+      var builder = Supabase.instance.client.from(table).select('*');
+
+      if (!forceFull && hasUpdatedAt && _lastSyncedAt != null) {
+        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap)).toUtc().toIso8601String();
+        builder = builder.gte('updated_at', cursorIso);
+      }
+
+      final rows = await builder;
+      _log('pullAll: fetched ${rows.length} row(s) from "$table" '
+          '(forceFull=$forceFull, hasUpdatedAt=$hasUpdatedAt)');
+
+      for (final remoteRow in rows) {
+        await applyRemoteRow(
+          db,
+          table,
+          Map<String, dynamic>.from(remoteRow),
+        );
       }
     }
+
+    /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
+    /// whole tier before returning so the next (dependent) tier starts after
+    /// all parents in this tier are applied.
+    Future<void> pullTier(List<String> tier) async {
+      await Future.wait(tier.map((table) async {
+        try {
+          if (_rbacTables.contains(table)) {
+            // RBAC data is written with the sync bypass held: Supabase is the
+            // source of truth, so remotely-pulled role/permission/assignment
+            // rows are persisted even when the logged-in device user is a
+            // teacher or student without admin write permissions. The bypass
+            // flag is always reset in a `finally` block, so normal app writes
+            // remain strictly fail-closed.
+            await PermissionService.instance.withSyncBypass(() => pullTable(table));
+          } else {
+            await pullTable(table);
+          }
+        } catch (e, s) {
+          _logError('pullAll failed for table "$table"', e, s);
+        }
+      }));
+    }
+
+    // Tier 1 (independent) — no FK dependency on other pulled tables.
+    await pullTier(_pullTier1);
+    // Tier 2 — depends on Tier 1.
+    await pullTier(_pullTier2);
+    // Tier 3 — remaining pulled tables.
+    await pullTier(_pullTier3);
+    // Tier 4 — Tier 3 tables that depend on another Tier 3 table.
+    await pullTier(_pullTier4);
+
     _log('pullAll: pull cycle complete (watermark=$now)');
 
-    _setLastSynced(DateTime.now());
+    // Only advance and persist lastSyncedAt if the pull cycle succeeds without
+    // throwing. Individual table errors are caught inside pullTier, so reaching
+    // this point means the cycle completed.
+    _setLastSynced(now);
+    await prefs.setString(_prefsLastSyncedKey, now.toIso8601String());
 
     // Notify stores so they can reload from SQLite now that Supabase data has
-    // been written into the local cache. RBAC tables are included in
-    // [_pullOrder], so the store reload (e.g. rbacStore.refresh() in main.dart)
-    // picks up newly granted or revoked roles/permissions immediately.
+    // been written into the local cache. RBAC tables are included in the pull
+    // tiers, so the store reload picks up newly granted or revoked
+    // roles/permissions immediately.
     if (onPullCompleted != null) {
       try {
         await onPullCompleted!();
