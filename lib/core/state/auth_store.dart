@@ -401,6 +401,7 @@ class AuthStore extends ChangeNotifier {
   /// refreshed. Returns the authenticated user, or `null` when the attempt
   /// failed â€” inspect [lastAuthError] for a user-safe reason.
   Future<User?> login(String identifier, String password) async {
+    final totalSw = Stopwatch()..start();
     _isLoading = true;
     _lastAuthError = null;
     notifyListeners();
@@ -412,7 +413,15 @@ class AuthStore extends ChangeNotifier {
           .timeout(const Duration(seconds: 10));
       if (result == null) {
         if (identifier.contains('@') && _cloudGateway.isReady) {
+          final cloudSw = Stopwatch()..start();
           result = await _loginViaSupabase(identifier.trim(), password);
+          cloudSw.stop();
+          if (kDebugMode) {
+            debugPrint(
+              '[AuthStore timing] cloud sign-in (_loginViaSupabase): '
+              '${cloudSw.elapsedMilliseconds}ms',
+            );
+          }
           if (result == null) {
             return null;
           }
@@ -422,10 +431,19 @@ class AuthStore extends ChangeNotifier {
           // tables (institutes, roles, permissions, users, profiles, etc.) so
           // the user can be verified without awaiting the full pullAll cycle.
           if (_cloudGateway.isReady) {
+            final bootstrapSw = Stopwatch()..start();
             try {
               await _cloudGateway.pullAuthBootstrap();
             } catch (e) {
               debugPrint('SyncService.pullAuthBootstrap failed or timed out: $e');
+            } finally {
+              bootstrapSw.stop();
+              if (kDebugMode) {
+                debugPrint(
+                  '[AuthStore timing] pullAuthBootstrap (retry path): '
+                  '${bootstrapSw.elapsedMilliseconds}ms',
+                );
+              }
             }
           }
           final retry = await _userRepository
@@ -459,11 +477,20 @@ class AuthStore extends ChangeNotifier {
 
       // Best-effort cloud sign-in with 10-second timeout; never blocks or fails local session.
       if (!signedInViaCloud) {
+        final cloudSw = Stopwatch()..start();
         try {
           await _signInToSupabase(user, password)
               .timeout(const Duration(seconds: 10));
         } catch (e) {
           debugPrint('Supabase sign-in timed out or failed: $e');
+        } finally {
+          cloudSw.stop();
+          if (kDebugMode) {
+            debugPrint(
+              '[AuthStore timing] cloud sign-in (_signInToSupabase): '
+              '${cloudSw.elapsedMilliseconds}ms',
+            );
+          }
         }
       }
 
@@ -481,12 +508,21 @@ class AuthStore extends ChangeNotifier {
       _currentUser = user;
 
       // Load the signed-in user's RBAC grants (roles, departments, permissions).
+      final rbacSw = Stopwatch()..start();
       try {
         await _rbacStore
             ?.loadForUser(user.id, fallbackRole: user.role)
             .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('RBAC store loadForUser error: $e');
+      } finally {
+        rbacSw.stop();
+        if (kDebugMode) {
+          debugPrint(
+            '[AuthStore timing] rbacStore.loadForUser: '
+            '${rbacSw.elapsedMilliseconds}ms',
+          );
+        }
       }
 
       await _secureStorage
@@ -520,12 +556,40 @@ class AuthStore extends ChangeNotifier {
       // runs in the background once inside DashboardShell.initState.
       if (_cloudGateway.isReady) {
         if (signedInViaCloud) {
+          final bootstrapSw = Stopwatch()..start();
           try {
             await _cloudGateway.pullAuthBootstrap();
-            await _rbacStore
-                ?.loadForUser(user.id, fallbackRole: user.role)
-                .timeout(const Duration(seconds: 10));
+            bootstrapSw.stop();
+            if (kDebugMode) {
+              debugPrint(
+                '[AuthStore timing] pullAuthBootstrap (post-cloud-login): '
+                '${bootstrapSw.elapsedMilliseconds}ms',
+              );
+            }
+            final rbacReloadSw = Stopwatch()..start();
+            try {
+              await _rbacStore
+                  ?.loadForUser(user.id, fallbackRole: user.role)
+                  .timeout(const Duration(seconds: 10));
+            } finally {
+              rbacReloadSw.stop();
+              if (kDebugMode) {
+                debugPrint(
+                  '[AuthStore timing] rbacStore.loadForUser (post-bootstrap): '
+                  '${rbacReloadSw.elapsedMilliseconds}ms',
+                );
+              }
+            }
           } catch (e) {
+            if (bootstrapSw.isRunning) {
+              bootstrapSw.stop();
+              if (kDebugMode) {
+                debugPrint(
+                  '[AuthStore timing] pullAuthBootstrap (post-cloud-login): '
+                  '${bootstrapSw.elapsedMilliseconds}ms',
+                );
+              }
+            }
             debugPrint('SyncService.pullAuthBootstrap after cloud login failed: $e');
           }
         } else {
@@ -540,6 +604,13 @@ class AuthStore extends ChangeNotifier {
       debugPrint('AuthStore.login error: $e\n$stack');
       return null;
     } finally {
+      totalSw.stop();
+      if (kDebugMode) {
+        debugPrint(
+          '[AuthStore timing] login() total: '
+          '${totalSw.elapsedMilliseconds}ms',
+        );
+      }
       _isLoading = false;
       notifyListeners();
     }

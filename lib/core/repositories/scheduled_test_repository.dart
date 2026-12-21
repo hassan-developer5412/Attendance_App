@@ -28,11 +28,11 @@ class TestOfflineException implements Exception {
 class ScheduledTestRepository {
   ScheduledTestRepository({
     DatabaseHelper? dbHelper,
-    this.ensureOnline,
-  }) : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+    this._ensureOnline,
+  })  : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
   final DatabaseHelper _dbHelper;
-  final Future<void> Function()? ensureOnline;
+  final Future<void> Function()? _ensureOnline;
 
   void _requireTestManage() {
     if (!PermissionService.instance.hasPermission(
@@ -43,8 +43,8 @@ class ScheduledTestRepository {
   }
 
   Future<void> _assertSupabaseReady() async {
-    if (ensureOnline != null) {
-      await ensureOnline!();
+    if (_ensureOnline != null) {
+      await _ensureOnline();
       return;
     }
     if (!SyncService.instance.isEnabled ||

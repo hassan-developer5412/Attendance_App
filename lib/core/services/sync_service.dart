@@ -61,7 +61,6 @@ class SyncService with ChangeNotifier {
   static const int _queueLookupsLimit = 1000;
 
   final SyncQueueRepository _queue = SyncQueueRepository();
-
   Timer? _timer;
   bool _flushing = false;
 
@@ -1024,21 +1023,33 @@ class SyncService with ChangeNotifier {
 
   Future<void> _runPullAuthBootstrap() async {
     final prefs = await SharedPreferences.getInstance();
+    final totalSw = Stopwatch()..start();
+    await _ensureLastSyncedLoaded();
     final db = await DatabaseHelper.instance.database;
     final now = DateTime.now().toUtc().toIso8601String();
 
     /// Pulls one table: watermark → fetch → apply each row → advance watermark.
+    /// Pulls one table: watermark → fetch → apply rows in a single transaction.
     Future<void> pullTable(String table) async {
       final lastSynced = prefs.getString('last_synced_at_$table');
+      final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
       var builder = Supabase.instance.client.from(table).select('*');
       if (lastSynced != null && lastSynced.isNotEmpty) {
         final watermarkColumn =
             table == 'scheduled_test_topics' ? 'created_at' : 'updated_at';
         builder = builder.gt(watermarkColumn, lastSynced);
       }
+      if (hasUpdatedAt && _lastSyncedAt != null) {
+        final cursorIso =
+            (_lastSyncedAt!.subtract(_safetyOverlap)).toUtc().toIso8601String();
+        builder = builder.gte('updated_at', cursorIso);
+      }
+
+      final fetchSw = Stopwatch()..start();
       final rows = await builder;
       _log('pullAuthBootstrap: fetched ${rows.length} row(s) from "$table" '
           '(last_synced_at=$lastSynced)');
+      fetchSw.stop();
 
       for (final remoteRow in rows) {
         await applyRemoteRow(
@@ -1047,9 +1058,24 @@ class SyncService with ChangeNotifier {
           Map<String, dynamic>.from(remoteRow),
         );
       }
+      final applySw = Stopwatch()..start();
+      if (rows.isNotEmpty) {
+        await db.transaction((txn) async {
+          for (final remoteRow in rows) {
+            await applyRemoteRow(
+              txn,
+              table,
+              Map<String, dynamic>.from(remoteRow),
+            );
+          }
+        });
+      }
+      applySw.stop();
 
       // Advance the watermark only after this table's rows are applied.
       await prefs.setString('last_synced_at_$table', now);
+      _log('[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
+          'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}');
     }
 
     /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
@@ -1075,15 +1101,20 @@ class SyncService with ChangeNotifier {
     await pullTier(_bootstrapTier2);
 
     _log('pullAuthBootstrap: bootstrap pull complete (watermark=$now)');
+    totalSw.stop();
+    _log('pullAuthBootstrap: bootstrap pull complete in '
+        '${totalSw.elapsedMilliseconds}ms (watermark=$_lastSyncedAt)');
   }
 
   Future<void> _runPullAll({bool forceFull = false}) async {
+    final totalSw = Stopwatch()..start();
     await _ensureLastSyncedLoaded();
     final prefs = await SharedPreferences.getInstance();
     final db = await DatabaseHelper.instance.database;
     final now = DateTime.now().toUtc();
 
     /// Pulls one table: watermark → fetch → apply each row → advance watermark.
+    /// Pulls one table: watermark → fetch → apply rows in a single transaction.
     /// When [forceFull] is true, the table has no `updated_at` column, or no
     /// valid `lastSyncedAt` exists yet, a full pull is performed for that table.
     /// Otherwise the query is filtered with `.gte('updated_at', cursorIso)` where
@@ -1097,9 +1128,11 @@ class SyncService with ChangeNotifier {
         builder = builder.gte('updated_at', cursorIso);
       }
 
+      final fetchSw = Stopwatch()..start();
       final rows = await builder;
       _log('pullAll: fetched ${rows.length} row(s) from "$table" '
           '(forceFull=$forceFull, hasUpdatedAt=$hasUpdatedAt)');
+      fetchSw.stop();
 
       for (final remoteRow in rows) {
         await applyRemoteRow(
@@ -1108,6 +1141,22 @@ class SyncService with ChangeNotifier {
           Map<String, dynamic>.from(remoteRow),
         );
       }
+      final applySw = Stopwatch()..start();
+      if (rows.isNotEmpty) {
+        await db.transaction((txn) async {
+          for (final remoteRow in rows) {
+            await applyRemoteRow(
+              txn,
+              table,
+              Map<String, dynamic>.from(remoteRow),
+            );
+          }
+        });
+      }
+      applySw.stop();
+
+      _log('[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
+          'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}');
     }
 
     /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
@@ -1143,6 +1192,9 @@ class SyncService with ChangeNotifier {
     await pullTier(_pullTier4);
 
     _log('pullAll: pull cycle complete (watermark=$now)');
+    totalSw.stop();
+    _log('pullAll: pull cycle complete in ${totalSw.elapsedMilliseconds}ms '
+        '(watermark=$now)');
 
     // Only advance and persist lastSyncedAt if the pull cycle succeeds without
     // throwing. Individual table errors are caught inside pullTier, so reaching
@@ -1165,7 +1217,7 @@ class SyncService with ChangeNotifier {
 
   /// Returns `true` when [row] represents a remote soft-delete (`is_deleted`
   /// is `true` or `1`).
-  static bool _isRemoteRowDeleted(Map<String, dynamic> row) {
+  bool isRemoteRowDeleted(Map<String, dynamic> row) {
     final raw = row['is_deleted'];
     return raw == true || raw == 1;
   }
@@ -1178,11 +1230,11 @@ class SyncService with ChangeNotifier {
   /// row whose `sync_status == 'PENDING'`.
   /// Public for testing.
   Future<void> applyRemoteRow(
-    Database db,
+    DatabaseExecutor db,
     String table,
     Map<String, dynamic> remoteRow,
   ) async {
-    if (_isRemoteRowDeleted(remoteRow)) {
+    if (isRemoteRowDeleted(remoteRow)) {
       if (await localRowIsPending(db, table, remoteRow)) {
         final id = remoteRow['id']?.toString() ?? '<no-id>';
         _log('pullAll SKIP $table/$id: local sync_status is PENDING');
@@ -1221,7 +1273,7 @@ class SyncService with ChangeNotifier {
   }
 
   /// Boolean flag columns that map to SQLite `INTEGER NOT NULL DEFAULT 0`.
-  static const Set<String> _boolDefaultZeroColumns = <String>{
+  static const Set<String> boolDefaultZeroColumns = <String>{
     'is_deleted',
     'is_pinned',
     'is_lab',
@@ -1233,14 +1285,14 @@ class SyncService with ChangeNotifier {
   };
 
   /// Boolean flag columns that map to SQLite `INTEGER NOT NULL DEFAULT 1`.
-  static const Set<String> _boolDefaultOneColumns = <String>{
+  static const Set<String> boolDefaultOneColumns = <String>{
     'is_active',
   };
 
   /// Per-table fallback defaults for local `NOT NULL` columns when a remote
   /// payload omits them or supplies `null` (e.g. `attendance_sessions`
   /// nullable FKs in Supabase vs `NOT NULL DEFAULT ''` in SQLite).
-  static const Map<String, Map<String, Object>> _tableDefaults =
+  static const Map<String, Map<String, Object>> tableDefaults =
       <String, Map<String, Object>>{
     'notices': <String, Object>{
       'title': '',
@@ -1305,7 +1357,7 @@ class SyncService with ChangeNotifier {
   /// caller can skip the upsert and avoid a NOT NULL constraint error.
   /// Public for testing.
   Future<Map<String, dynamic>?> normalizeRemoteRowForSqlite(
-    Database db,
+    DatabaseExecutor db,
     String table,
     Map<String, dynamic> remoteRow,
   ) async {
@@ -1352,12 +1404,12 @@ class SyncService with ChangeNotifier {
     }
 
     // Ensure boolean flag columns present in SQLite never remain null.
-    for (final col in _boolDefaultZeroColumns) {
+    for (final col in boolDefaultZeroColumns) {
       if (localColumns.contains(col) && normalized[col] == null) {
         normalized[col] = 0;
       }
     }
-    for (final col in _boolDefaultOneColumns) {
+    for (final col in boolDefaultOneColumns) {
       if (localColumns.contains(col) && normalized[col] == null) {
         normalized[col] = 1;
       }
@@ -1380,7 +1432,7 @@ class SyncService with ChangeNotifier {
     }
 
     // Apply per-table defaults for NOT NULL columns when missing or null.
-    final defaults = _tableDefaults[table];
+    final defaults = tableDefaults[table];
     if (defaults != null) {
       for (final entry in defaults.entries) {
         if (localColumns.contains(entry.key) && normalized[entry.key] == null) {
@@ -1421,7 +1473,10 @@ class SyncService with ChangeNotifier {
   }
 
   /// Returns the set of column names for [table] in the local SQLite database.
-  Future<Set<String>> _getLocalColumnNames(Database db, String table) async {
+  Future<Set<String>> _getLocalColumnNames(
+    DatabaseExecutor db,
+    String table,
+  ) async {
     final info = await db.rawQuery('PRAGMA table_info($table)');
     return info.map((row) => row['name'] as String).toSet();
   }
@@ -1431,7 +1486,7 @@ class SyncService with ChangeNotifier {
   /// yet been pushed to Supabase and must not be overwritten by a pull.
   /// Public for testing.
   Future<bool> localRowIsPending(
-    Database db,
+    DatabaseExecutor db,
     String table,
     Map<String, dynamic> row,
   ) async {
@@ -1468,7 +1523,7 @@ class SyncService with ChangeNotifier {
   /// are matched on their natural keys; all other tables on `id`. Returns the
   /// number of rows deleted.
   Future<int> _deleteLocalRow(
-    Database db,
+    DatabaseExecutor db,
     String table,
     Map<String, dynamic> remoteRow,
   ) async {
