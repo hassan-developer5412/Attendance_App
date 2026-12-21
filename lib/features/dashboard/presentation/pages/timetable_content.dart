@@ -14,9 +14,14 @@ import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 /// Weekly Class & Lab Timetable page.
 ///
-/// Displays a weekly schedule (Mon–Sat) grouped by day and period, with filter
-/// toggles by Class or Teacher. Slots are colour-coded with a Lab vs Theory
-/// badge. Add/Edit is gated by [PermissionCodes.timetableManage].
+/// Displays a weekly schedule (Mon–Sat) across 7 periods (P1–P7) in a compact
+/// bordered table, with filter toggles by Class or Teacher. Slots are
+/// colour-coded with a Lab vs Theory badge. Add/Edit is gated by
+/// [PermissionCodes.timetableManage].
+///
+/// On wide screens the table fills the available viewport height on a single
+/// screen (no vertical scrolling). On narrow screens it scrolls horizontally
+/// and vertically so nothing overflows.
 class TimetableContent extends StatefulWidget {
   const TimetableContent({super.key});
 
@@ -26,11 +31,27 @@ class TimetableContent extends StatefulWidget {
 
 class _TimetableContentState extends State<TimetableContent> {
   static const _days = <int>[1, 2, 3, 4, 5, 6]; // Monday–Saturday
-  static const _periods = <int>[1, 2, 3, 4, 5, 6, 7, 8];
+  static const _periods = <int>[1, 2, 3, 4, 5, 6, 7]; // P1–P7
 
   static const _dayNames = <String>[
     'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat',
   ];
+
+  /// Width of the narrow period column (P1–P7 / header).
+  static const double _kPeriodColumnWidth = 64;
+  /// Height of the compact day header row (Mon–Sat).
+  static const double _kHeaderRowHeight = 38;
+  /// Fixed row height used on narrow scrollable screens.
+  
+  /// Breakpoint above which the single-screen desktop table is used.
+  static const double _kWideBreakpoint = 600;
+
+  /// Narrow/mobile layout dimensions.
+  static const double _kNarrowTableWidth = 840; // 60 + 6 * 130
+  static const double _kNarrowHeaderHeight = 40;
+  static const double _kNarrowRowHeight = 72;
+  static const double _kNarrowCellWidth = 130;
+  static const double _kNarrowPeriodColumnWidth = 60;
 
   String _filterMode = 'class'; // 'class' | 'teacher'
   String? _selectedClassId;
@@ -87,7 +108,11 @@ class _TimetableContentState extends State<TimetableContent> {
     return null;
   }
 
-  Future<void> _openAddEditDialog({TimetableSlot? existing}) async {
+  Future<void> _openAddEditDialog({
+    TimetableSlot? existing,
+    int? presetDayOfWeek,
+    int? presetPeriodSlot,
+  }) async {
     final instituteStore = context.read<InstituteStore>();
     final timetableStore = context.read<TimetableStore>();
 
@@ -125,8 +150,10 @@ class _TimetableContentState extends State<TimetableContent> {
         _selectedTeacherId ??
         (teacherItems.isNotEmpty ? teacherItems.first.value! : '');
     String newRoomName = existing?.roomName ?? '';
-    int newDayOfWeek = existing?.dayOfWeek ?? DateTime.now().weekday.clamp(1, 6);
-    int newPeriodSlot = existing?.periodSlot ?? 1;
+    int newDayOfWeek = existing?.dayOfWeek ??
+        presetDayOfWeek ??
+        DateTime.now().weekday.clamp(1, 6);
+    int newPeriodSlot = existing?.periodSlot ?? presetPeriodSlot ?? 1;
     String newStartTime = existing?.startTime ?? '09:00';
     String newEndTime = existing?.endTime ?? '09:50';
     bool newIsLab = existing?.isLab ?? false;
@@ -447,6 +474,7 @@ class _TimetableContentState extends State<TimetableContent> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ── Compact filter bar: title + Add Slot ────────────────────
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -466,10 +494,12 @@ class _TimetableContentState extends State<TimetableContent> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          // ── Compact filter bar: mode toggle + class/teacher dropdown ─
           Row(
             children: [
-              const Text('Filter by: ', style: TextStyle(fontWeight: FontWeight.w600)),
+              const Text('Filter by: ',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(width: 8),
               ChoiceChip(
                 label: const Text('Class'),
@@ -482,94 +512,78 @@ class _TimetableContentState extends State<TimetableContent> {
                 selected: _filterMode == 'teacher',
                 onSelected: (_) => setState(() => _filterMode = 'teacher'),
               ),
+              const SizedBox(width: 16),
+              if (_filterMode == 'class') ...[
+                Flexible(
+                  child: AppDropdownButtonFormField<String>(
+                    items: instituteStore.classes
+                        .map(
+                          (c) => DropdownMenuItem<String>(
+                            value: c.id,
+                            child: Text(c.displayName),
+                          ),
+                        )
+                        .toList(),
+                    initialValue: _selectedClassId,
+                    hint: const Text('Select Class'),
+                    onChanged: (v) => setState(() => _selectedClassId = v),
+                    decoration: const InputDecoration(labelText: 'Class'),
+                    isExpanded: true,
+                  ),
+                ),
+              ] else ...[
+                Flexible(
+                  child: AppDropdownButtonFormField<String>(
+                    items: instituteStore.teachers
+                        .where((t) => t.isActive && !t.isDeleted)
+                        .map(
+                          (t) => DropdownMenuItem<String>(
+                            value: t.id,
+                            child: Text(t.name),
+                          ),
+                        )
+                        .toList(),
+                    initialValue: _selectedTeacherId,
+                    hint: const Text('Select Teacher'),
+                    onChanged: (v) => setState(() => _selectedTeacherId = v),
+                    decoration: const InputDecoration(labelText: 'Teacher'),
+                    isExpanded: true,
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 10),
-          if (_filterMode == 'class') ...[
-            AppDropdownButtonFormField<String>(
-              items: instituteStore.classes
-                  .map(
-                    (c) => DropdownMenuItem<String>(
-                      value: c.id,
-                      child: Text(c.displayName),
-                    ),
-                  )
-                  .toList(),
-              initialValue: _selectedClassId,
-              hint: const Text('Select Class'),
-              onChanged: (v) => setState(() => _selectedClassId = v),
-              decoration: const InputDecoration(labelText: 'Class'),
-              isExpanded: true,
-            ),
-          ] else ...[
-            AppDropdownButtonFormField<String>(
-              items: instituteStore.teachers
-                  .where((t) => t.isActive && !t.isDeleted)
-                  .map(
-                    (t) => DropdownMenuItem<String>(
-                      value: t.id,
-                      child: Text(t.name),
-                    ),
-                  )
-                  .toList(),
-              initialValue: _selectedTeacherId,
-              hint: const Text('Select Teacher'),
-              onChanged: (v) => setState(() => _selectedTeacherId = v),
-              decoration: const InputDecoration(labelText: 'Teacher'),
-              isExpanded: true,
-            ),
-          ],
           const SizedBox(height: 16),
+          // ── 7-period timetable table (responsive) ───────────────────
           Expanded(
-            child: GridView(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 7,
-                childAspectRatio: 1.0,
-                crossAxisSpacing: 6,
-                mainAxisSpacing: 6,
-              ),
-              children: [
-                const SizedBox.shrink(),
-                for (final day in _days)
-                  Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _dayNames[_days.indexOf(day)],
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+            child: LayoutBuilder(
+              builder: (BuildContext _, BoxConstraints constraints) {
+                final isWide = constraints.maxWidth >= _kWideBreakpoint;
+                if (isWide) {
+                  return _buildWideTable(
+                    theme,
+                    colorScheme,
+                    filteredSlots,
+                    instituteStore,
+                    canManage,
+                  );
+                }
+                return SizedBox(
+                  height: constraints.maxHeight,
+                  child: SingleChildScrollView(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: _buildNarrowTable(
+                        theme,
+                        colorScheme,
+                        filteredSlots,
+                        instituteStore,
+                        canManage,
                       ),
                     ),
                   ),
-                for (final period in _periods) ...[
-                  Container(
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'P$period',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  for (final day in _days)
-                    _slotCell(
-                      filteredSlots,
-                      day,
-                      period,
-                      theme,
-                      colorScheme,
-                      instituteStore,
-                      canManage,
-                    ),
-                ],
-              ],
+                );
+              },
             ),
           ),
         ],
@@ -577,76 +591,368 @@ class _TimetableContentState extends State<TimetableContent> {
     );
   }
 
-  Widget _slotCell(
-    List<TimetableSlot> slots,
-    int dayOfWeek,
-    int periodSlot,
+  Widget _buildWideTable(
     ThemeData theme,
     ColorScheme colorScheme,
+    List<TimetableSlot> slots,
     InstituteStore instituteStore,
     bool canManage,
   ) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          border: Border.all(color: colorScheme.outlineVariant, width: 1),
+        ),
+        child: Column(
+          children: [
+            _buildHeaderRow(theme, colorScheme),
+            const Divider(height: 1),
+            Expanded(
+              child: Column(
+                children: List.generate(
+                  _periods.length,
+                  (index) => Expanded(
+                    child: _buildPeriodRow(
+                      _periods[index],
+                      slots,
+                      theme,
+                      colorScheme,
+                      instituteStore,
+                      canManage,
+                      isLast: index == _periods.length - 1,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNarrowTable(
+    ThemeData theme,
+    ColorScheme colorScheme,
+    List<TimetableSlot> slots,
+    InstituteStore instituteStore,
+    bool canManage,
+  ) {
+    return SizedBox(
+      width: _kNarrowTableWidth,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            border: Border.all(color: colorScheme.outlineVariant, width: 1),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // ── Header row (fixed height) ─────────────────────────
+              Container(
+                height: _kNarrowHeaderHeight,
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: _kNarrowPeriodColumnWidth,
+                      child: Center(
+                        child: Text(
+                          'Period',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    for (final day in _days)
+                      SizedBox(
+                        width: _kNarrowCellWidth,
+                        child: Center(
+                          child: Text(
+                            _dayNames[_days.indexOf(day)],
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              // ── Period rows (fixed height each) ────────────────────
+              for (var index = 0; index < _periods.length; index++)
+                SizedBox(
+                  height: _kNarrowRowHeight,
+                  child: _buildNarrowPeriodRow(
+                    _periods[index],
+                    slots,
+                    theme,
+                    colorScheme,
+                    instituteStore,
+                    canManage,
+                    isLast: index == _periods.length - 1,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Narrow/mobile period row: fixed-width cells (no Expanded) so it works
+  /// inside a horizontal SingleChildScrollView.
+  Widget _buildNarrowPeriodRow(
+    int period,
+    List<TimetableSlot> slots,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    InstituteStore instituteStore,
+    bool canManage, {
+    required bool isLast,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: _kNarrowPeriodColumnWidth,
+          child: _periodLabelCell(period, theme, colorScheme, isLast: isLast),
+        ),
+        for (final day in _days)
+          SizedBox(
+            width: _kNarrowCellWidth,
+            child: _slotCell(
+              slots: slots,
+              dayOfWeek: day,
+              periodSlot: period,
+              theme: theme,
+              colorScheme: colorScheme,
+              instituteStore: instituteStore,
+              canManage: canManage,
+              isLastColumn: day == _days.last,
+              isLastRow: isLast,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHeaderRow(ThemeData theme, ColorScheme colorScheme) {
+    final baseStyle = theme.textTheme.labelLarge ??
+        const TextStyle();
+    final style = baseStyle.copyWith(
+      fontWeight: FontWeight.bold,
+      color: colorScheme.onSurfaceVariant,
+    );
+    return Container(
+      height: _kHeaderRowHeight,
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _kPeriodColumnWidth,
+            child: Center(
+              child: Text(
+                'Period',
+                style: style.copyWith(fontSize: 11),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          for (final day in _days)
+            Expanded(
+              child: Center(
+                child: Text(
+                  _dayNames[_days.indexOf(day)],
+                  style: style,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// A single period row: narrow period label cell (P1–P7) followed by the
+  /// six day cells, which share the remaining width equally.
+  Widget _buildPeriodRow(
+    int period,
+    List<TimetableSlot> slots,
+    ThemeData theme,
+    ColorScheme colorScheme,
+    InstituteStore instituteStore,
+    bool canManage, {
+    required bool isLast,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: _kPeriodColumnWidth,
+          child: _periodLabelCell(period, theme, colorScheme, isLast: isLast),
+        ),
+        for (final day in _days)
+          Expanded(
+            child: _slotCell(
+              slots: slots,
+              dayOfWeek: day,
+              periodSlot: period,
+              theme: theme,
+              colorScheme: colorScheme,
+              instituteStore: instituteStore,
+              canManage: canManage,
+              isLastColumn: day == _days.last,
+              isLastRow: isLast,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Narrow period column cell (P1–P7), tinted like the header band.
+  Widget _periodLabelCell(
+    int period,
+    ThemeData theme,
+    ColorScheme colorScheme, {
+    required bool isLast,
+  }) {
+    return _tableCell(
+      drawRightBorder: true,
+      drawBottomBorder: !isLast,
+      borderColor: colorScheme.outlineVariant,
+      fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      child: Center(
+        child: Text(
+          'P$period',
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Table cell with hairline right/bottom dividers only. The enclosing card
+  /// provides the outer frame, so adjacent cells never double up borders.
+  Widget _tableCell({
+    required Widget child,
+    required Color? fillColor,
+    required Color borderColor,
+    required bool drawRightBorder,
+    required bool drawBottomBorder,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: fillColor,
+        border: Border(
+          right: drawRightBorder
+              ? BorderSide(width: 1, color: borderColor)
+              : BorderSide.none,
+          bottom: drawBottomBorder
+              ? BorderSide(width: 1, color: borderColor)
+              : BorderSide.none,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _slotCell({
+    required List<TimetableSlot> slots,
+    required int dayOfWeek,
+    required int periodSlot,
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required InstituteStore instituteStore,
+    required bool canManage,
+    required bool isLastColumn,
+    required bool isLastRow,
+  }) {
     final slot = _slotAtOrNull(slots, dayOfWeek, periodSlot);
     final isLab = slot?.isLab ?? false;
     final badgeColor = isLab ? colorScheme.tertiary : colorScheme.primary;
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () {
-        if (canManage && slot != null) {
-          _openAddEditDialog(existing: slot);
-        }
-      },
-      child: Container(
-        decoration: BoxDecoration(
-          color: slot != null
-              ? badgeColor.withValues(alpha: 0.12)
-              : colorScheme.surfaceContainerLowest,
-          border: Border.all(
-            color: slot != null
-                ? badgeColor.withValues(alpha: 0.5)
-                : colorScheme.outlineVariant,
-          ),
-          borderRadius: BorderRadius.circular(8),
-        ),
+    final filled = slot != null;
+    final fillColor = filled
+        ? badgeColor.withValues(alpha: 0.10)
+        : colorScheme.surfaceContainerLowest.withValues(alpha: 0.5);
+
+    return _tableCell(
+      drawRightBorder: !isLastColumn,
+      drawBottomBorder: !isLastRow,
+      borderColor: colorScheme.outlineVariant,
+      fillColor: fillColor,
+      child: InkWell(
+        borderRadius: BorderRadius.zero,
+        onTap: canManage
+            ? () => _openAddEditDialog(
+                  existing: slot,
+                  presetDayOfWeek: dayOfWeek,
+                  presetPeriodSlot: periodSlot,
+                )
+            : null,
+        hoverColor: filled
+            ? null
+            : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
         child: slot == null
-            ? const Center(child: Text('—', style: TextStyle(fontSize: 10)))
+            ? const Center(
+                child: Text(
+                  '—',
+                  style: TextStyle(fontSize: 20, color: Colors.grey),
+                ),
+              )
             : Padding(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.all(7),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
+                        horizontal: 6,
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
                         color: badgeColor.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(4),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         isLab ? 'LAB' : 'THEORY',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: badgeColor,
                           fontWeight: FontWeight.bold,
-                          fontSize: 8,
+                          fontSize: 9,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 5),
                     Text(
                       instituteStore.subjectById(slot.subjectId)?.name ??
                           slot.subjectId,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
-                        fontSize: 10,
+                        fontSize: 11,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: 2),
                     Text(
                       _teacherName(slot.teacherId, instituteStore) ??
                           slot.teacherId,
@@ -657,7 +963,7 @@ class _TimetableContentState extends State<TimetableContent> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: 2),
                     Text(
                       slot.roomName,
                       style: theme.textTheme.bodySmall?.copyWith(

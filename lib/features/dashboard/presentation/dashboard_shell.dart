@@ -257,6 +257,13 @@ class _DashboardShellState extends State<DashboardShell> {
         permission: PermissionCodes.reportView,
         builder: () => const ReportsContent(),
       ),
+       _MenuItem(
+        id: 'lab_inventory',
+        icon: Icons.inventory_2_rounded,
+        label: 'Lab Inventory',
+        permission: PermissionCodes.labView,
+        builder: () => const LabInventoryContent(),
+      ),
       _MenuItem(
         id: 'settings',
         icon: Icons.settings_rounded,
@@ -264,13 +271,7 @@ class _DashboardShellState extends State<DashboardShell> {
         permission: PermissionCodes.settingManage,
         builder: () => const SettingsContent(),
       ),
-      _MenuItem(
-        id: 'lab_inventory',
-        icon: Icons.inventory_2_rounded,
-        label: 'Lab Inventory',
-        permission: PermissionCodes.labView,
-        builder: () => const LabInventoryContent(),
-      ),
+     
     ];
   }
 
@@ -379,19 +380,26 @@ class _DashboardShellState extends State<DashboardShell> {
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
           child: Row(
             children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [colorScheme.primary, colorScheme.tertiary],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.school_rounded, color: Colors.white, size: 24),
-              ),
+               Container(
+  width: 42,
+  height: 42,
+  decoration: BoxDecoration(
+    borderRadius: BorderRadius.circular(12),
+  ),
+  clipBehavior: Clip.antiAlias,
+  child: Image.asset(
+    theme.brightness == Brightness.dark
+        ? 'assets/images/GILT_logo_Light.png'   // <-- exact filename
+        : 'assets/images/GILT_Logo.png', // <-- exact filename
+    fit: BoxFit.contain,
+    errorBuilder: (context, error, stackTrace) {
+      debugPrint('Sidebar logo failed to load: $error');
+      return const Icon(Icons.school_rounded, size: 24);
+    },
+  ),
+),
+
+ 
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -404,7 +412,7 @@ class _DashboardShellState extends State<DashboardShell> {
                       ),
                     ),
                     Text(
-                      'School & Institute',
+                      'All-in-One GILT Management Solution',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colorScheme.onSurfaceVariant,
                       ),

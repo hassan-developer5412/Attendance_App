@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:bcrypt/bcrypt.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,11 +38,25 @@ abstract class SecureStorage {
 
 /// Backs [SecureStorage] with `flutter_secure_storage`.
 class FlutterSecureStorageAdapter implements SecureStorage {
-  const FlutterSecureStorageAdapter([this._storage = const FlutterSecureStorage()]);
+  const FlutterSecureStorageAdapter([
+    this._storage = const FlutterSecureStorage(
+      aOptions: AndroidOptions(
+        resetOnError: true,
+        migrateOnAlgorithmChange: true,
+      ),
+    ),
+  ]);
   final FlutterSecureStorage _storage;
 
   @override
-  Future<String?> read({required String key}) => _storage.read(key: key);
+  Future<String?> read({required String key}) async {
+    try {
+      return await _storage.read(key: key);
+    } on PlatformException catch (e) {
+      debugPrint('SecureStorage read failed for key "$key": $e');
+      rethrow;
+    }
+  }
 
   @override
   Future<void> write({required String key, required String value}) =>
@@ -334,12 +349,15 @@ class AuthStore extends ChangeNotifier {
           ? DateTime.tryParse(lastActivityStr)?.toUtc()
           : null;
 
+      final corruptedTimestamps =
+          (expiresAtStr != null && expiresAt == null) ||
+          (lastActivityStr != null && lastActivity == null);
       final absoluteExpired =
           expiresAt != null && now.isAfter(expiresAt);
       final idleExpired =
           lastActivity != null && now.difference(lastActivity) > _idleTtl;
 
-      if (absoluteExpired || idleExpired) {
+      if (corruptedTimestamps || absoluteExpired || idleExpired) {
         await logout(clearSecure: true);
         return;
       }
@@ -380,6 +398,10 @@ class AuthStore extends ChangeNotifier {
             value: now.toIso8601String(),
           )
           .timeout(const Duration(seconds: 10));
+    } on PlatformException catch (e, stack) {
+      _errorMessage = 'Session restoration error: $e';
+      debugPrint('AuthStore.init PlatformException (clearing corrupted keys): $e\n$stack');
+      await _clearSecureSessionKeys();
     } catch (e, stack) {
       _errorMessage = 'Session restoration error: $e';
       debugPrint('AuthStore.init error: $e\n$stack');
@@ -396,11 +418,18 @@ class AuthStore extends ChangeNotifier {
   /// Local authentication is the source of truth: a suspended account is
   /// rejected immediately without checking the password, and a locked
   /// account is rejected until its lockout window elapses. A cloud sign-in
-  /// failure never blocks the local session. On success the session is
-  /// persisted to `flutter_secure_storage` and SQLite session timestamps are
-  /// refreshed. Returns the authenticated user, or `null` when the attempt
-  /// failed â€” inspect [lastAuthError] for a user-safe reason.
-  Future<User?> login(String identifier, String password) async {
+  /// On success, when [rememberMe] is true (default), the session is persisted
+  /// to `flutter_secure_storage`; when [rememberMe] is false, the session is
+  /// kept in memory only and any previously persisted session keys are cleared
+  /// so the user must sign in again on the next cold start.
+  /// SQLite session timestamps are refreshed in both cases. Returns the
+  /// authenticated user, or `null` when the attempt failed — inspect
+  /// [lastAuthError] for a user-safe reason.
+  Future<User?> login(
+    String identifier,
+    String password, {
+    bool rememberMe = true,
+  }) async {
     final totalSw = Stopwatch()..start();
     _isLoading = true;
     _lastAuthError = null;
@@ -525,30 +554,34 @@ class AuthStore extends ChangeNotifier {
         }
       }
 
-      await _secureStorage
-          .write(
-            key: _sessionKeyUserId,
-            value: user.id,
-          )
-          .timeout(const Duration(seconds: 10));
-      await _secureStorage
-          .write(
-            key: _sessionKeyUserRole,
-            value: user.role.value,
-          )
-          .timeout(const Duration(seconds: 10));
-      await _secureStorage
-          .write(
-            key: _sessionKeyExpiresAt,
-            value: expiresAt.toIso8601String(),
-          )
-          .timeout(const Duration(seconds: 10));
-      await _secureStorage
-          .write(
-            key: _sessionKeyLastActivity,
-            value: now.toIso8601String(),
-          )
-          .timeout(const Duration(seconds: 10));
+      if (rememberMe) {
+        await _secureStorage
+            .write(
+              key: _sessionKeyUserId,
+              value: user.id,
+            )
+            .timeout(const Duration(seconds: 10));
+        await _secureStorage
+            .write(
+              key: _sessionKeyUserRole,
+              value: user.role.value,
+            )
+            .timeout(const Duration(seconds: 10));
+        await _secureStorage
+            .write(
+              key: _sessionKeyExpiresAt,
+              value: expiresAt.toIso8601String(),
+            )
+            .timeout(const Duration(seconds: 10));
+        await _secureStorage
+            .write(
+              key: _sessionKeyLastActivity,
+              value: now.toIso8601String(),
+            )
+            .timeout(const Duration(seconds: 10));
+      } else {
+        await _clearSecureSessionKeys();
+      }
 
       // Seed cloud sync under the newly verified session. On a fresh-install
       // cloud login, await only the lightweight bootstrap so RBAC roles,
@@ -1161,10 +1194,7 @@ class AuthStore extends ChangeNotifier {
     _rbacStore?.clear();
     PermissionService.instance.reset();
     if (clearSecure) {
-      await _secureStorage.delete(key: _sessionKeyUserId);
-      await _secureStorage.delete(key: _sessionKeyUserRole);
-      await _secureStorage.delete(key: _sessionKeyExpiresAt);
-      await _secureStorage.delete(key: _sessionKeyLastActivity);
+      await _clearSecureSessionKeys();
     } else {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(AppConstants.prefUserId);
@@ -1434,6 +1464,23 @@ class AuthStore extends ChangeNotifier {
   static const String _sessionKeyUserRole = 'session_user_role';
   static const String _sessionKeyExpiresAt = 'session_expires_at';
   static const String _sessionKeyLastActivity = 'session_last_activity';
+
+  /// Deletes all persisted session keys, swallowing storage errors so recovery
+  /// after Keystore corruption never throws.
+  Future<void> _clearSecureSessionKeys() async {
+    for (final key in const [
+      _sessionKeyUserId,
+      _sessionKeyUserRole,
+      _sessionKeyExpiresAt,
+      _sessionKeyLastActivity,
+    ]) {
+      try {
+        await _secureStorage.delete(key: key).timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('Failed to clear secure storage key "$key": $e');
+      }
+    }
+  }
 
   /// Migrates a legacy plaintext session from SharedPreferences into
   /// flutter_secure_storage (one-time), then removes the plaintext keys.

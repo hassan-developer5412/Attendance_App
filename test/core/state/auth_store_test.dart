@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -313,6 +314,182 @@ void main() {
 
       final storedId = await store.sessionStorage.read(key: 'session_user_id');
       expect(storedId, isNull);
+    });
+
+    test('login with rememberMe: true persists and restores session on restart',
+        () async {
+      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+
+      final user = await store.login(
+        'jsmith',
+        'Pass123!',
+        rememberMe: true,
+      );
+      expect(user, isNotNull);
+      expect(store.isLoggedIn, isTrue);
+      expect(
+        await store.sessionStorage.read(key: 'session_user_id'),
+        equals(user!.id),
+      );
+
+      final restarted = AuthStore(
+        userRepository: repo,
+        secureStorage: store.sessionStorage,
+        databaseHelper: dbHelper,
+      );
+      await restarted.init();
+
+      expect(restarted.isLoggedIn, isTrue);
+      expect(restarted.currentUser?.id, equals(user.id));
+    });
+
+    test('login with rememberMe: false keeps session in memory and clears stored keys',
+        () async {
+      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+
+      // First persist a remembered session to verify rememberMe: false clears it.
+      final first = await store.login(
+        'jsmith',
+        'Pass123!',
+        rememberMe: true,
+      );
+      expect(first, isNotNull);
+      expect(
+        await store.sessionStorage.read(key: 'session_user_id'),
+        isNotNull,
+      );
+
+      final second = await store.login(
+        'jsmith',
+        'Pass123!',
+        rememberMe: false,
+      );
+      expect(second, isNotNull);
+      expect(store.isLoggedIn, isTrue);
+      expect(
+        await store.sessionStorage.read(key: 'session_user_id'),
+        isNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_user_role'),
+        isNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_expires_at'),
+        isNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_last_activity'),
+        isNull,
+      );
+
+      final restarted = AuthStore(
+        userRepository: repo,
+        secureStorage: store.sessionStorage,
+        databaseHelper: dbHelper,
+      );
+      await restarted.init();
+
+      expect(restarted.isLoggedIn, isFalse);
+      expect(restarted.currentUser, isNull);
+    });
+
+    test('init clears expired stored session (absolute and idle TTL)', () async {
+      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+      final storage = store.sessionStorage;
+
+      // Absolute expiry in the past
+      await storage.write(key: 'session_user_id', value: id);
+      await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(
+        key: 'session_expires_at',
+        value: DateTime.now()
+            .toUtc()
+            .subtract(const Duration(minutes: 5))
+            .toIso8601String(),
+      );
+      await storage.write(
+        key: 'session_last_activity',
+        value: DateTime.now().toUtc().toIso8601String(),
+      );
+
+      final expiredAbsStore = AuthStore(
+        userRepository: repo,
+        secureStorage: storage,
+        databaseHelper: dbHelper,
+      );
+      await expiredAbsStore.init();
+      expect(expiredAbsStore.isLoggedIn, isFalse);
+      expect(await storage.read(key: 'session_user_id'), isNull);
+
+      // Idle timeout exceeded (> 8 hours)
+      await storage.write(key: 'session_user_id', value: id);
+      await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(
+        key: 'session_expires_at',
+        value: DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 10))
+            .toIso8601String(),
+      );
+      await storage.write(
+        key: 'session_last_activity',
+        value: DateTime.now()
+            .toUtc()
+            .subtract(const Duration(hours: 9))
+            .toIso8601String(),
+      );
+
+      final expiredIdleStore = AuthStore(
+        userRepository: repo,
+        secureStorage: storage,
+        databaseHelper: dbHelper,
+      );
+      await expiredIdleStore.init();
+      expect(expiredIdleStore.isLoggedIn, isFalse);
+      expect(await storage.read(key: 'session_user_id'), isNull);
+    });
+
+    test('init safely clears corrupted timestamp session', () async {
+      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+      final storage = store.sessionStorage;
+      await storage.write(key: 'session_user_id', value: id);
+      await storage.write(key: 'session_expires_at', value: 'not-a-timestamp');
+
+      final restarted = AuthStore(
+        userRepository: repo,
+        secureStorage: storage,
+        databaseHelper: dbHelper,
+      );
+      await restarted.init();
+
+      expect(restarted.isLoggedIn, isFalse);
+      expect(await storage.read(key: 'session_user_id'), isNull);
+      expect(await storage.read(key: 'session_expires_at'), isNull);
+    });
+
+    test('init handles PlatformException from secure storage and clears keys',
+        () async {
+      final throwingStorage = _ThrowingSecureStorage(
+        throwOnRead: PlatformException(
+          code: 'KEYSTORE_ERROR',
+          message: 'BadPaddingException',
+        ),
+      );
+      final brokenStore = AuthStore(
+        userRepository: repo,
+        secureStorage: throwingStorage,
+        databaseHelper: dbHelper,
+      );
+
+      await brokenStore.init();
+
+      expect(brokenStore.isLoggedIn, isFalse);
+      expect(brokenStore.isLoading, isFalse);
+      expect(throwingStorage.deletedKeys, contains('session_user_id'));
+      expect(throwingStorage.deletedKeys, contains('session_user_role'));
+      expect(throwingStorage.deletedKeys, contains('session_expires_at'));
+      expect(throwingStorage.deletedKeys, contains('session_last_activity'));
     });
   });
 
@@ -733,4 +910,25 @@ class _FakeAuthCloudGateway implements AuthCloudGateway {
 
   @override
   Future<void> flushSyncQueue() async {}
+}
+
+class _ThrowingSecureStorage implements SecureStorage {
+  _ThrowingSecureStorage({this.throwOnRead});
+
+  final Object? throwOnRead;
+  final List<String> deletedKeys = <String>[];
+
+  @override
+  Future<String?> read({required String key}) async {
+    if (throwOnRead != null) throw throwOnRead!;
+    return null;
+  }
+
+  @override
+  Future<void> write({required String key, required String value}) async {}
+
+  @override
+  Future<void> delete({required String key}) async {
+    deletedKeys.add(key);
+  }
 }

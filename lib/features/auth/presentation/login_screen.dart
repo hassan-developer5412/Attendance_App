@@ -217,7 +217,11 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final identifier = _identifierController.text.trim();
       final authStore = context.read<AuthStore>();
-      final user = await authStore.login(identifier, password);
+      final user = await authStore.login(
+        identifier,
+        password,
+        rememberMe: _rememberMe,
+      );
 
       if (!mounted) return;
 

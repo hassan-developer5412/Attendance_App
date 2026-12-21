@@ -23,6 +23,8 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/theme/theme_notifier.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
+import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
+import 'package:attendance_app/features/home/presentation/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -171,7 +173,7 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
                   children: [
                     CircularProgressIndicator(),
                     SizedBox(height: 16),
-                    Text('Starting Institute Attendance...'),
+                    Text(' GILT Management System is Loading '),
                   ],
                 ),
               ),
@@ -307,7 +309,11 @@ class AttendanceApp extends StatelessWidget {
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,
           themeMode: theme.themeMode,
-          home: const LoginScreen(),
+          home: authStore.isLoggedIn
+              ? (authStore.requirePasswordChange
+                  ? const PasswordChangeScreen()
+                  : const HomeScreen())
+              : const LoginScreen(),
         ),
       ),
     );
