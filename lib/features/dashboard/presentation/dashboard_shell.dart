@@ -633,8 +633,8 @@ class _DashboardShellState extends State<DashboardShell> {
                   borderRadius: BorderRadius.circular(8),
                   child: Image.asset(
                     theme.brightness == Brightness.dark
-                        ? 'assets/images/tevta_logo_dark.png'
-                        : 'assets/images/tevta_logo_light.png',
+                        ? 'assets/images/TEVTA_Logo_Dark.png'
+                        : 'assets/images/TEVTA_Logo_Light.png',
                     height: logoHeight,
                     fit: BoxFit.contain,
                   ),
