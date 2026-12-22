@@ -67035,7 +67035,7 @@ if(this.c[r].a!=="attendance")s.r=s.f=s.e=null},
 $S:0}
 A.aT6.prototype={
 $2(a,a0){var s,r,q,p,o,n,m,l,k=this,j=null,i=a0.b,h=i<600,g=k.b,f=g.ax.a===B.b7,e=f?u.cC:u.ax,d=h?42:54,c=h?10:14,b=A.ae(8)
-b=A.aJ(new A.dp(B.dB,j,j,A.vz(b,A.arP(f?"assets/images/tevta_logo_dark.png":"assets/images/tevta_logo_light.png",j,B.lg,d),B.bz),j),1)
+b=A.aJ(new A.dp(B.dB,j,j,A.vz(b,A.arP(f?"assets/images/TEVTA_Logo_Dark.png":"assets/images/TEVTA_Logo_Light.png",j,B.lg,d),B.bz),j),1)
 s=A.bh(j,j,c)
 f=f?B.RM:B.R_
 r=t.p
