@@ -440,7 +440,7 @@ class _SettingsContentState extends State<SettingsContent> {
                     children: [
                       ResponsivePageHeader(
                         title: Text(
-                          'Academic Sessions & Shifts',
+                          'Academic Sessions',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),
@@ -620,7 +620,7 @@ class _SettingsContentState extends State<SettingsContent> {
                     children: [
                       ResponsivePageHeader(
                         title: Text(
-                          'Departments / DAE Trades',
+                          'Departments',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.bold,
                           ),

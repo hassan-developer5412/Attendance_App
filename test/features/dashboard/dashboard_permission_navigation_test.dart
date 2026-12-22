@@ -194,6 +194,16 @@ void main() {
       expect(find.descendant(of: sidebarList, matching: find.text('Reports')), findsNothing);
       expect(find.descendant(of: sidebarList, matching: find.text('Settings')), findsNothing);
       expect(find.descendant(of: sidebarList, matching: find.text('User & Staff Management')), findsNothing);
+
+      for (final width in [360.0, 390.0, 1280.0]) {
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Dashboard shell should not overflow at $width dp',
+        );
+      }
     });
   });
 }

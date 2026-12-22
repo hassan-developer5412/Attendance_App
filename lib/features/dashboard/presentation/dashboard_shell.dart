@@ -616,18 +616,57 @@ class _DashboardShellState extends State<DashboardShell> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= _kBreakpoint;
+        final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+        final giltLogoPath = theme.brightness == Brightness.dark
+            ? 'assets/images/header_logo_horizontal_white_transparent.png'
+            : 'assets/images/header_logo_horizontal_brown_transparent.png';
+        final double logoHeight = isMobile ? 42 : 54;
+        final double dividerGap = isMobile ? 10 : 14;
 
+        final appBarLogos = Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    theme.brightness == Brightness.dark
+                        ? 'assets/images/tevta_logo_dark.png'
+                        : 'assets/images/tevta_logo_light.png',
+                    height: logoHeight,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: dividerGap),
+            Container(
+              width: 1,
+              height: logoHeight - 6,
+              color: theme.brightness == Brightness.dark
+                  ? Colors.white24
+                  : Colors.black26,
+            ),
+            SizedBox(width: dividerGap),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Image.asset(
+                  giltLogoPath,
+                  height: logoHeight,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ],
+        );
         if (isWide) {
                     // Desktop / Tablet layout
           return Scaffold(
             appBar: AppBar(
-              title: Image.asset(
-                theme.brightness == Brightness.dark
-                    ? 'assets/images/header_logo_horizontal_white_transparent.png'
-                    : 'assets/images/header_logo_horizontal_brown_transparent.png',
-                height: 52,
-                fit: BoxFit.fitHeight,
-              ),
+              title: appBarLogos,
               centerTitle: true,
               toolbarHeight: 68,
               automaticallyImplyLeading: false,
@@ -696,13 +735,7 @@ class _DashboardShellState extends State<DashboardShell> {
           appBar: AppBar(
             centerTitle: true,
             toolbarHeight: 68,
-            title: Image.asset(
-              theme.brightness == Brightness.dark
-                  ? 'assets/images/header_logo_horizontal_white_transparent.png'
-                  : 'assets/images/header_logo_horizontal_brown_transparent.png',
-              height: 44,
-              fit: BoxFit.contain,
-            ),
+            title: appBarLogos,
             elevation: 0,
             scrolledUnderElevation: 1,
             actions: const [
