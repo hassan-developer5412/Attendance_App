@@ -21,6 +21,7 @@ import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/test_results_entry_page.dart';
@@ -401,6 +402,7 @@ class _TestsManagementPageState extends State<TestsManagementPage>
             final dateLabel = DateFormat('EEE, d MMM yyyy').format(pickedDate);
 
             return AlertDialog(
+              insetPadding: AppResponsive.dialogInsetPadding,
               title: const Row(
                 children: [
                   Icon(Icons.update_rounded, color: Colors.orange),
@@ -408,82 +410,87 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                   Expanded(child: Text('Postpone / Reschedule Test')),
                 ],
               ),
-              content: SizedBox(
-                width: 440,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.test.title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Select the new date and optional time. The test status will '
-                      'be marked as Postponed and students & parents will be notified.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (dialogError != null) ...[
-                      const SizedBox(height: 12),
-                      _InlineErrorBanner(message: dialogError!),
-                    ],
-                    const SizedBox(height: 16),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: isSubmitting
-                          ? null
-                          : () async {
-                              final chosen = await showDatePicker(
-                                context: ctx,
-                                initialDate: pickedDate,
-                                firstDate: DateTime.now()
-                                    .subtract(const Duration(days: 30)),
-                                lastDate: DateTime.now()
-                                    .add(const Duration(days: 365)),
-                              );
-                              if (chosen != null) {
-                                setDialogState(() => pickedDate = chosen);
-                              }
-                            },
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'New Test Date *',
-                          prefixIcon: Icon(Icons.event_rounded),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.test.title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                        child: Text(dateLabel),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: timeController,
-                      enabled: !isSubmitting,
-                      decoration: InputDecoration(
-                        labelText: 'Start Time / Period (optional)',
-                        prefixIcon: const Icon(Icons.schedule_rounded),
-                        suffixIcon: IconButton(
-                          tooltip: 'Pick time',
-                          icon: const Icon(Icons.access_time_rounded),
-                          onPressed: () async {
-                            final picked = await showTimePicker(
-                              context: ctx,
-                              initialTime: const TimeOfDay(hour: 9, minute: 0),
-                            );
-                            if (picked != null) {
-                              final hh = picked.hour.toString().padLeft(2, '0');
-                              final mm =
-                                  picked.minute.toString().padLeft(2, '0');
-                              timeController.text = '$hh:$mm';
-                            }
-                          },
+                        const SizedBox(height: 6),
+                        Text(
+                          'Select the new date and optional time. The test status will '
+                          'be marked as Postponed and students & parents will be notified.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                        if (dialogError != null) ...[
+                          const SizedBox(height: 12),
+                          _InlineErrorBanner(message: dialogError!),
+                        ],
+                        const SizedBox(height: 16),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: isSubmitting
+                              ? null
+                              : () async {
+                                  final chosen = await showDatePicker(
+                                    context: ctx,
+                                    initialDate: pickedDate,
+                                    firstDate: DateTime.now()
+                                        .subtract(const Duration(days: 30)),
+                                    lastDate: DateTime.now()
+                                        .add(const Duration(days: 365)),
+                                  );
+                                  if (chosen != null) {
+                                    setDialogState(() => pickedDate = chosen);
+                                  }
+                                },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'New Test Date *',
+                              prefixIcon: Icon(Icons.event_rounded),
+                            ),
+                            child: Text(dateLabel),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: timeController,
+                          enabled: !isSubmitting,
+                          decoration: InputDecoration(
+                            labelText: 'Start Time / Period (optional)',
+                            prefixIcon: const Icon(Icons.schedule_rounded),
+                            suffixIcon: IconButton(
+                              tooltip: 'Pick time',
+                              icon: const Icon(Icons.access_time_rounded),
+                              onPressed: () async {
+                                final picked = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: const TimeOfDay(hour: 9, minute: 0),
+                                );
+                                if (picked != null) {
+                                  final hh = picked.hour.toString().padLeft(2, '0');
+                                  final mm =
+                                      picked.minute.toString().padLeft(2, '0');
+                                  timeController.text = '$hh:$mm';
+                                }
+                              },
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
               actions: [
@@ -584,6 +591,7 @@ class _TestsManagementPageState extends State<TestsManagementPage>
           builder: (ctx, setDialogState) {
             final theme = Theme.of(ctx);
             return AlertDialog(
+              insetPadding: AppResponsive.dialogInsetPadding,
               title: Row(
                 children: [
                   Icon(
@@ -594,32 +602,37 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                   const Expanded(child: Text('Cancel Scheduled Test')),
                 ],
               ),
-              content: SizedBox(
-                width: 420,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Cancel "${item.test.title}" scheduled on '
-                      '${TestNoticeFormatter.formatDisplayDate(item.test.testDate)}?',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Cancel "${item.test.title}" scheduled on '
+                          '${TestNoticeFormatter.formatDisplayDate(item.test.testDate)}?',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'The record will remain visible with a Cancelled badge (never deleted), '
+                          'and a cancellation notice will be published to students and parents.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (dialogError != null) ...[
+                          const SizedBox(height: 12),
+                          _InlineErrorBanner(message: dialogError!),
+                        ],
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'The record will remain visible with a Cancelled badge (never deleted), '
-                      'and a cancellation notice will be published to students and parents.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    if (dialogError != null) ...[
-                      const SizedBox(height: 12),
-                      _InlineErrorBanner(message: dialogError!),
-                    ],
-                  ],
+                  ),
                 ),
               ),
               actions: [
@@ -904,29 +917,21 @@ class _TestsManagementPageState extends State<TestsManagementPage>
         children: [
           // Header + Quick Create Action
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Tests & Exams',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Schedule class tests & exams, map syllabus topics, and notify students & parents',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: ResponsivePageHeader(
+              title: Text(
+                'Tests & Exams',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
-                const SizedBox(width: 12),
+              ),
+              subtitle: Text(
+                'Schedule class tests & exams, map syllabus topics, and notify students & parents',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              actions: [
                 IconButton(
                   tooltip: 'Refresh',
                   onPressed: _isRefreshing ? null : _refreshData,
@@ -938,7 +943,6 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                         )
                       : const Icon(Icons.refresh_rounded),
                 ),
-                const SizedBox(width: 6),
                 PermissionGuard(
                   permission: PermissionCodes.testManage,
                   fallback: const SizedBox.shrink(),
@@ -1004,7 +1008,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                 padding: const EdgeInsets.all(12),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    final isNarrow = constraints.maxWidth < 720;
+                    final isNarrow =
+                        AppResponsive.isMobileWidth(constraints.maxWidth);
 
                     final classDropdown = AppDropdownButtonFormField<String?>(
                       key: ValueKey('filter_class_${effectiveFilterClassId ?? 'all'}'),
@@ -1151,6 +1156,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
           // Tabs: Upcoming vs Past / Completed
           TabBar(
             controller: _tabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Upcoming (${upcomingTests.length})'),
               Tab(text: 'Past / Completed (${pastTests.length})'),
@@ -2421,6 +2428,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
         !SyncService.instance.isAuthenticated;
 
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: Row(
         children: [
           Icon(
@@ -2438,9 +2446,11 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 640,
-        child: Form(
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
           key: _formKey,
           child: SingleChildScrollView(
             child: Column(
@@ -2790,57 +2800,52 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                 const SizedBox(height: 12),
 
                 // Total Marks & Passing Marks
-                Row(
+                ResponsiveFormRow(
                   children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _totalMarksController,
-                        enabled: !_isSubmitting,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Total Marks (optional)',
-                          prefixIcon: Icon(Icons.score_outlined),
-                        ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return null;
-                          final parsed = double.tryParse(val.trim());
-                          if (parsed == null || parsed <= 0) {
-                            return 'Enter > 0';
-                          }
-                          return null;
-                        },
+                    TextFormField(
+                      controller: _totalMarksController,
+                      enabled: !_isSubmitting,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
+                      decoration: const InputDecoration(
+                        labelText: 'Total Marks (optional)',
+                        prefixIcon: Icon(Icons.score_outlined),
+                      ),
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) return null;
+                        final parsed = double.tryParse(val.trim());
+                        if (parsed == null || parsed <= 0) {
+                          return 'Enter > 0';
+                        }
+                        return null;
+                      },
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _passingMarksController,
-                        enabled: !_isSubmitting,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'Passing Marks (optional)',
-                          prefixIcon: Icon(Icons.check_circle_outline_rounded),
-                        ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) return null;
-                          final passing = double.tryParse(val.trim());
-                          if (passing == null || passing < 0) {
-                            return 'Enter >= 0';
-                          }
-                          final totalText = _totalMarksController.text.trim();
-                          if (totalText.isNotEmpty) {
-                            final total = double.tryParse(totalText);
-                            if (total != null && passing > total) {
-                              return 'Must be <= Total Marks';
-                            }
-                          }
-                          return null;
-                        },
+                    TextFormField(
+                      controller: _passingMarksController,
+                      enabled: !_isSubmitting,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
+                      decoration: const InputDecoration(
+                        labelText: 'Passing Marks (optional)',
+                        prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                      ),
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) return null;
+                        final passing = double.tryParse(val.trim());
+                        if (passing == null || passing < 0) {
+                          return 'Enter >= 0';
+                        }
+                        final totalText = _totalMarksController.text.trim();
+                        if (totalText.isNotEmpty) {
+                          final total = double.tryParse(totalText);
+                          if (total != null && passing > total) {
+                            return 'Must be <= Total Marks';
+                          }
+                        }
+                        return null;
+                      },
                     ),
                   ],
                 ),
@@ -2866,6 +2871,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
               ],
             ),
           ),
+        ),
         ),
       ),
       actions: [
@@ -2963,14 +2969,16 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  'Syllabus Topics Covered * (${_selectedTopicIds.length} selected)',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+              Text(
+                'Syllabus Topics Covered * (${_selectedTopicIds.length} selected)',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
               ),
               TextButton.icon(
@@ -3093,8 +3101,10 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
                     children: [
                       TextButton(
                         onPressed: _isSavingInlineTopic
@@ -3105,7 +3115,6 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                                 }),
                         child: const Text('Cancel'),
                       ),
-                      const SizedBox(width: 8),
                       FilledButton.icon(
                         key: const ValueKey('save_inline_topic_button'),
                         onPressed: _isSavingInlineTopic
@@ -3169,14 +3178,16 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
-                        child: Row(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 2,
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Text(
-                                'Chapter ${chapter.chapterNumber}: ${chapter.title}',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                            Text(
+                              'Chapter ${chapter.chapterNumber}: ${chapter.title}',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
                             if (chapterTopics.isNotEmpty)
@@ -3259,8 +3270,9 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
               });
             },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Checkbox(
               value: isSelected,
@@ -3278,47 +3290,64 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                     },
             ),
             Expanded(
-              child: Text(
-                topic.title,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-            const SizedBox(width: 6),
-            if (topic.isCovered)
-              Container(
-                margin: const EdgeInsets.only(right: 4),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'Taught',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green.shade800,
-                  ),
-                ),
-              ),
-            Container(
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: testCount > 0
-                    ? colorScheme.primaryContainer
-                    : colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                testCount > 0 ? 'Tested $testCount×' : 'Untested',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.bold,
-                  color: testCount > 0
-                      ? colorScheme.onPrimaryContainer
-                      : colorScheme.onSurfaceVariant,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 10, right: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      topic.title,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        if (topic.isCovered)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'Taught',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green.shade800,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: testCount > 0
+                                ? colorScheme.primaryContainer
+                                : colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            testCount > 0 ? 'Tested $testCount×' : 'Untested',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: testCount > 0
+                                  ? colorScheme.onPrimaryContainer
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
             ),

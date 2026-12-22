@@ -8,6 +8,7 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
@@ -405,22 +406,25 @@ class _AttendanceContentState extends State<AttendanceContent>
         ),
       ),
       child: SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header & Tab Bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+            final hPad = isMobile ? 16.0 : 20.0;
+
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                // Header & Tab Bar
+                Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, isMobile ? 12 : 16, hPad, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ResponsivePageHeader(
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               'Subject Attendance',
@@ -428,8 +432,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            if (isLocked) ...[
-                              const SizedBox(width: 8),
+                            if (isLocked)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
@@ -472,111 +475,112 @@ class _AttendanceContentState extends State<AttendanceContent>
                                   ],
                                 ),
                               ),
-                            ],
                           ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
+                        subtitle: Text(
                           'Department → Session → Class → Year → Subject',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-                      ],
-                    ),
-                    if (_tabController.index == 0 && canWrite)
-                      if (isLocked && !canOverride)
-                        FilledButton.icon(
-                          key: const Key('saveAttendanceHeaderButton'),
-                          onPressed: null,
-                          icon: const Icon(Icons.lock_rounded, size: 16),
-                          label: const Text('Locked (Past 24h Deadline)'),
-                          style: FilledButton.styleFrom(
-                            disabledBackgroundColor: Colors.red.shade100,
-                            disabledForegroundColor: Colors.red.shade800,
+                        actions: [
+                          if (_tabController.index == 0 && canWrite)
+                            if (isLocked && !canOverride)
+                              FilledButton.icon(
+                                key: const Key('saveAttendanceHeaderButton'),
+                                onPressed: null,
+                                icon: const Icon(Icons.lock_rounded, size: 16),
+                                label: const Text('Locked (Past 24h Deadline)'),
+                                style: FilledButton.styleFrom(
+                                  disabledBackgroundColor: Colors.red.shade100,
+                                  disabledForegroundColor: Colors.red.shade800,
+                                ),
+                              )
+                            else if (isLocked && canOverride)
+                              FilledButton.icon(
+                                key: const Key('saveAttendanceHeaderButton'),
+                                onPressed: _isSaving ? null : _saveAttendance,
+                                icon: _isSaving
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.admin_panel_settings_rounded,
+                                        size: 18),
+                                label: Text(_isSaving
+                                    ? 'Saving...'
+                                    : 'Save (HOD/Admin Override)'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: Colors.amber.shade900,
+                                ),
+                              )
+                            else
+                              FilledButton.icon(
+                                key: const Key('saveAttendanceHeaderButton'),
+                                onPressed: _isSaving ? null : _saveAttendance,
+                                icon: _isSaving
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.check_circle_outline_rounded),
+                                label: Text(
+                                    _isSaving ? 'Saving...' : 'Save Attendance'),
+                              ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TabBar(
+                        controller: _tabController,
+                        onTap: (index) {
+                          setState(() {});
+                          if (index == 1 &&
+                              _selectedSubjectId != null &&
+                              _historySubjectId != _selectedSubjectId) {
+                            _loadHistory(_selectedSubjectId!);
+                          }
+                        },
+                        tabs: const [
+                          Tab(
+                            icon: Icon(Icons.assignment_turned_in_outlined),
+                            text: 'Mark Attendance',
                           ),
-                        )
-                      else if (isLocked && canOverride)
-                        FilledButton.icon(
-                          key: const Key('saveAttendanceHeaderButton'),
-                          onPressed: _isSaving ? null : _saveAttendance,
-                          icon: _isSaving
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.admin_panel_settings_rounded,
-                                  size: 18),
-                          label: Text(_isSaving
-                              ? 'Saving...'
-                              : 'Save (HOD/Admin Override)'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.amber.shade900,
+                          Tab(
+                            icon: Icon(Icons.history_rounded),
+                            text: 'Session History',
                           ),
-                        )
-                      else
-                        FilledButton.icon(
-                          key: const Key('saveAttendanceHeaderButton'),
-                          onPressed: _isSaving ? null : _saveAttendance,
-                          icon: _isSaving
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.check_circle_outline_rounded),
-                          label:
-                              Text(_isSaving ? 'Saving...' : 'Save Attendance'),
-                        ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 12),
-                TabBar(
-                  controller: _tabController,
-                  onTap: (index) {
-                    setState(() {});
-                    if (index == 1 &&
-                        _selectedSubjectId != null &&
-                        _historySubjectId != _selectedSubjectId) {
-                      _loadHistory(_selectedSubjectId!);
-                    }
-                  },
-                  tabs: const [
-                    Tab(
-                      icon: Icon(Icons.assignment_turned_in_outlined),
-                      text: 'Mark Attendance',
-                    ),
-                    Tab(
-                      icon: Icon(Icons.history_rounded),
-                      text: 'Session History',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
 
-          // Tab Views
-          Expanded(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildMarkAttendanceTab(theme, colorScheme),
-                _buildHistoryTab(theme, colorScheme),
+                // Tab Views
+                Expanded(
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildMarkAttendanceTab(theme, colorScheme),
+                      _buildHistoryTab(theme, colorScheme),
+                    ],
+                  ),
+                ),
               ],
-            ),
-          ),
-        ],
+            );
+          },
+        ),
       ),
-    ),
     );
   }
 
@@ -652,189 +656,179 @@ class _AttendanceContentState extends State<AttendanceContent>
                   ),
                   const SizedBox(height: 12),
                   // Row 1: Department & Session
-                  Row(
+                  ResponsiveFormRow(
                     children: [
-                      Expanded(
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('dept_$_selectedDepartmentId'),
-                          initialValue: _selectedDepartmentId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Department',
-                            prefixIcon: Icon(Icons.apartment_rounded),
-                          ),
-                          items: departments
-                              .map(
-                                (d) => DropdownMenuItem(
-                                  value: d.id,
-                                  child: Text(
-                                    '${d.code} — ${d.name}',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            setState(() {
-                              _selectedDepartmentId = val;
-                              _syncClassesAndSubjects();
-                            });
-                          },
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('dept_$_selectedDepartmentId'),
+                        initialValue: _selectedDepartmentId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Department',
+                          prefixIcon: Icon(Icons.apartment_rounded),
                         ),
+                        items: departments
+                            .map(
+                              (d) => DropdownMenuItem(
+                                value: d.id,
+                                child: Text(
+                                  '${d.code} — ${d.name}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() {
+                            _selectedDepartmentId = val;
+                            _syncClassesAndSubjects();
+                          });
+                        },
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('sess_$_selectedSessionId'),
-                          initialValue: _selectedSessionId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Academic Session',
-                            prefixIcon: Icon(Icons.date_range_rounded),
-                          ),
-                          items: sessions
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s.id,
-                                  child: Text(
-                                    s.isCurrent ? '${s.name} (Current)' : s.name,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            setState(() {
-                              _selectedSessionId = val;
-                              _syncClassesAndSubjects();
-                            });
-                          },
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('sess_$_selectedSessionId'),
+                        initialValue: _selectedSessionId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Academic Session',
+                          prefixIcon: Icon(Icons.date_range_rounded),
                         ),
+                        items: sessions
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(
+                                  s.isCurrent ? '${s.name} (Current)' : s.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() {
+                            _selectedSessionId = val;
+                            _syncClassesAndSubjects();
+                          });
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   // Row 2: Class & Year
-                  Row(
+                  ResponsiveFormRow(
+                    flexes: const [3, 2],
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('cls_$_selectedClassId'),
-                          initialValue: _selectedClassId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Class',
-                            prefixIcon: Icon(Icons.class_outlined),
-                          ),
-                          items: availableClasses
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    '${c.displayName} (Sec: ${c.section})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('cls_$_selectedClassId'),
+                        initialValue: _selectedClassId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Class',
+                          prefixIcon: Icon(Icons.class_outlined),
+                        ),
+                        items: availableClasses
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(
+                                  '${c.displayName} (Sec: ${c.section})',
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() {
+                            _selectedClassId = val;
+                            final cls = availableClasses
+                                .where((c) => c.id == val)
+                                .firstOrNull;
+                            if (cls != null && cls.currentYear.isNotEmpty) {
+                              _selectedYear = cls.currentYear;
+                            }
+                            _syncSubjects();
+                          });
+                        },
+                      ),
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('yr_$_selectedYear'),
+                        initialValue: _selectedYear,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Year',
+                          prefixIcon: Icon(Icons.timeline_rounded),
+                        ),
+                        items: AcademicYears.labels
+                            .map(
+                              (y) => DropdownMenuItem(
+                                value: y,
+                                child: Text(
+                                  y,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
                             setState(() {
-                              _selectedClassId = val;
-                              final cls = availableClasses
-                                  .where((c) => c.id == val)
-                                  .firstOrNull;
-                              if (cls != null && cls.currentYear.isNotEmpty) {
-                                _selectedYear = cls.currentYear;
-                              }
+                              _selectedYear = val;
                               _syncSubjects();
                             });
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('yr_$_selectedYear'),
-                          initialValue: _selectedYear,
-                          decoration: InputDecoration(
-                            labelText: 'Year',
-                            prefixIcon: Icon(Icons.timeline_rounded),
-                          ),
-                          items: AcademicYears.labels
-                              .map(
-                                (y) => DropdownMenuItem(
-                                  value: y,
-                                  child: Text(y),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() {
-                                _selectedYear = val;
-                                _syncSubjects();
-                              });
-                            }
-                          },
-                        ),
+                          }
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
                   // Row 3: Subject & Date
-                  Row(
+                  ResponsiveFormRow(
+                    flexes: const [3, 2],
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('sub_$_selectedSubjectId'),
-                          initialValue: _selectedSubjectId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Subject',
-                            prefixIcon: Icon(Icons.menu_book_rounded),
-                          ),
-                          items: (availableSubjects.isNotEmpty
-                                  ? availableSubjects
-                                  : (_selectedClassId != null
-                                      ? instituteStore
-                                          .subjectsForClass(_selectedClassId!)
-                                      : <Subject>[]))
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s.id,
-                                  child: Text(
-                                    '${s.name} (${s.code}) [${s.subjectType.label}]',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            setState(() => _selectedSubjectId = val);
-                            _loadAttendanceRoster();
-                          },
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('sub_$_selectedSubjectId'),
+                        initialValue: _selectedSubjectId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Subject',
+                          prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: _pickDate,
-                          child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'Session Date',
-                              prefixIcon: Icon(Icons.calendar_today_rounded),
-                              isDense: true,
-                            ),
-                            child: Text(
-                              DateFormat('dd/MM/yyyy').format(_selectedDate),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                        items: (availableSubjects.isNotEmpty
+                                ? availableSubjects
+                                : (_selectedClassId != null
+                                    ? instituteStore
+                                        .subjectsForClass(_selectedClassId!)
+                                    : <Subject>[]))
+                            .map(
+                              (s) => DropdownMenuItem(
+                                value: s.id,
+                                child: Text(
+                                  '${s.name} (${s.code}) [${s.subjectType.label}]',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
+                            )
+                            .toList(),
+                        onChanged: (val) {
+                          setState(() => _selectedSubjectId = val);
+                          _loadAttendanceRoster();
+                        },
+                      ),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _pickDate,
+                        child: InputDecorator(
+                          decoration: const InputDecoration(
+                            labelText: 'Session Date',
+                            prefixIcon: Icon(Icons.calendar_today_rounded),
+                            isDense: true,
+                          ),
+                          child: Text(
+                            DateFormat('dd/MM/yyyy').format(_selectedDate),
+                            softWrap: false,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -1106,6 +1100,14 @@ class _AttendanceContentState extends State<AttendanceContent>
                   final student = students[index];
                   final currentStatus = attendanceStore.getStatus(student.id);
 
+                  final isMobile = AppResponsive.isMobile(context);
+                  final statusToggle = _buildStatusToggle(
+                    student.id,
+                    currentStatus,
+                    attendanceStore,
+                    isEditable: isEditable,
+                  );
+
                   return Card(
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     elevation: 0,
@@ -1118,47 +1120,56 @@ class _AttendanceContentState extends State<AttendanceContent>
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: colorScheme.primaryContainer,
-                            child: Text(
-                              student.initials,
-                              style: TextStyle(
-                                color: colorScheme.onPrimaryContainer,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 12,
+                          Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor: colorScheme.primaryContainer,
+                                child: Text(
+                                  student.initials,
+                                  style: TextStyle(
+                                    color: colorScheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  student.name,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      student.name,
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    Text(
+                                      'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
+                              ),
+                              if (!isMobile) ...[
+                                const SizedBox(width: 8),
+                                statusToggle,
                               ],
+                            ],
+                          ),
+                          if (isMobile) ...[
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: statusToggle,
                             ),
-                          ),
-                          // Compact Status Selector Buttons
-                          _buildStatusToggle(
-                            student.id,
-                            currentStatus,
-                            attendanceStore,
-                            isEditable: isEditable,
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -1254,67 +1265,63 @@ class _AttendanceContentState extends State<AttendanceContent>
             ),
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Row(
+              child: ResponsiveFormRow(
                 children: [
-                  Expanded(
-                    child: AppDropdownButtonFormField<String>(
-                      key: ValueKey('hist_cls_$_selectedClassId'),
-                      initialValue: _selectedClassId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Filter by Class',
-                        prefixIcon: Icon(Icons.class_outlined),
-                      ),
-                      items: classes
-                          .map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(
-                                c.displayName,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedClassId = val;
-                          final clsSubs = instituteStore.subjectsForClass(val!);
-                          if (clsSubs.isNotEmpty) {
-                            _historySubjectId = clsSubs.first.id;
-                            _loadHistory(_historySubjectId!);
-                          }
-                        });
-                      },
+                  AppDropdownButtonFormField<String>(
+                    key: ValueKey('hist_cls_$_selectedClassId'),
+                    initialValue: _selectedClassId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Filter by Class',
+                      prefixIcon: Icon(Icons.class_outlined),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: AppDropdownButtonFormField<String>(
-                      key: ValueKey('hist_sub_${_historySubjectId ?? _selectedSubjectId}'),
-                      initialValue: _historySubjectId ?? _selectedSubjectId,
-                      isExpanded: true,
-                      decoration: InputDecoration(
-                        labelText: 'Subject',
-                        prefixIcon: Icon(Icons.menu_book_rounded),
-                      ),
-                      items: subjects
-                          .map(
-                            (s) => DropdownMenuItem(
-                              value: s.id,
-                              child: Text(
-                                '${s.name} (${s.code})',
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                    items: classes
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              c.displayName,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          _loadHistory(val);
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedClassId = val;
+                        final clsSubs = instituteStore.subjectsForClass(val!);
+                        if (clsSubs.isNotEmpty) {
+                          _historySubjectId = clsSubs.first.id;
+                          _loadHistory(_historySubjectId!);
                         }
-                      },
+                      });
+                    },
+                  ),
+                  AppDropdownButtonFormField<String>(
+                    key: ValueKey(
+                        'hist_sub_${_historySubjectId ?? _selectedSubjectId}'),
+                    initialValue: _historySubjectId ?? _selectedSubjectId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject',
+                      prefixIcon: Icon(Icons.menu_book_rounded),
                     ),
+                    items: subjects
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s.id,
+                            child: Text(
+                              '${s.name} (${s.code})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        _loadHistory(val);
+                      }
+                    },
                   ),
                 ],
               ),
@@ -1406,54 +1413,66 @@ class _AttendanceContentState extends State<AttendanceContent>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Icon(Icons.event_note_rounded,
-                                    size: 20, color: colorScheme.primary),
-                                const SizedBox(width: 8),
-                                Text(
-                                  formattedDate,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                if (isPastDeadline) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 7, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Colors.red.withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: Colors.red
-                                            .withValues(alpha: 0.35),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.lock_rounded,
-                                            size: 12,
-                                            color: Colors.red.shade800),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          'Locked',
-                                          style: TextStyle(
-                                            fontSize: 10,
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.event_note_rounded,
+                                          size: 20, color: colorScheme.primary),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          formattedDate,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
                                             fontWeight: FontWeight.bold,
-                                            color: Colors.red.shade800,
                                           ),
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
+                                  if (isPastDeadline)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Colors.red.withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: Colors.red
+                                              .withValues(alpha: 0.35),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.lock_rounded,
+                                              size: 12,
+                                              color: Colors.red.shade800),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Locked',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.red.shade800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                 ],
-                              ],
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 10, vertical: 4),
@@ -1468,6 +1487,8 @@ class _AttendanceContentState extends State<AttendanceContent>
                               ),
                               child: Text(
                                 '${rate.toStringAsFixed(1)}%',
+                                softWrap: false,
+                                maxLines: 1,
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 12,

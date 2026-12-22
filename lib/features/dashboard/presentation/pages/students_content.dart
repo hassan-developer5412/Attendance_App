@@ -7,6 +7,7 @@ import 'package:attendance_app/features/dashboard/presentation/widgets/institute
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Student roster with admin add, promote/move, and delete actions.
@@ -206,264 +207,302 @@ class _StudentsContentState extends State<StudentsContent> {
     final students = _filtered(store);
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Students',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  '${students.length} ${students.length == 1 ? 'student' : 'students'}',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                PermissionGuard(
-                  permission: PermissionCodes.studentCreate,
-                  child: FilledButton.icon(
-                    onPressed: () => _showAddDialog(store),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add student'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
 
-            // Search and Class Filter Row
-            Row(
+          return Padding(
+            padding: AppResponsive.pagePadding(constraints.maxWidth, bottom: 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (value) => setState(() => _searchQuery = value),
-                    decoration: InputDecoration(
-                      hintText:
-                          'Search by name, roll number, registration, or year...',
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(
-                                Icons.clear_rounded,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      isDense: true,
+                ResponsivePageHeader(
+                  title: Text(
+                    'Students',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: AppDropdownButtonFormField<String?>(
-                    initialValue: _filterClassId,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Class',
-                      prefixIcon: Icon(Icons.class_outlined),
+                  subtitle: Text(
+                    '${students.length} ${students.length == 1 ? 'student' : 'students'}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('All Classes'),
-                      ),
-                      ...store.classes.map(
-                        (c) => DropdownMenuItem<String?>(
-                          value: c.id,
-                          child: Text(
-                            c.displayName,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                    onChanged: (val) => setState(() => _filterClassId = val),
                   ),
+                  actions: [
+                    PermissionGuard(
+                      permission: PermissionCodes.studentCreate,
+                      child: FilledButton.icon(
+                        onPressed: () => _showAddDialog(store),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Add student'),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-            Expanded(
-              child: students.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No students found',
-                        style: theme.textTheme.titleMedium?.copyWith(
+                // Search and Class Filter (stacks below 600 dp)
+                ResponsiveFormRow(
+                  flexes: const [3, 2],
+                  children: [
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      decoration: InputDecoration(
+                        hintText: isMobile
+                            ? 'Search name, roll no, or reg...'
+                            : 'Search by name, roll number, registration, or year...',
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
                           color: colorScheme.onSurfaceVariant,
                         ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(
+                                  Icons.clear_rounded,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
                       ),
-                    )
-                  : ListView.builder(
-                      itemCount: students.length,
-                      padding: const EdgeInsets.only(bottom: 24),
-                      itemBuilder: (context, index) {
-                        final student = students[index];
-                        final cls = store.classById(student.classId);
-                        final dept = store.departmentById(student.departmentId ??
-                            cls?.departmentId);
-                        final session = store.academicSessionById(
-                            student.academicSessionId ??
-                                cls?.academicSessionId);
-
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: colorScheme.outlineVariant),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 8),
-                            child: Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 20,
-                                  backgroundColor:
-                                      colorScheme.primaryContainer,
-                                  child: Text(
-                                    student.initials,
-                                    style: TextStyle(
-                                      color: colorScheme.onPrimaryContainer,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              student.name,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 14,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 8),
-                                          if (dept != null)
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1),
-                                              decoration: BoxDecoration(
-                                                color: colorScheme
-                                                    .secondaryContainer,
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                              ),
-                                              child: Text(
-                                                dept.code,
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: colorScheme
-                                                      .onSecondaryContainer,
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}${student.fatherName.isNotEmpty ? ' • S/O: ${student.fatherName}' : ''}',
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Wrap(
-                                        spacing: 6,
-                                        children: [
-                                          Text(
-                                            cls?.displayName ??
-                                                store.classLabel(student.classId),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w600,
-                                              color: colorScheme.primary,
-                                            ),
-                                          ),
-                                          if (session != null)
-                                            Text(
-                                              '• Session: ${session.name}',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: colorScheme
-                                                    .onSurfaceVariant,
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                PermissionGuard(
-                                  permission: PermissionCodes.studentEdit,
-                                  departmentId: student.departmentId,
-                                  fallback: const SizedBox.shrink(),
-                                  child: IconButton(
-                                    tooltip: 'Promote / Change Year',
-                                    icon: Icon(
-                                      Icons.upgrade_rounded,
-                                      color: colorScheme.primary,
-                                    ),
-                                    onPressed: () =>
-                                        _showPromoteDialog(store, student),
-                                  ),
-                                ),
-                                PermissionGuard(
-                                  permission: PermissionCodes.studentDelete,
-                                  departmentId: student.departmentId,
-                                  fallback: const SizedBox.shrink(),
-                                  child: IconButton(
-                                    tooltip: 'Delete student',
-                                    icon: Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: colorScheme.error,
-                                    ),
-                                    onPressed: () =>
-                                        _confirmDelete(store, student),
-                                  ),
-                                ),
-                              ],
+                    ),
+                    AppDropdownButtonFormField<String?>(
+                      initialValue: _filterClassId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Class',
+                        prefixIcon: Icon(Icons.class_outlined),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('All Classes'),
+                        ),
+                        ...store.classes.map(
+                          (c) => DropdownMenuItem<String?>(
+                            value: c.id,
+                            child: Text(
+                              c.displayName,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ],
+                      onChanged: (val) => setState(() => _filterClassId = val),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                Expanded(
+                  child: students.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No students found',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: students.length,
+                          padding: const EdgeInsets.only(bottom: 24),
+                          itemBuilder: (context, index) {
+                            final student = students[index];
+                            final cls = store.classById(student.classId);
+                            final dept = store.departmentById(
+                                student.departmentId ?? cls?.departmentId);
+                            final session = store.academicSessionById(
+                                student.academicSessionId ??
+                                    cls?.academicSessionId);
+
+                            final actionButtons = <Widget>[
+                              PermissionGuard(
+                                permission: PermissionCodes.studentEdit,
+                                departmentId: student.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Promote / Change Year',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.upgrade_rounded,
+                                    color: colorScheme.primary,
+                                  ),
+                                  onPressed: () =>
+                                      _showPromoteDialog(store, student),
+                                ),
+                              ),
+                              PermissionGuard(
+                                permission: PermissionCodes.studentDelete,
+                                departmentId: student.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Delete student',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: colorScheme.error,
+                                  ),
+                                  onPressed: () =>
+                                      _confirmDelete(store, student),
+                                ),
+                              ),
+                            ];
+
+                            return Card(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                    color: colorScheme.outlineVariant),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: isMobile
+                                          ? CrossAxisAlignment.start
+                                          : CrossAxisAlignment.center,
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 20,
+                                          backgroundColor:
+                                              colorScheme.primaryContainer,
+                                          child: Text(
+                                            student.initials,
+                                            style: TextStyle(
+                                              color: colorScheme
+                                                  .onPrimaryContainer,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    student.name,
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 14,
+                                                    ),
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  if (dept != null)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 1),
+                                                      decoration: BoxDecoration(
+                                                        color: colorScheme
+                                                            .secondaryContainer,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(4),
+                                                      ),
+                                                      child: Text(
+                                                        dept.code,
+                                                        style: TextStyle(
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.bold,
+                                                          color: colorScheme
+                                                              .onSecondaryContainer,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}${student.fatherName.isNotEmpty ? ' • S/O: ${student.fatherName}' : ''}',
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                  color: colorScheme
+                                                      .onSurfaceVariant,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Wrap(
+                                                spacing: 6,
+                                                children: [
+                                                  Text(
+                                                    cls?.displayName ??
+                                                        store.classLabel(
+                                                            student.classId),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          colorScheme.primary,
+                                                    ),
+                                                  ),
+                                                  if (session != null)
+                                                    Text(
+                                                      '• Session: ${session.name}',
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        color: colorScheme
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (!isMobile) ...actionButtons,
+                                      ],
+                                    ),
+                                    if (isMobile) ...[
+                                      const SizedBox(height: 6),
+                                      const Divider(height: 1),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: actionButtons,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

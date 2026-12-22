@@ -285,11 +285,14 @@ class AuthStore extends ChangeNotifier {
 
   /// Session TTL rules.
   ///
-  /// Absolute session lifetime (30 days) and idle timeout (8 hours). Once
-  /// either bound is exceeded the restored session is considered expired and
-  /// the user must log in again.
+  /// Absolute session lifetime (30 days). Remembered sessions (`rememberMe: true`)
+  /// use the extended 30-day idle window so users stay signed in across hours
+  /// or days of inactivity. Non-remembered sessions (`rememberMe: false`) are
+  /// kept in memory only on login, and if a stored session explicitly marks
+  /// `remember_me` as `false` the shorter 8-hour idle timeout is enforced.
   static const Duration _absoluteTtl = Duration(days: 30);
   static const Duration _idleTtl = Duration(hours: 8);
+  static const Duration _rememberedIdleTtl = Duration(days: 30);
 
   /// Whether the current account is still on its default password and must
   /// change it before the dashboard becomes accessible.
@@ -333,13 +336,22 @@ class AuthStore extends ChangeNotifier {
       if (userIdStr == null || userIdStr.isEmpty) return;
 
       // Session TTL validation: reject restored sessions that have exceeded
-      // either the absolute expiry or the idle timeout.
+      // either the absolute expiry or the applicable idle timeout.
+      // Only `rememberMe: true` (and legacy migrated sessions without the flag)
+      // persist to secure storage; they use the extended 30-day idle window.
+      // If a stored session explicitly sets `session_remember_me` to `'false'`,
+      // enforce the shorter 8-hour idle timeout.
       final expiresAtStr = await _secureStorage
           .read(key: _sessionKeyExpiresAt)
           .timeout(const Duration(seconds: 10));
       final lastActivityStr = await _secureStorage
           .read(key: _sessionKeyLastActivity)
           .timeout(const Duration(seconds: 10));
+      final rememberMeStr = await _secureStorage
+          .read(key: _sessionKeyRememberMe)
+          .timeout(const Duration(seconds: 10));
+      final isRemembered = rememberMeStr != 'false';
+      final effectiveIdleTtl = isRemembered ? _rememberedIdleTtl : _idleTtl;
       final now = DateTime.now().toUtc();
 
       final expiresAt = expiresAtStr != null
@@ -355,7 +367,8 @@ class AuthStore extends ChangeNotifier {
       final absoluteExpired =
           expiresAt != null && now.isAfter(expiresAt);
       final idleExpired =
-          lastActivity != null && now.difference(lastActivity) > _idleTtl;
+          lastActivity != null &&
+          now.difference(lastActivity) > effectiveIdleTtl;
 
       if (corruptedTimestamps || absoluteExpired || idleExpired) {
         await logout(clearSecure: true);
@@ -577,6 +590,12 @@ class AuthStore extends ChangeNotifier {
             .write(
               key: _sessionKeyLastActivity,
               value: now.toIso8601String(),
+            )
+            .timeout(const Duration(seconds: 10));
+        await _secureStorage
+            .write(
+              key: _sessionKeyRememberMe,
+              value: 'true',
             )
             .timeout(const Duration(seconds: 10));
       } else {
@@ -861,6 +880,10 @@ class AuthStore extends ChangeNotifier {
           key: _sessionKeyLastActivity,
           value: now.toIso8601String(),
         );
+        await _secureStorage.write(
+          key: _sessionKeyRememberMe,
+          value: 'true',
+        );
       } catch (_) {}
 
       return _currentUser!;
@@ -1015,6 +1038,8 @@ class AuthStore extends ChangeNotifier {
   }
 
   Future<void> _refreshIdleActivity() async {
+    final persistedUserId = await _secureStorage.read(key: _sessionKeyUserId);
+    if (persistedUserId == null || persistedUserId.isEmpty) return;
     await _secureStorage.write(
       key: _sessionKeyLastActivity,
       value: DateTime.now().toUtc().toIso8601String(),
@@ -1464,6 +1489,7 @@ class AuthStore extends ChangeNotifier {
   static const String _sessionKeyUserRole = 'session_user_role';
   static const String _sessionKeyExpiresAt = 'session_expires_at';
   static const String _sessionKeyLastActivity = 'session_last_activity';
+  static const String _sessionKeyRememberMe = 'session_remember_me';
 
   /// Deletes all persisted session keys, swallowing storage errors so recovery
   /// after Keystore corruption never throws.
@@ -1473,6 +1499,7 @@ class AuthStore extends ChangeNotifier {
       _sessionKeyUserRole,
       _sessionKeyExpiresAt,
       _sessionKeyLastActivity,
+      _sessionKeyRememberMe,
     ]) {
       try {
         await _secureStorage.delete(key: key).timeout(const Duration(seconds: 10));
@@ -1516,6 +1543,10 @@ class AuthStore extends ChangeNotifier {
       await _secureStorage.write(
         key: _sessionKeyLastActivity,
         value: now.toIso8601String(),
+      );
+      await _secureStorage.write(
+        key: _sessionKeyRememberMe,
+        value: 'true',
       );
     }
 

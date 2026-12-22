@@ -5,6 +5,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/subjects_content.dart';
@@ -146,178 +147,199 @@ class _ClassesContentState extends State<ClassesContent> {
     final items = _filtered(store);
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+
+          return Padding(
+            padding: AppResponsive.pagePadding(constraints.maxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
+                ResponsivePageHeader(
+                  title: Text(
                     'Classes',
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-                PermissionGuard(
-                  permission: PermissionCodes.classManage,
-                  fallback: const SizedBox.shrink(),
-                  child: FilledButton.icon(
-                    onPressed: () => _showAddDialog(store),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add class'),
+                  subtitle: Text(
+                    '${store.classCount} ${store.classCount == 1 ? 'class' : 'classes'} in the institute',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
+                  actions: [
+                    PermissionGuard(
+                      permission: PermissionCodes.classManage,
+                      fallback: const SizedBox.shrink(),
+                      child: FilledButton.icon(
+                        onPressed: () => _showAddDialog(store),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Add class'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  decoration: InputDecoration(
+                    hintText: 'Search classes by name or room...',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear_rounded),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: items.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No classes found',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            final studentCount = store.students
+                                .where((s) => s.classId == item.id)
+                                .length;
+                            final subjectCount =
+                                store.subjectsForClass(item.id).length;
+                            final dept =
+                                store.departmentById(item.departmentId);
+                            final session = store
+                                .academicSessionById(item.academicSessionId);
+                            final deptText = dept != null ? dept.code : '';
+                            final sessionText =
+                                session != null ? session.name : '';
+
+                            return Card(
+                              margin: const EdgeInsets.symmetric(vertical: 6),
+                              child: ListTile(
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: isMobile ? 12 : 16,
+                                  vertical: 4,
+                                ),
+                                onTap: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => SubjectsContent(
+                                        schoolClass: item,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                leading: CircleAvatar(
+                                  backgroundColor:
+                                      colorScheme.primaryContainer,
+                                  child: Icon(
+                                    Icons.class_rounded,
+                                    color: colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                                title: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      item.displayName,
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                    if (deptText.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme.secondaryContainer,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          deptText,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: colorScheme
+                                                .onSecondaryContainer,
+                                          ),
+                                        ),
+                                      ),
+                                    if (sessionText.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme
+                                              .surfaceContainerHighest,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          sessionText,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                subtitle: Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    '${item.room} • Section: ${item.section.isNotEmpty ? item.section : "Main"} • $subjectCount subjects • $studentCount students',
+                                  ),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    PermissionGuard(
+                                      permission: PermissionCodes.classManage,
+                                      fallback: const SizedBox.shrink(),
+                                      child: IconButton(
+                                        tooltip: 'Delete class',
+                                        visualDensity: isMobile
+                                            ? VisualDensity.compact
+                                            : VisualDensity.standard,
+                                        icon: Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: colorScheme.error,
+                                        ),
+                                        onPressed: () =>
+                                            _confirmDelete(store, item),
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              '${store.classCount} ${store.classCount == 1 ? 'class' : 'classes'} in the institute',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _searchQuery = value),
-              decoration: InputDecoration(
-                hintText: 'Search classes by name or room...',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchQuery.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear_rounded),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: items.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No classes found',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final studentCount = store.students
-                            .where((s) => s.classId == item.id)
-                            .length;
-                        final subjectCount = store.subjectsForClass(item.id).length;
-                        final dept = store.departmentById(item.departmentId);
-                        final session = store.academicSessionById(item.academicSessionId);
-                        final deptText = dept != null ? dept.code : '';
-                        final sessionText = session != null ? session.name : '';
-
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          child: ListTile(
-                            onTap: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => SubjectsContent(
-                                    schoolClass: item,
-                                  ),
-                                ),
-                              );
-                            },
-                            leading: CircleAvatar(
-                              backgroundColor: colorScheme.primaryContainer,
-                              child: Icon(
-                                Icons.class_rounded,
-                                color: colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                            title: Row(
-                              children: [
-                                Text(
-                                  item.displayName,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                                if (deptText.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.secondaryContainer,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      deptText,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.onSecondaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                if (sessionText.isNotEmpty) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.surfaceContainerHighest,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      sessionText,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            subtitle: Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                '${item.room} • Section: ${item.section.isNotEmpty ? item.section : "Main"} • $subjectCount subjects • $studentCount students',
-                              ),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                PermissionGuard(
-                                  permission: PermissionCodes.classManage,
-                                  fallback: const SizedBox.shrink(),
-                                  child: IconButton(
-                                    tooltip: 'Delete class',
-                                    icon: Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: colorScheme.error,
-                                    ),
-                                    onPressed: () =>
-                                        _confirmDelete(store, item),
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

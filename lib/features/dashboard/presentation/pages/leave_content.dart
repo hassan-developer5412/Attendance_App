@@ -7,6 +7,7 @@ import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
@@ -79,20 +80,21 @@ class _LeaveContentState extends State<LeaveContent> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+        padding: AppResponsive.pagePadding(
+          MediaQuery.sizeOf(context).width,
+          bottom: 0,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Leave Management',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+            ResponsivePageHeader(
+              title: Text(
+                'Leave Management',
+                style: theme.textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
+              ),
+              actions: [
                 PermissionGuard(
                   permission: PermissionCodes.leaveView,
                   child: FilledButton.icon(
@@ -434,70 +436,79 @@ class _ApplyLeaveDialogState extends State<_ApplyLeaveDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Apply Leave'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: _nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Requester name',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Requester name',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return 'Required';
+                      return null;
+                    },
                   ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) return 'Required';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                AppDropdownButtonFormField<String>(
-                  initialValue: _leaveType,
-                  decoration: InputDecoration(labelText: 'Leave type'),
-                  items: _leaveTypes
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
-                      .toList(),
-                  onChanged: (value) {
-                    if (value != null) _leaveType = value;
-                  },
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
+                  const SizedBox(height: 12),
+                  AppDropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _leaveType,
+                    decoration: const InputDecoration(labelText: 'Leave type'),
+                    items: _leaveTypes
+                        .map((t) => DropdownMenuItem(
+                            value: t,
+                            child: Text(t, overflow: TextOverflow.ellipsis)))
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null) _leaveType = value;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  ResponsiveFormRow(
+                    children: [
+                      OutlinedButton.icon(
                         onPressed: () => _pickDate(isStart: true),
-                        icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                        label: Text(DateFormat('d MMM yyyy').format(_startDate)),
+                        icon:
+                            const Icon(Icons.calendar_today_rounded, size: 16),
+                        label: Text(
+                          'From: ${DateFormat('d MMM yyyy').format(_startDate)}',
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Text('to'),
-                    ),
-                    Expanded(
-                      child: OutlinedButton.icon(
+                      OutlinedButton.icon(
                         onPressed: () => _pickDate(isStart: false),
-                        icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                        label: Text(DateFormat('d MMM yyyy').format(_endDate)),
+                        icon:
+                            const Icon(Icons.calendar_today_rounded, size: 16),
+                        label: Text(
+                          'To: ${DateFormat('d MMM yyyy').format(_endDate)}',
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _reasonController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason (optional)',
-                    alignLabelWithHint: true,
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _reasonController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Reason (optional)',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

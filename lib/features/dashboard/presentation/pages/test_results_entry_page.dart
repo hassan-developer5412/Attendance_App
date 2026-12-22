@@ -13,6 +13,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 
 /// Teacher page: enter marks + per-topic readiness for all students of a
 /// [ScheduledTest], then publish results + topic assessments via
@@ -224,28 +225,30 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              test.title,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            test.title,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '$subjectLabel • $classLabel',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$subjectLabel • $classLabel',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                       _ResultsStatusPill(published: _alreadyPublished),
                     ],
@@ -1054,38 +1057,83 @@ class _TopicReadinessChip extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
         ),
-        const SizedBox(height: 4),
-        SegmentedButton<TopicReadinessLevel>(
-          segments: const [
-            ButtonSegment(
-              value: TopicReadinessLevel.wellPrepared,
-              label: Text('Well Prepared'),
-              icon: Icon(Icons.check_circle_rounded, size: 14),
+        const SizedBox(height: 6),
+        if (AppResponsive.isMobile(context))
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final option in const [
+                (
+                  TopicReadinessLevel.wellPrepared,
+                  'Well Prepared',
+                  Icons.check_circle_rounded,
+                ),
+                (
+                  TopicReadinessLevel.partlyPrepared,
+                  'Partly Prepared',
+                  Icons.remove_circle_rounded,
+                ),
+                (
+                  TopicReadinessLevel.needsAttention,
+                  'Needs Attention',
+                  Icons.error_rounded,
+                ),
+              ])
+                ChoiceChip(
+                  avatar: Icon(
+                    option.$3,
+                    size: 14,
+                    color: level == option.$1
+                        ? Colors.white
+                        : (colors[option.$1] ?? Colors.grey),
+                  ),
+                  label: Text(option.$2),
+                  showCheckmark: false,
+                  selected: level == option.$1,
+                  selectedColor: colors[option.$1] ?? Colors.grey,
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: level == option.$1 ? Colors.white : null,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => onChanged(option.$1),
+                ),
+            ],
+          )
+        else
+          SegmentedButton<TopicReadinessLevel>(
+            segments: const [
+              ButtonSegment(
+                value: TopicReadinessLevel.wellPrepared,
+                label: Text('Well Prepared'),
+                icon: Icon(Icons.check_circle_rounded, size: 14),
+              ),
+              ButtonSegment(
+                value: TopicReadinessLevel.partlyPrepared,
+                label: Text('Partly Prepared'),
+                icon: Icon(Icons.remove_circle_rounded, size: 14),
+              ),
+              ButtonSegment(
+                value: TopicReadinessLevel.needsAttention,
+                label: Text('Needs Attention'),
+                icon: Icon(Icons.error_rounded, size: 14),
+              ),
+            ],
+            selected: {level},
+            onSelectionChanged: (newSelection) {
+              if (newSelection.isNotEmpty) {
+                onChanged(newSelection.first);
+              }
+            },
+            style: SegmentedButton.styleFrom(
+              backgroundColor: levelColor.withValues(alpha: 0.1),
+              selectedBackgroundColor: levelColor,
+              selectedForegroundColor: Colors.white,
+              visualDensity: VisualDensity.compact,
             ),
-            ButtonSegment(
-              value: TopicReadinessLevel.partlyPrepared,
-              label: Text('Partly Prepared'),
-              icon: Icon(Icons.remove_circle_rounded, size: 14),
-            ),
-            ButtonSegment(
-              value: TopicReadinessLevel.needsAttention,
-              label: Text('Needs Attention'),
-              icon: Icon(Icons.error_rounded, size: 14),
-            ),
-          ],
-          selected: {level},
-          onSelectionChanged: (newSelection) {
-            if (newSelection.isNotEmpty) {
-              onChanged(newSelection.first);
-            }
-          },
-          style: SegmentedButton.styleFrom(
-            backgroundColor: levelColor.withValues(alpha: 0.1),
-            selectedBackgroundColor: levelColor,
-            selectedForegroundColor: Colors.white,
-            visualDensity: VisualDensity.compact,
           ),
-        ),
       ],
     );
   }

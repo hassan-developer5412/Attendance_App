@@ -8,6 +8,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/theme/theme_notifier.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
@@ -336,11 +337,13 @@ class _SettingsContentState extends State<SettingsContent> {
     return SafeArea(
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= 768;
-          final padding = isDesktop
-              ? const EdgeInsets.fromLTRB(32, 24, 32, 28)
-              : const EdgeInsets.fromLTRB(16, 12, 16, 20);
-          final sectionSpacing = isDesktop ? 32.0 : 24.0;
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+          final isDesktop = AppResponsive.isDesktopWidth(constraints.maxWidth);
+          final padding = AppResponsive.pagePadding(
+            constraints.maxWidth,
+            bottom: isDesktop ? 28 : 20,
+          );
+          final sectionSpacing = AppResponsive.sectionGap(constraints.maxWidth);
 
           return SingleChildScrollView(
             padding: padding,
@@ -435,15 +438,14 @@ class _SettingsContentState extends State<SettingsContent> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Academic Sessions & Shifts',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                      ResponsivePageHeader(
+                        title: Text(
+                          'Academic Sessions & Shifts',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
+                        ),
+                        actions: [
                           TextButton.icon(
                             onPressed: () =>
                                 _showAddAcademicSessionDialog(instituteStore),
@@ -466,6 +468,105 @@ class _SettingsContentState extends State<SettingsContent> {
                           separatorBuilder: (context, index) => const Divider(height: 1),
                           itemBuilder: (context, index) {
                             final s = sessions[index];
+                            final titleWidget = Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  s.name,
+                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                                if (s.isCurrent)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'ACTIVE',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.green,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                            final dateText = Text(
+                              '${DateFormat('d MMM yyyy').format(s.startDate)} — ${DateFormat('d MMM yyyy').format(s.endDate)}',
+                              style: theme.textTheme.bodySmall,
+                            );
+                            final actionButtons = Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (!s.isCurrent)
+                                  TextButton(
+                                    onPressed: () =>
+                                        instituteStore.setActiveAcademicSession(s.id),
+                                    child: const Text('Set as Active'),
+                                  ),
+                                IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  onPressed: () =>
+                                      _showEditAcademicSessionDialog(instituteStore, s),
+                                  tooltip: 'Edit session',
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                  color: colorScheme.error,
+                                  onPressed: () =>
+                                      _confirmDeleteAcademicSession(instituteStore, s),
+                                  tooltip: 'Delete session',
+                                ),
+                              ],
+                            );
+
+                            if (isMobile) {
+                              return Padding(
+                                padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Icon(
+                                          s.isCurrent
+                                              ? Icons.radio_button_checked_rounded
+                                              : Icons.radio_button_off_rounded,
+                                          color: s.isCurrent
+                                              ? colorScheme.primary
+                                              : colorScheme.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              titleWidget,
+                                              const SizedBox(height: 2),
+                                              dateText,
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: actionButtons,
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
                             return ListTile(
                               leading: Icon(
                                 s.isCurrent
@@ -475,37 +576,8 @@ class _SettingsContentState extends State<SettingsContent> {
                                     ? colorScheme.primary
                                     : colorScheme.onSurfaceVariant,
                               ),
-                              title: Row(
-                                children: [
-                                  Text(
-                                    s.name,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                  if (s.isCurrent) ...[
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: Colors.green.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: const Text(
-                                        'ACTIVE',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.green,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              subtitle: Text(
-                                '${DateFormat('d MMM yyyy').format(s.startDate)} — ${DateFormat('d MMM yyyy').format(s.endDate)}',
-                                style: theme.textTheme.bodySmall,
-                              ),
+                              title: titleWidget,
+                              subtitle: dateText,
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -546,15 +618,14 @@ class _SettingsContentState extends State<SettingsContent> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Departments / DAE Trades',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                      ResponsivePageHeader(
+                        title: Text(
+                          'Departments / DAE Trades',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
+                        ),
+                        actions: [
                           TextButton.icon(
                             onPressed: () =>
                                 _showAddDepartmentDialog(instituteStore),
@@ -578,6 +649,102 @@ class _SettingsContentState extends State<SettingsContent> {
                           itemBuilder: (context, index) {
                             final dept = departments[index];
                             final deptEnum = AcademicDepartment.fromCode(dept.code);
+                            final statusBadge = Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: dept.isActive
+                                    ? Colors.green.withValues(alpha: 0.15)
+                                    : Colors.grey.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                dept.isActive ? 'Active' : 'Inactive',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: dept.isActive ? Colors.green : Colors.grey,
+                                ),
+                              ),
+                            );
+                            final subtitleText = deptEnum != null && deptEnum.classPrograms.isNotEmpty
+                                ? 'Programs: ${deptEnum.classPrograms.join(', ')}'
+                                : (dept.description.isNotEmpty
+                                    ? dept.description
+                                    : 'Academic Department');
+
+                            if (isMobile) {
+                              return Padding(
+                                padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 18,
+                                          backgroundColor: colorScheme.secondaryContainer,
+                                          child: Text(
+                                            dept.code,
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: colorScheme.onSecondaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 4,
+                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    dept.name,
+                                                    style: const TextStyle(
+                                                        fontWeight: FontWeight.w600),
+                                                  ),
+                                                  statusBadge,
+                                                ],
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                subtitleText,
+                                                style: theme.textTheme.bodySmall,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        IconButton(
+                                          icon: const Icon(Icons.edit_outlined, size: 20),
+                                          onPressed: () =>
+                                              _showEditDepartmentDialog(instituteStore, dept),
+                                          tooltip: 'Edit department',
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                          color: colorScheme.error,
+                                          onPressed: () =>
+                                              _confirmDeleteDepartment(instituteStore, dept),
+                                          tooltip: 'Delete department',
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
                             return ListTile(
                               leading: CircleAvatar(
                                 radius: 18,
@@ -596,34 +763,13 @@ class _SettingsContentState extends State<SettingsContent> {
                                 style: const TextStyle(fontWeight: FontWeight.w600),
                               ),
                               subtitle: Text(
-                                deptEnum != null && deptEnum.classPrograms.isNotEmpty
-                                    ? 'Programs: ${deptEnum.classPrograms.join(', ')}'
-                                    : (dept.description.isNotEmpty
-                                        ? dept.description
-                                        : 'Academic Department'),
+                                subtitleText,
                                 style: theme.textTheme.bodySmall,
                               ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: dept.isActive
-                                          ? Colors.green.withValues(alpha: 0.15)
-                                          : Colors.grey.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      dept.isActive ? 'Active' : 'Inactive',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: dept.isActive ? Colors.green : Colors.grey,
-                                      ),
-                                    ),
-                                  ),
+                                  statusBadge,
                                   const SizedBox(width: 8),
                                   IconButton(
                                     icon: const Icon(Icons.edit_outlined, size: 20),
@@ -677,39 +823,106 @@ class _SettingsContentState extends State<SettingsContent> {
                     secondary: const Icon(Icons.notifications_outlined),
                   ),
                   const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.brightness_6_rounded),
-                    title: const Text('Theme'),
-                    subtitle: Text(
-                      'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
+                  if (isMobile)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.brightness_6_rounded),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Theme',
+                                      style: theme.textTheme.bodyLarge,
+                                    ),
+                                    Text(
+                                      'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 40),
+                            child: DropdownButtonFormField<ThemeMode>(
+                              // ignore: deprecated_member_use
+                              value: themeNotifier.themeMode,
+                              isExpanded: true,
+                              items: const [
+                                DropdownMenuItem(
+                                  value: ThemeMode.system,
+                                  child: Text('Device Theme'),
+                                ),
+                                DropdownMenuItem(
+                                  value: ThemeMode.light,
+                                  child: Text('Light'),
+                                ),
+                                DropdownMenuItem(
+                                  value: ThemeMode.dark,
+                                  child: Text('Dark'),
+                                ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) {
+                                  themeNotifier.setThemeMode(value);
+                                }
+                              },
+                              borderRadius: BorderRadius.circular(12),
+                              dropdownColor: Theme.of(context).colorScheme.surface,
+                              iconEnabledColor: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    ListTile(
+                      leading: const Icon(Icons.brightness_6_rounded),
+                      title: const Text('Theme'),
+                      subtitle: Text(
+                        'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
+                      ),
+                      trailing: DropdownButton<ThemeMode>(
+                        value: themeNotifier.themeMode,
+                        items: const [
+                          DropdownMenuItem(
+                            value: ThemeMode.system,
+                            child: Text('Device Theme'),
+                          ),
+                          DropdownMenuItem(
+                            value: ThemeMode.light,
+                            child: Text('Light'),
+                          ),
+                          DropdownMenuItem(
+                            value: ThemeMode.dark,
+                            child: Text('Dark'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            themeNotifier.setThemeMode(value);
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        dropdownColor: Theme.of(context).colorScheme.surface,
+                        iconEnabledColor: Theme.of(context).colorScheme.primary,
+                      ),
+                      onTap: null,
                     ),
-                    trailing: DropdownButton<ThemeMode>(
-                      value: themeNotifier.themeMode,
-                      items: const [
-                        DropdownMenuItem(
-                          value: ThemeMode.system,
-                          child: Text('Device Theme'),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.light,
-                          child: Text('Light'),
-                        ),
-                        DropdownMenuItem(
-                          value: ThemeMode.dark,
-                          child: Text('Dark'),
-                        ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          themeNotifier.setThemeMode(value);
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      dropdownColor: Theme.of(context).colorScheme.surface,
-                      iconEnabledColor: Theme.of(context).colorScheme.primary,
-                    ),
-                    onTap: null,
-                  ),
                 ],
               ),
             ),
@@ -858,39 +1071,45 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Edit Profile'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Display name',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return 'Required';
-                  return null;
-                },
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Display name',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return 'Required';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _emailController,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.email_outlined),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return 'Required';
+                      if (!value.contains('@')) return 'Invalid email';
+                      return null;
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _emailController,
-                decoration: const InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: Icon(Icons.email_outlined),
-                ),
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return 'Required';
-                  if (!value.contains('@')) return 'Invalid email';
-                  return null;
-                },
-              ),
-            ],
+            ),
           ),
         ),
       ),

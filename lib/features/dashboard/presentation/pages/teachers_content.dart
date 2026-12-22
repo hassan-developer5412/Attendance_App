@@ -6,6 +6,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Staff directory for teachers with admin add, edit, and delete actions,
@@ -239,10 +240,13 @@ class _TeachersContentState extends State<TeachersContent> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (dept != null) ...[
+                            if (dept != null)
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 2),
@@ -259,8 +263,6 @@ class _TeachersContentState extends State<TeachersContent> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                            ],
                             Text(
                               teacher.designation,
                               style: theme.textTheme.bodyMedium?.copyWith(
@@ -269,14 +271,13 @@ class _TeachersContentState extends State<TeachersContent> {
                               ),
                             ),
                             if (teacher.employeeCode != null &&
-                                teacher.employeeCode!.isNotEmpty) ...[
+                                teacher.employeeCode!.isNotEmpty)
                               Text(
-                                ' • #${teacher.employeeCode}',
+                                '• #${teacher.employeeCode}',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
                               ),
-                            ],
                           ],
                         ),
                       ],
@@ -426,222 +427,268 @@ class _TeachersContentState extends State<TeachersContent> {
     final teachers = _filtered(store);
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+
+          return Padding(
+            padding: AppResponsive.pagePadding(constraints.maxWidth, bottom: 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Faculty Directory',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
+                ResponsivePageHeader(
+                  title: Text(
+                    'Faculty Directory',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${teachers.length} ${teachers.length == 1 ? 'teacher' : 'teachers'}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  actions: [
+                    PermissionGuard(
+                      permission: PermissionCodes.teacherCreate,
+                      child: FilledButton.icon(
+                        onPressed: () => _showAddDialog(store),
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('Add teacher'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  decoration: InputDecoration(
+                    hintText: isMobile
+                        ? 'Search name, subject, or code...'
+                        : 'Search teachers by name, subject, designation, or code...',
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(
+                              Icons.clear_rounded,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
                   ),
                 ),
-                Text(
-                  '${teachers.length} ${teachers.length == 1 ? 'teacher' : 'teachers'}',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                PermissionGuard(
-                  permission: PermissionCodes.teacherCreate,
-                  child: FilledButton.icon(
-                    onPressed: () => _showAddDialog(store),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Add teacher'),
-                  ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: teachers.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No teachers found',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.builder(
+                          itemCount: teachers.length,
+                          padding: const EdgeInsets.only(bottom: 24),
+                          itemBuilder: (context, index) {
+                            final teacher = teachers[index];
+                            final dept =
+                                store.departmentById(teacher.departmentId);
+                            final assignedSubs =
+                                store.subjectsForTeacher(teacher.id);
+
+                            final actionButtons = <Widget>[
+                              IconButton(
+                                tooltip: 'Edit teacher',
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                                icon: Icon(
+                                  Icons.edit_outlined,
+                                  color: colorScheme.primary,
+                                ),
+                                onPressed: () =>
+                                    _showEditDialog(store, teacher),
+                              ),
+                              IconButton(
+                                tooltip: 'Delete teacher',
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: colorScheme.error,
+                                ),
+                                onPressed: () =>
+                                    _confirmDelete(store, teacher),
+                              ),
+                            ];
+
+                            return Card(
+                              margin: const EdgeInsets.symmetric(vertical: 6),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                    color: colorScheme.outlineVariant),
+                              ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => _showTeacherDetails(
+                                    context, store, teacher),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        crossAxisAlignment: isMobile
+                                            ? CrossAxisAlignment.start
+                                            : CrossAxisAlignment.center,
+                                        children: [
+                                          CircleAvatar(
+                                            radius: isMobile ? 20 : 24,
+                                            backgroundColor:
+                                                colorScheme.primaryContainer,
+                                            child: Text(
+                                              teacher.initials,
+                                              style: theme.textTheme.titleMedium
+                                                  ?.copyWith(
+                                                color: colorScheme
+                                                    .onPrimaryContainer,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 4,
+                                                  crossAxisAlignment:
+                                                      WrapCrossAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      teacher.name,
+                                                      style: theme
+                                                          .textTheme.titleMedium
+                                                          ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                      ),
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                    if (dept != null)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 1),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: colorScheme
+                                                              .secondaryContainer,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(4),
+                                                        ),
+                                                        child: Text(
+                                                          dept.code,
+                                                          style: TextStyle(
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                            color: colorScheme
+                                                                .onSecondaryContainer,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    Container(
+                                                      width: 8,
+                                                      height: 8,
+                                                      decoration: BoxDecoration(
+                                                        shape: BoxShape.circle,
+                                                        color: teacher.isActive
+                                                            ? Colors.green
+                                                            : Colors.grey,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  '${teacher.designation}${teacher.employeeCode != null && teacher.employeeCode!.isNotEmpty ? ' • Code: ${teacher.employeeCode}' : ''}',
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    color: colorScheme
+                                                        .onSurfaceVariant,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  assignedSubs.isEmpty
+                                                      ? 'No subjects assigned'
+                                                      : assignedSubs
+                                                          .map((s) =>
+                                                              '${s.name} (${store.classLabel(s.classId)})')
+                                                          .join(', '),
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    color: colorScheme.primary,
+                                                    fontSize: 11,
+                                                  ),
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          if (!isMobile) ...actionButtons,
+                                        ],
+                                      ),
+                                      if (isMobile) ...[
+                                        const SizedBox(height: 6),
+                                        const Divider(height: 1),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.end,
+                                          children: actionButtons,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _searchQuery = value),
-              decoration: InputDecoration(
-                hintText:
-                    'Search teachers by name, subject, designation, or code...',
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                suffixIcon: _searchQuery.isNotEmpty
-                    ? IconButton(
-                        icon: Icon(
-                          Icons.clear_rounded,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _searchQuery = '');
-                        },
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: teachers.isEmpty
-                  ? Center(
-                      child: Text(
-                        'No teachers found',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: teachers.length,
-                      padding: const EdgeInsets.only(bottom: 24),
-                      itemBuilder: (context, index) {
-                        final teacher = teachers[index];
-                        final dept = store.departmentById(teacher.departmentId);
-                        final assignedSubs =
-                            store.subjectsForTeacher(teacher.id);
-
-                        return Card(
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(color: colorScheme.outlineVariant),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () =>
-                                _showTeacherDetails(context, store, teacher),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 24,
-                                    backgroundColor:
-                                        colorScheme.primaryContainer,
-                                    child: Text(
-                                      teacher.initials,
-                                      style:
-                                          theme.textTheme.titleMedium?.copyWith(
-                                        color: colorScheme.onPrimaryContainer,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                teacher.name,
-                                                style: theme
-                                                    .textTheme.titleMedium
-                                                    ?.copyWith(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            if (dept != null)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 1),
-                                                decoration: BoxDecoration(
-                                                  color: colorScheme
-                                                      .secondaryContainer,
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: Text(
-                                                  dept.code,
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: colorScheme
-                                                        .onSecondaryContainer,
-                                                  ),
-                                                ),
-                                              ),
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              width: 8,
-                                              height: 8,
-                                              decoration: BoxDecoration(
-                                                shape: BoxShape.circle,
-                                                color: teacher.isActive
-                                                    ? Colors.green
-                                                    : Colors.grey,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          '${teacher.designation}${teacher.employeeCode != null && teacher.employeeCode!.isNotEmpty ? ' • Code: ${teacher.employeeCode}' : ''}',
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                            color: colorScheme.onSurfaceVariant,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          assignedSubs.isEmpty
-                                              ? 'No subjects assigned'
-                                              : assignedSubs
-                                                  .map((s) =>
-                                                      '${s.name} (${store.classLabel(s.classId)})')
-                                                  .join(', '),
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                            color: colorScheme.primary,
-                                            fontSize: 11,
-                                          ),
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Edit teacher',
-                                    icon: Icon(
-                                      Icons.edit_outlined,
-                                      color: colorScheme.primary,
-                                    ),
-                                    onPressed: () =>
-                                        _showEditDialog(store, teacher),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Delete teacher',
-                                    icon: Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: colorScheme.error,
-                                    ),
-                                    onPressed: () =>
-                                        _confirmDelete(store, teacher),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

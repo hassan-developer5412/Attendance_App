@@ -6,6 +6,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/dev_data_seeder.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/home/presentation/home_screen.dart';
 
@@ -299,24 +300,31 @@ class _LoginScreenState extends State<LoginScreen> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
+        insetPadding: AppResponsive.dialogInsetPadding,
         title: const Text('Forgot password?'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_resetStage == 0) ..._resetEmailStep(),
-              if (_resetStage == 1) ..._resetOtpStep(),
-              if (_resetError != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _resetError!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                ),
-              ],
-            ],
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_resetStage == 0) ..._resetEmailStep(),
+                  if (_resetStage == 1) ..._resetOtpStep(),
+                  if (_resetError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _resetError!,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
         actions: [
@@ -638,10 +646,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 12),
 
                     // Remember Me & Forgot Password row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             SizedBox(
                               width: 24,

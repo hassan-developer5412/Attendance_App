@@ -17,8 +17,8 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
-import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/notice_form_dialog.dart';
 
 /// Dashboard overview page driven entirely by real database data and academic hierarchy stats.
@@ -190,7 +190,10 @@ class _DashboardContentState extends State<DashboardContent> {
         onRefresh: _loadDashboardData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          padding: AppResponsive.pagePadding(
+            MediaQuery.sizeOf(context).width,
+            bottom: 28,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -242,13 +245,15 @@ class _DashboardContentState extends State<DashboardContent> {
                                 color: colorScheme.primary,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                currentSession != null
-                                    ? 'Academic Session: ${currentSession.name} (Active)'
-                                    : 'Academic Session: 2024-2027',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.primary,
+                              Flexible(
+                                child: Text(
+                                  currentSession != null
+                                      ? 'Academic Session: ${currentSession.name} (Active)'
+                                      : 'Academic Session: 2024-2027',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: colorScheme.primary,
+                                  ),
                                 ),
                               ),
                             ],
@@ -274,114 +279,104 @@ class _DashboardContentState extends State<DashboardContent> {
               ],
 
               // Today's summary label & Quick Actions
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Live Overview',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+              ResponsivePageHeader(
+                title: Text(
+                  'Live Overview',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      PermissionGuard(
-                        permission: PermissionCodes.testManage,
-                        fallback: const SizedBox.shrink(),
-                        child: FilledButton.icon(
-                          key: const ValueKey('dashboard_schedule_test_button'),
-                          onPressed: () => showScheduledTestFormDialog(context),
-                          icon: const Icon(Icons.assignment_add, size: 18),
-                          label: const Text('Schedule Test'),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: _loadDashboardData,
-                        icon: const Icon(Icons.refresh_rounded),
-                        tooltip: 'Refresh data',
-                      ),
-                    ],
+                ),
+                subtitle: Text(
+                  DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                actions: [
+                  IconButton(
+                    onPressed: _loadDashboardData,
+                    icon: const Icon(Icons.refresh_rounded),
+                    tooltip: 'Refresh data',
                   ),
                 ],
               ),
               const SizedBox(height: 14),
 
               // Comprehensive Stat Cards Grid
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _buildStatCard(
-                    icon: Icons.groups_rounded,
-                    label: 'Total Students',
-                    value: '${store.studentCount}',
-                    color: Colors.blue,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.school_rounded,
-                    label: 'Faculty Members',
-                    value: '${store.teacherCount}',
-                    color: Colors.teal,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.apartment_rounded,
-                    label: 'Active Departments',
-                    value: '${store.activeDepartmentCount}',
-                    color: Colors.indigo,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.class_rounded,
-                    label: 'Registered Classes',
-                    value: '${store.classCount}',
-                    color: Colors.deepPurple,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.menu_book_rounded,
-                    label: 'Total Subjects',
-                    value: '${store.subjectCount}',
-                    color: Colors.brown,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.check_circle_outline_rounded,
-                    label: 'Today\'s Attendance',
-                    value: todayTotal > 0
-                        ? '${todayRate.toStringAsFixed(1)}%'
-                        : '0%',
-                    subtitle: todayTotal > 0
-                        ? '$todayPresent of $todayTotal marked'
-                        : 'No records today',
-                    color: todayRate >= 75 ? Colors.green : Colors.orange,
-                    theme: theme,
-                  ),
-                  _buildStatCard(
-                    icon: Icons.schedule_rounded,
-                    label: 'Late Today',
-                    value: '$_lateCount',
-                    color: Colors.amber.shade800,
-                    theme: theme,
-                  ),
-                ],
+              LayoutBuilder(
+                builder: (context, gridConstraints) {
+                  final cardWidth = AppResponsive.isMobileWidth(
+                          gridConstraints.maxWidth)
+                      ? (gridConstraints.maxWidth - 12) / 2
+                      : 165.0;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      _buildStatCard(
+                        icon: Icons.groups_rounded,
+                        label: 'Total Students',
+                        value: '${store.studentCount}',
+                        color: Colors.blue,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.school_rounded,
+                        label: 'Faculty Members',
+                        value: '${store.teacherCount}',
+                        color: Colors.teal,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.apartment_rounded,
+                        label: 'Active Departments',
+                        value: '${store.activeDepartmentCount}',
+                        color: Colors.indigo,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.class_rounded,
+                        label: 'Registered Classes',
+                        value: '${store.classCount}',
+                        color: Colors.deepPurple,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.menu_book_rounded,
+                        label: 'Total Subjects',
+                        value: '${store.subjectCount}',
+                        color: Colors.brown,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.check_circle_outline_rounded,
+                        label: 'Today\'s Attendance',
+                        value: todayTotal > 0
+                            ? '${todayRate.toStringAsFixed(1)}%'
+                            : '0%',
+                        subtitle: todayTotal > 0
+                            ? '$todayPresent of $todayTotal marked'
+                            : 'No records today',
+                        color: todayRate >= 75 ? Colors.green : Colors.orange,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                      _buildStatCard(
+                        icon: Icons.schedule_rounded,
+                        label: 'Late Today',
+                        value: '$_lateCount',
+                        color: Colors.amber.shade800,
+                        theme: theme,
+                        width: cardWidth,
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 28),
 
@@ -441,17 +436,14 @@ class _DashboardContentState extends State<DashboardContent> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Section header
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Expanded(
-              child: Text(
-                'Institute Notice Board & Circulars',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+        ResponsivePageHeader(
+          title: Text(
+            'Institute Notice Board & Circulars',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
             ),
+          ),
+          actions: [
             PermissionGuard(
               permission: PermissionCodes.noticeManage,
               fallback: const SizedBox.shrink(),
@@ -829,7 +821,7 @@ class _DashboardContentState extends State<DashboardContent> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isNarrow = constraints.maxWidth < 600;
+          final isNarrow = AppResponsive.isMobileWidth(constraints.maxWidth);
 
           final contentColumn = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -964,21 +956,23 @@ class _DashboardContentState extends State<DashboardContent> {
     String? subtitle,
     required Color color,
     required ThemeData theme,
+    double width = 165,
   }) {
     return SizedBox(
-      width: 165,
+      width: width,
       child: Card(
         elevation: 0,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, color: color, size: 26),
+              Icon(icon, color: color, size: 24),
               const SizedBox(height: 8),
               Text(
                 value,
@@ -986,6 +980,8 @@ class _DashboardContentState extends State<DashboardContent> {
                   fontWeight: FontWeight.bold,
                   fontSize: 22,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               Text(
                 label,
@@ -993,6 +989,8 @@ class _DashboardContentState extends State<DashboardContent> {
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w500,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: 2),
@@ -1003,6 +1001,8 @@ class _DashboardContentState extends State<DashboardContent> {
                     color: color,
                     fontWeight: FontWeight.w600,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ],
@@ -1099,65 +1099,86 @@ class _DashboardContentState extends State<DashboardContent> {
       AttendanceStatus.leave: Colors.blue,
     };
 
-    return SizedBox(
-      height: 180,
-      child: Row(
-        children: [
-          Expanded(
-            child: PieChart(
-              PieChartData(
-                sectionsSpace: 2,
-                centerSpaceRadius: 36,
-                sections: _distribution.entries
-                    .where((e) => e.value > 0)
-                    .map(
-                      (e) => PieChartSectionData(
-                        value: e.value.toDouble(),
-                        title: '${(e.value / total * 100).toInt()}%',
-                        color: colorMap[e.key],
-                        radius: 40,
-                        titleStyle: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
+    final legendItems = _distribution.entries
+        .map(
+          (e) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: colorMap[e.key],
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${e.key.label}: ${e.value}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: _distribution.entries
-                .map(
-                  (e) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: colorMap[e.key],
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${e.key.label}: ${e.value}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
+        )
+        .toList();
+
+    final chart = PieChart(
+      PieChartData(
+        sectionsSpace: 2,
+        centerSpaceRadius: 36,
+        sections: _distribution.entries
+            .where((e) => e.value > 0)
+            .map(
+              (e) => PieChartSectionData(
+                value: e.value.toDouble(),
+                title: '${(e.value / total * 100).toInt()}%',
+                color: colorMap[e.key],
+                radius: 40,
+                titleStyle: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            )
+            .toList(),
       ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (AppResponsive.isMobileWidth(constraints.maxWidth)) {
+          return Column(
+            children: [
+              SizedBox(height: 180, child: chart),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: legendItems,
+              ),
+            ],
+          );
+        }
+
+        return SizedBox(
+          height: 180,
+          child: Row(
+            children: [
+              Expanded(child: chart),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: legendItems,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

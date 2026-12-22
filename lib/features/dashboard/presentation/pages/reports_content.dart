@@ -7,6 +7,7 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/utils/csv_export_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
@@ -81,16 +82,20 @@ class _ReportsContentState extends State<ReportsContent>
     // Init Subject Report Cascades
     if (store.activeDepartments.isNotEmpty) {
       _subjectReportDeptId = store.activeDepartments.first.id;
-    }
-    if (store.classes.isNotEmpty) {
-      _subjectReportClassId = store.classes.first.id;
-      _classReportClassId = store.classes.first.id;
-      final classSubjects = store.subjectsForClass(_subjectReportClassId!);
-      if (classSubjects.isNotEmpty) {
-        _subjectReportSubjectId = classSubjects.first.id;
-        _loadSubjectReport(_subjectReportSubjectId!);
+      final deptClasses = store.classesForDepartment(_subjectReportDeptId);
+      if (deptClasses.isNotEmpty) {
+        _subjectReportClassId = deptClasses.first.id;
+        _classReportClassId = deptClasses.first.id;
+        final classSubjects = store.subjectsForClassAndYear(
+          _subjectReportClassId!,
+          _subjectReportYear,
+        );
+        if (classSubjects.isNotEmpty) {
+          _subjectReportSubjectId = classSubjects.first.id;
+          _loadSubjectReport(_subjectReportSubjectId!);
+        }
+        _loadClassReport(_classReportClassId!);
       }
-      _loadClassReport(_classReportClassId!);
     }
   }
 
@@ -141,6 +146,38 @@ class _ReportsContentState extends State<ReportsContent>
       _classSubjectSummary = summary;
       _isLoadingClassReport = false;
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dropdown safety helpers
+  // ---------------------------------------------------------------------------
+
+  /// Deduplicates [DropdownMenuItem]s by their [value], keeping the first
+  /// occurrence. Prevents the Flutter assertion:
+  /// "2 or more [DropdownMenuItem]s were detected with the same value".
+  List<DropdownMenuItem<T>> _dedupeItems<T>(List<DropdownMenuItem<T>> items) {
+    final seen = <T>{};
+    final result = <DropdownMenuItem<T>>[];
+    for (final item in items) {
+      final value = item.value;
+      if (value != null && seen.add(value)) {
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  /// Returns [currentValue] if it exists among [items]; otherwise falls back to
+  /// the first item's value, or [null] if the list is empty. Prevents the
+  /// Flutter assertion:
+  /// "There should be exactly one item with [DropdownButton]'s value".
+  T? _safeValue<T>(List<DropdownMenuItem<T>> items, T? currentValue) {
+    if (items.isEmpty) return null;
+    if (currentValue != null &&
+        items.any((item) => item.value == currentValue)) {
+      return currentValue;
+    }
+    return items.first.value;
   }
 
   // ---------------------------------------------------------------------------
@@ -244,91 +281,109 @@ class _ReportsContentState extends State<ReportsContent>
     final colorScheme = theme.colorScheme;
 
     return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+          final hPad = isMobile ? 16.0 : 20.0;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header
+              Padding(
+                padding: EdgeInsets.fromLTRB(hPad, isMobile ? 12 : 16, hPad, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Reports & Analytics',
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Academic attendance reports and institutional insights',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    PermissionGuard(
-                      permission: PermissionCodes.reportView,
-                      child: Tooltip(
-                        message: 'Export CSV',
-                        child: IconButton(
-                          icon: _isExporting
-                              ? const SizedBox(
-                                  width: 20,
-                                  height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.file_download_outlined),
-                          onPressed: _isExporting ? null : _exportCsv,
+                    ResponsivePageHeader(
+                      title: Text(
+                        'Reports & Analytics',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
+                      subtitle: Text(
+                        'Academic attendance reports and institutional insights',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      actions: [
+                        PermissionGuard(
+                          permission: PermissionCodes.reportView,
+                          child: Tooltip(
+                            message: 'Export CSV',
+                            child: isMobile
+                                ? OutlinedButton.icon(
+                                    icon: _isExporting
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.file_download_outlined,
+                                            size: 18,
+                                          ),
+                                    label: const Text('Export CSV'),
+                                    onPressed: _isExporting ? null : _exportCsv,
+                                  )
+                                : IconButton(
+                                    icon: _isExporting
+                                        ? const SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.file_download_outlined,
+                                          ),
+                                    onPressed: _isExporting ? null : _exportCsv,
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 12),
                   ],
                 ),
-                const SizedBox(height: 12),
-                TabBar(
-                  controller: _tabController,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  tabs: const [
-                    Tab(icon: Icon(Icons.person_outline), text: 'Student Report'),
-                    Tab(icon: Icon(Icons.book_outlined), text: 'Subject Report'),
-                    Tab(icon: Icon(Icons.class_outlined), text: 'Class Report'),
-                    Tab(icon: Icon(Icons.analytics_outlined), text: 'Trends & Charts'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          // Tab Views
-          Expanded(
-            child: PermissionGuard(
-              permission: PermissionCodes.reportView,
-              fallback: const SizedBox.shrink(),
-              child: TabBarView(
+              ),
+              TabBar(
                 controller: _tabController,
-                children: [
-                  _buildStudentReportTab(theme, colorScheme),
-                  _buildSubjectReportTab(theme, colorScheme),
-                  _buildClassReportTab(theme, colorScheme),
-                  _buildTrendsTab(theme, colorScheme),
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
+                tabs: const [
+                  Tab(icon: Icon(Icons.person_outline), text: 'Student Report'),
+                  Tab(icon: Icon(Icons.book_outlined), text: 'Subject Report'),
+                  Tab(icon: Icon(Icons.class_outlined), text: 'Class Report'),
+                  Tab(icon: Icon(Icons.analytics_outlined), text: 'Trends & Charts'),
                 ],
               ),
-            ),
-          ),
-        ],
+
+              // Tab Views
+              Expanded(
+                child: PermissionGuard(
+                  permission: PermissionCodes.reportView,
+                  fallback: const SizedBox.shrink(),
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _buildStudentReportTab(theme, colorScheme),
+                      _buildSubjectReportTab(theme, colorScheme),
+                      _buildClassReportTab(theme, colorScheme),
+                      _buildTrendsTab(theme, colorScheme),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -350,6 +405,23 @@ class _ReportsContentState extends State<ReportsContent>
         .firstOrNull ??
         students.first;
 
+    // --- Student dropdown (deduped + safe value) ---
+    final studentItems = _dedupeItems<String>(
+      students
+          .map(
+            (s) => DropdownMenuItem<String>(
+              value: s.id,
+              child: Text(
+                '${s.name} (${s.rollNumber}) — ${instituteStore.classLabel(s.classId)}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeStudentId =
+        _safeValue<String>(studentItems, selectedStudent.id);
+
     final studentClass = instituteStore.classById(selectedStudent.classId);
     final studentDept =
         instituteStore.departmentById(selectedStudent.departmentId ?? studentClass?.departmentId);
@@ -363,131 +435,129 @@ class _ReportsContentState extends State<ReportsContent>
         ? (attendedSessions / totalSessions * 100)
         : 0.0;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Student Selector & Info Card
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: colorScheme.outlineVariant),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+        final rateBadge = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: (overallRate >= 75
+                    ? Colors.green
+                    : (overallRate >= 50 ? Colors.orange : Colors.red))
+                .withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Column(
+            children: [
+              Text(
+                '${overallRate.toStringAsFixed(1)}%',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: overallRate >= 75
+                      ? Colors.green.shade800
+                      : (overallRate >= 50
+                          ? Colors.orange.shade800
+                          : Colors.red.shade800),
+                ),
+              ),
+              const Text(
+                'Overall',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        );
+
+        final studentInfoRow = Row(
+          children: [
+            CircleAvatar(
+              radius: 24,
+              backgroundColor: colorScheme.primaryContainer,
+              child: Text(
+                selectedStudent.initials,
+                style: TextStyle(
+                  color: colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+            const SizedBox(width: 14),
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AppDropdownButtonFormField<String>(
-                    key: ValueKey('rep_stu_${selectedStudent.id}'),
-                    initialValue: selectedStudent.id,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Select Student',
-                      prefixIcon: Icon(Icons.person_search_rounded),
+                  Text(
+                    selectedStudent.name,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
-                    items: students
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(
-                              '${s.name} (${s.rollNumber}) — ${instituteStore.classLabel(s.classId)}',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedStudentId = val);
-                        _loadStudentReport(val);
-                      }
-                    },
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 24,
-                        backgroundColor: colorScheme.primaryContainer,
-                        child: Text(
-                          selectedStudent.initials,
-                          style: TextStyle(
-                            color: colorScheme.onPrimaryContainer,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              selectedStudent.name,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              'Roll: ${selectedStudent.rollNumber}${selectedStudent.registrationNo != null ? ' • Reg: ${selectedStudent.registrationNo}' : ''}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            Text(
-                              '${studentClass?.displayName ?? 'Unassigned'} • Dept: ${studentDept?.code ?? 'General'} • Year: ${selectedStudent.currentYear}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colorScheme.primary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Overall Rate Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: (overallRate >= 75
-                                  ? Colors.green
-                                  : (overallRate >= 50
-                                      ? Colors.orange
-                                      : Colors.red))
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Column(
-                          children: [
-                            Text(
-                              '${overallRate.toStringAsFixed(1)}%',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: overallRate >= 75
-                                    ? Colors.green.shade800
-                                    : (overallRate >= 50
-                                        ? Colors.orange.shade800
-                                        : Colors.red.shade800),
-                              ),
-                            ),
-                            const Text(
-                              'Overall',
-                              style: TextStyle(
-                                  fontSize: 10, fontWeight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  Text(
+                    'Roll: ${selectedStudent.rollNumber}${selectedStudent.registrationNo != null ? ' • Reg: ${selectedStudent.registrationNo}' : ''}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    '${studentClass?.displayName ?? 'Unassigned'} • Dept: ${studentDept?.code ?? 'General'} • Year: ${selectedStudent.currentYear}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ],
               ),
             ),
-          ),
+            if (!isMobile) ...[
+              const SizedBox(width: 12),
+              rateBadge,
+            ],
+          ],
+        );
+
+        return SingleChildScrollView(
+          padding: AppResponsive.pagePadding(constraints.maxWidth, bottom: 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Student Selector & Info Card
+                Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: colorScheme.outlineVariant),
+                ),
+                child: Padding(
+                  padding: AppResponsive.cardPadding(constraints.maxWidth),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('rep_stu_$safeStudentId'),
+                        initialValue: safeStudentId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Select Student',
+                          prefixIcon: Icon(Icons.person_search_rounded),
+                        ),
+                        items: studentItems,
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() => _selectedStudentId = val);
+                          _loadStudentReport(val);
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      studentInfoRow,
+                      if (isMobile) ...[
+                        const SizedBox(height: 12),
+                        rateBadge,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
           const SizedBox(height: 16),
 
           // Subject Breakdown Table
@@ -592,6 +662,8 @@ class _ReportsContentState extends State<ReportsContent>
         ],
       ),
     );
+      },
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -623,8 +695,80 @@ class _ReportsContentState extends State<ReportsContent>
     final overallSubjectRate =
         totalRecords > 0 ? (totalAttended / totalRecords * 100) : 0.0;
 
+    // --- Department & Class dropdowns (deduped + safe values) ---
+    final deptItems = _dedupeItems<String>(
+      departments
+          .map(
+            (d) => DropdownMenuItem<String>(
+              value: d.id,
+              child: Text(
+                '${d.code} — ${d.name}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeDeptId =
+        _safeValue<String>(deptItems, _subjectReportDeptId);
+    final classItems = _dedupeItems<String>(
+      classes
+          .map(
+            (c) => DropdownMenuItem<String>(
+              value: c.id,
+              child: Text(
+                c.displayName,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeClassId =
+        _safeValue<String>(classItems, _subjectReportClassId);
+
+    // --- Year & Subject dropdowns (deduped + safe values) ---
+    final yearItems = _dedupeItems<String>(
+      AcademicYears.labels
+          .map(
+            (y) => DropdownMenuItem<String>(
+              value: y,
+              child: Text(
+                y,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeYear = _safeValue<String>(yearItems, _subjectReportYear);
+    final subjectSource = subjects.isNotEmpty
+        ? subjects
+        : (_subjectReportClassId != null
+            ? instituteStore.subjectsForClassAndYear(
+                _subjectReportClassId!, _subjectReportYear)
+            : <Subject>[]);
+    final subjectItems = _dedupeItems<String>(
+      subjectSource
+          .map(
+            (s) => DropdownMenuItem<String>(
+              value: s.id,
+              child: Text(
+                '${s.name} (${s.code})',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeSubjectId =
+        _safeValue<String>(subjectItems, _subjectReportSubjectId);
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+      padding: AppResponsive.pagePadding(
+        MediaQuery.sizeOf(context).width,
+        bottom: 20,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -639,138 +783,115 @@ class _ReportsContentState extends State<ReportsContent>
               padding: const EdgeInsets.all(14),
               child: Column(
                 children: [
-                  Row(
+                  ResponsiveFormRow(
                     children: [
-                      Expanded(
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('rep_dept_$_subjectReportDeptId'),
-                          initialValue: _subjectReportDeptId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Department',
-                            prefixIcon: Icon(Icons.apartment_rounded),
-                          ),
-                          items: departments
-                              .map(
-                                (d) => DropdownMenuItem(
-                                  value: d.id,
-                                  child: Text(
-                                    '${d.code} — ${d.name}',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            setState(() {
-                              _subjectReportDeptId = val;
-                              final deptsCls = instituteStore
-                                  .classesForDepartment(val);
-                              if (deptsCls.isNotEmpty) {
-                                _subjectReportClassId = deptsCls.first.id;
-                              }
-                            });
-                          },
+                      // --- Department dropdown (deduped + safe value) ---
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('rep_dept_$safeDeptId'),
+                        initialValue: safeDeptId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Department',
+                          prefixIcon: Icon(Icons.apartment_rounded),
                         ),
+                        items: deptItems,
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _subjectReportDeptId = val;
+                            // Reset all downstream selections when department changes.
+                            final deptCls =
+                                instituteStore.classesForDepartment(val);
+                            _subjectReportClassId =
+                                deptCls.isNotEmpty ? deptCls.first.id : null;
+                            _subjectReportSubjectId = null;
+                            _classReportClassId = _subjectReportClassId;
+                          });
+                        },
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('rep_cls_$_subjectReportClassId'),
-                          initialValue: _subjectReportClassId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Class',
-                            prefixIcon: Icon(Icons.class_outlined),
-                          ),
-                          items: classes
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.id,
-                                  child: Text(
-                                    c.displayName,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            setState(() {
-                              _subjectReportClassId = val;
-                              final clsSubs = instituteStore
-                                  .subjectsForClass(val!);
-                              if (clsSubs.isNotEmpty) {
-                                _subjectReportSubjectId = clsSubs.first.id;
-                                _loadSubjectReport(clsSubs.first.id);
-                              }
-                            });
-                          },
+                      // --- Class dropdown (deduped + safe value) ---
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('rep_cls_$safeClassId'),
+                        initialValue: safeClassId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Class',
+                          prefixIcon: Icon(Icons.class_outlined),
                         ),
+                        items: classItems,
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _subjectReportClassId = val;
+                            // Reset subject when class changes; subjects are
+                            // filtered by both class and year.
+                            _subjectReportSubjectId = null;
+                            _classReportClassId = val;
+                            final clsSubs =
+                                instituteStore.subjectsForClassAndYear(
+                              val,
+                              _subjectReportYear,
+                            );
+                            if (clsSubs.isNotEmpty) {
+                              _subjectReportSubjectId = clsSubs.first.id;
+                              _loadSubjectReport(clsSubs.first.id);
+                            }
+                          });
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
+                  ResponsiveFormRow(
+                    flexes: const [2, 3],
                     children: [
-                      Expanded(
-                        flex: 2,
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('rep_yr_$_subjectReportYear'),
-                          initialValue: _subjectReportYear,
-                          decoration: const InputDecoration(
-                            labelText: 'Year',
-                            prefixIcon: Icon(Icons.timeline_rounded),
-                            isDense: true,
-                          ),
-                          items: AcademicYears.labels
-                              .map(
-                                (y) => DropdownMenuItem(
-                                  value: y,
-                                  child: Text(y),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _subjectReportYear = val);
-                            }
-                          },
+                      // --- Year dropdown (deduped + safe value) ---
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('rep_yr_$safeYear'),
+                        initialValue: safeYear,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Year',
+                          prefixIcon: Icon(Icons.timeline_rounded),
+                          isDense: true,
                         ),
+                        items: yearItems,
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() {
+                            _subjectReportYear = val;
+                            // Subjects are filtered by year; reset subject so it
+                            // is re-derived for the new year.
+                            _subjectReportSubjectId = null;
+                            if (_subjectReportClassId != null) {
+                              final clsSubs =
+                                  instituteStore.subjectsForClassAndYear(
+                                _subjectReportClassId!,
+                                val,
+                              );
+                              if (clsSubs.isNotEmpty) {
+                                _subjectReportSubjectId = clsSubs.first.id;
+                                _loadSubjectReport(clsSubs.first.id);
+                              }
+                            }
+                          });
+                        },
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 3,
-                        child: AppDropdownButtonFormField<String>(
-                          key: ValueKey('rep_sub_$_subjectReportSubjectId'),
-                          initialValue: _subjectReportSubjectId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'Subject',
-                            prefixIcon: Icon(Icons.menu_book_rounded),
-                          ),
-                          items: (subjects.isNotEmpty
-                                  ? subjects
-                                  : (_subjectReportClassId != null
-                                      ? instituteStore.subjectsForClass(
-                                          _subjectReportClassId!)
-                                      : <Subject>[]))
-                              .map(
-                                (s) => DropdownMenuItem(
-                                  value: s.id,
-                                  child: Text(
-                                    '${s.name} (${s.code})',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setState(() => _subjectReportSubjectId = val);
-                              _loadSubjectReport(val);
-                            }
-                          },
+                      // --- Subject dropdown (deduped + safe value) ---
+                      AppDropdownButtonFormField<String>(
+                        key: ValueKey('rep_sub_$safeSubjectId'),
+                        initialValue: safeSubjectId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Subject',
+                          prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
+                        items: subjectItems,
+                        onChanged: (val) {
+                          if (val == null) return;
+                          setState(() => _subjectReportSubjectId = val);
+                          _loadSubjectReport(val);
+                        },
                       ),
                     ],
                   ),
@@ -782,39 +903,52 @@ class _ReportsContentState extends State<ReportsContent>
 
           if (currentSubject != null) ...[
             // Subject KPI Cards
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _kpiCard(
-                  icon: Icons.event_repeat_rounded,
-                  title: 'Total Sessions',
-                  value: '$totalSessions',
-                  color: Colors.blue,
-                  theme: theme,
-                ),
-                _kpiCard(
-                  icon: Icons.people_outline_rounded,
-                  title: 'Student Entries',
-                  value: '$totalRecords',
-                  color: Colors.deepPurple,
-                  theme: theme,
-                ),
-                _kpiCard(
-                  icon: Icons.percent_rounded,
-                  title: 'Average Attendance',
-                  value: '${overallSubjectRate.toStringAsFixed(1)}%',
-                  color: overallSubjectRate >= 75 ? Colors.green : Colors.orange,
-                  theme: theme,
-                ),
-                _kpiCard(
-                  icon: Icons.person_pin_circle_outlined,
-                  title: 'Instructor',
-                  value: currentSubject.teacherName,
-                  color: Colors.teal,
-                  theme: theme,
-                ),
-              ],
+            LayoutBuilder(
+              builder: (context, kpiConstraints) {
+                final kpiWidth = AppResponsive.isMobileWidth(kpiConstraints.maxWidth)
+                    ? (kpiConstraints.maxWidth - 12) / 2
+                    : 155.0;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    _kpiCard(
+                      icon: Icons.event_repeat_rounded,
+                      title: 'Total Sessions',
+                      value: '$totalSessions',
+                      color: Colors.blue,
+                      theme: theme,
+                      width: kpiWidth,
+                    ),
+                    _kpiCard(
+                      icon: Icons.people_outline_rounded,
+                      title: 'Student Entries',
+                      value: '$totalRecords',
+                      color: Colors.deepPurple,
+                      theme: theme,
+                      width: kpiWidth,
+                    ),
+                    _kpiCard(
+                      icon: Icons.percent_rounded,
+                      title: 'Average Attendance',
+                      value: '${overallSubjectRate.toStringAsFixed(1)}%',
+                      color: overallSubjectRate >= 75
+                          ? Colors.green
+                          : Colors.orange,
+                      theme: theme,
+                      width: kpiWidth,
+                    ),
+                    _kpiCard(
+                      icon: Icons.person_pin_circle_outlined,
+                      title: 'Instructor',
+                      value: currentSubject.teacherName,
+                      color: Colors.teal,
+                      theme: theme,
+                      width: kpiWidth,
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 20),
 
@@ -913,6 +1047,21 @@ class _ReportsContentState extends State<ReportsContent>
         .firstOrNull ??
         classes.first;
 
+    // --- Class dropdown (deduped + safe value) ---
+    final classItems = _dedupeItems<String>(
+      classes
+          .map(
+            (c) => DropdownMenuItem<String>(
+              value: c.id,
+              child: Text(
+                '${c.displayName} (Sec: ${c.section}, Room: ${c.room})',
+              ),
+            ),
+          )
+          .toList(),
+    );
+    final safeClassId = _safeValue<String>(classItems, selectedClass.id);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -927,30 +1076,24 @@ class _ReportsContentState extends State<ReportsContent>
             ),
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: AppDropdownButtonFormField<String>(
-                key: ValueKey('rep_cls_pick_${selectedClass.id}'),
-                initialValue: selectedClass.id,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Select Class & Year',
-                  prefixIcon: Icon(Icons.class_rounded),
-                ),
-                items: classes
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c.id,
-                        child: Text(
-                          '${c.displayName} (Sec: ${c.section}, Room: ${c.room})',
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _classReportClassId = val);
-                    _loadClassReport(val);
-                  }
-                },
+              child: Column(
+                children: [
+                  AppDropdownButtonFormField<String>(
+                    key: ValueKey('rep_cls_pick_$safeClassId'),
+                    initialValue: safeClassId,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'Select Class & Year',
+                      prefixIcon: Icon(Icons.class_rounded),
+                    ),
+                    items: classItems,
+                    onChanged: (val) {
+                      if (val == null) return;
+                      setState(() => _classReportClassId = val);
+                      _loadClassReport(val);
+                    },
+                  ),
+                ],
               ),
             ),
           ),
@@ -1264,27 +1407,30 @@ class _ReportsContentState extends State<ReportsContent>
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colorScheme.outlineVariant),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: DataTable(
-          columnSpacing: 16,
-          columns: const [
-            DataColumn(label: Text('Student')),
-            DataColumn(label: Text('Class')),
-            DataColumn(label: Text('Rate'), numeric: true),
-            DataColumn(label: Text('On-Time'), numeric: true),
-          ],
-          rows: _topAttenders.map((a) {
-            return DataRow(cells: [
-              DataCell(Text(
-                a['name'] as String,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              )),
-              DataCell(Text(a['className'] as String)),
-              DataCell(Text('${a['rate']}%')),
-              DataCell(Text('${a['onTimeRate']}%')),
-            ]);
-          }).toList(),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: DataTable(
+            columnSpacing: 16,
+            columns: const [
+              DataColumn(label: Text('Student')),
+              DataColumn(label: Text('Class')),
+              DataColumn(label: Text('Rate'), numeric: true),
+              DataColumn(label: Text('On-Time'), numeric: true),
+            ],
+            rows: _topAttenders.map((a) {
+              return DataRow(cells: [
+                DataCell(Text(
+                  a['name'] as String,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                )),
+                DataCell(Text(a['className'] as String)),
+                DataCell(Text('${a['rate']}%')),
+                DataCell(Text('${a['onTimeRate']}%')),
+              ]);
+            }).toList(),
+          ),
         ),
       ),
     );
@@ -1296,17 +1442,19 @@ class _ReportsContentState extends State<ReportsContent>
     required String value,
     required Color color,
     required ThemeData theme,
+    double width = 155,
   }) {
     return SizedBox(
-      width: 155,
+      width: width,
       child: Card(
         elevation: 0,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1317,6 +1465,7 @@ class _ReportsContentState extends State<ReportsContent>
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
+                maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
@@ -1324,6 +1473,8 @@ class _ReportsContentState extends State<ReportsContent>
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),

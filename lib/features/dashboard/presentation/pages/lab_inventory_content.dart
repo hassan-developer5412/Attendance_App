@@ -7,6 +7,7 @@ import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/lab_inventory_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 
@@ -244,184 +245,184 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
     final departments = instituteStore.activeDepartments;
     final colorScheme = Theme.of(context).colorScheme;
     final items = _filtered(labStore, departments: departments);
-    final isWide = MediaQuery.of(context).size.width >= 768;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // ------------------------------------------------------------------
-        // Header bar: title, search, filters, add button
-        // ------------------------------------------------------------------
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Lab Inventory',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Equipment, chemicals, raw materials, and machinery parts',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Low stock summary chip
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.warning_rounded,
-                        size: 16, color: colorScheme.error),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_lowStockCount(labStore)} low stock',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onErrorContainer,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              PermissionGuard(
-                permission: PermissionCodes.labManage,
-                child: FilledButton.icon(
-                  key: const Key('labInventoryAddButton'),
-                  onPressed: () => _showAddDialog(labStore, departments),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add Equipment / Item'),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = AppResponsive.isDesktopWidth(constraints.maxWidth);
+        final hPad = AppResponsive.isMobileWidth(constraints.maxWidth) ? 16.0 : 20.0;
 
-        // ------------------------------------------------------------------
-        // Search + filter bar
-        // ------------------------------------------------------------------
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Column(
-            children: [
-              TextFormField(
-                key: const Key('labInventorySearchField'),
-                controller: _searchController,
-                onChanged: (val) => setState(() => _searchQuery = val),
-                decoration: InputDecoration(
-                  hintText: 'Search items…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  filled: true,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ------------------------------------------------------------------
+            // Header bar: title, subtitle, summary chip, add button
+            // ------------------------------------------------------------------
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 10),
+              child: ResponsivePageHeader(
+                title: const Text(
+                  'Lab Inventory',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
                   ),
-                  fillColor: colorScheme.surfaceContainerHighest,
                 ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  // Department filter
-                  if (departments.isNotEmpty)
-                    _DepartmentFilterChip(
-                      departments: departments,
-                      selectedId: _selectedDepartmentId,
-                      onChanged: (id) =>
-                          setState(() => _selectedDepartmentId = id),
-                    ),
-                  // Category filter
-                  _CategoryFilterChip(
-                    selected: _selectedCategory,
-                    onChanged: (cat) =>
-                        setState(() => _selectedCategory = cat),
+                subtitle: Text(
+                  'Equipment, chemicals, raw materials, and machinery parts',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.onSurfaceVariant,
                   ),
-                  // Clear filters
-                  if (_selectedDepartmentId != null || _selectedCategory != null)
-                    OutlinedButton(
-                      key: const Key('labInventoryClearFilters'),
-                      onPressed: () => setState(() {
-                        _selectedDepartmentId = null;
-                        _selectedCategory = null;
-                      }),
-                      child: const Text('Clear filters'),
+                ),
+                badges: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: colorScheme.errorContainer.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color:
+                            colorScheme.outlineVariant.withValues(alpha: 0.4),
+                      ),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.warning_rounded,
+                            size: 16, color: colorScheme.error),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${_lowStockCount(labStore)} low stock',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                actions: [
+                  PermissionGuard(
+                    permission: PermissionCodes.labManage,
+                    child: FilledButton.icon(
+                      key: const Key('labInventoryAddButton'),
+                      onPressed: () => _showAddDialog(labStore, departments),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add Equipment / Item'),
+                    ),
+                  ),
                 ],
               ),
-            ],
-          ),
-        ),
+            ),
 
-        // ------------------------------------------------------------------
-        // Item list (cards on mobile, table on desktop)
-        // ------------------------------------------------------------------
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.inventory_2_outlined,
-                          size: 56, color: colorScheme.onSurfaceVariant),
-                      const SizedBox(height: 12),
-                      Text(
-                        'No lab inventory items',
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+            // ------------------------------------------------------------------
+            // Search + filter bar
+            // ------------------------------------------------------------------
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextFormField(
+                    key: const Key('labInventorySearchField'),
+                    controller: _searchController,
+                    onChanged: (val) => setState(() => _searchQuery = val),
+                    decoration: InputDecoration(
+                      hintText: 'Search items…',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      filled: true,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
                       ),
-                      if (_searchQuery.isNotEmpty ||
-                          _selectedDepartmentId != null ||
+                      fillColor: colorScheme.surfaceContainerHighest,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      // Department filter
+                      if (departments.isNotEmpty)
+                        _DepartmentFilterChip(
+                          departments: departments,
+                          selectedId: _selectedDepartmentId,
+                          onChanged: (id) =>
+                              setState(() => _selectedDepartmentId = id),
+                        ),
+                      // Category filter
+                      _CategoryFilterChip(
+                        selected: _selectedCategory,
+                        onChanged: (cat) =>
+                            setState(() => _selectedCategory = cat),
+                      ),
+                      // Clear filters
+                      if (_selectedDepartmentId != null ||
                           _selectedCategory != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: TextButton(
-                            onPressed: () => setState(() {
-                              _searchQuery = '';
-                              _searchController.clear();
-                              _selectedDepartmentId = null;
-                              _selectedCategory = null;
-                            }),
-                            child: const Text('Clear filters'),
-                          ),
+                        OutlinedButton(
+                          key: const Key('labInventoryClearFilters'),
+                          onPressed: () => setState(() {
+                            _selectedDepartmentId = null;
+                            _selectedCategory = null;
+                          }),
+                          child: const Text('Clear filters'),
                         ),
                     ],
                   ),
-                )
-              : isWide
-                  ? _buildTable(labStore, departments, items)
-                  : _buildCards(labStore, departments, items),
-        ),
-      ],
+                ],
+              ),
+            ),
+
+            // ------------------------------------------------------------------
+            // Item list (cards on mobile, table on desktop)
+            // ------------------------------------------------------------------
+            Expanded(
+              child: items.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.inventory_2_outlined,
+                              size: 56, color: colorScheme.onSurfaceVariant),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No lab inventory items',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (_searchQuery.isNotEmpty ||
+                              _selectedDepartmentId != null ||
+                              _selectedCategory != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: TextButton(
+                                onPressed: () => setState(() {
+                                  _searchQuery = '';
+                                  _searchController.clear();
+                                  _selectedDepartmentId = null;
+                                  _selectedCategory = null;
+                                }),
+                                child: const Text('Clear filters'),
+                              ),
+                            ),
+                        ],
+                      ),
+                    )
+                  : isWide
+                      ? _buildTable(labStore, departments, items)
+                      : _buildCards(labStore, departments, items),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -534,93 +535,118 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
         final isLowStock = item.currentStock <= item.reorderLevel;
 
         return Card(
+          key: Key('labInventoryCard${item.id}'),
           margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            key: Key('labInventoryCard${item.id}'),
-            leading: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                _categoryIcon(item.category),
-                color: colorScheme.primary,
-              ),
-            ),
-            title: Text(item.itemName,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Column(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 4),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(4),
+                        color:
+                            colorScheme.primaryContainer.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      child: Text(
-                        item.category.label,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                      child: Icon(
+                        _categoryIcon(item.category),
+                        color: colorScheme.primary,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '${item.currentStock.toStringAsFixed(0)} ${item.unit}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: isLowStock
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.itemName,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  item.category.label,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${item.currentStock.toStringAsFixed(0)} ${item.unit}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colorScheme.onSurfaceVariant,
+                                  fontWeight: isLowStock
+                                      ? FontWeight.bold
+                                      : FontWeight.normal,
+                                ),
+                              ),
+                              _statusBadge(item),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Dept: ${_departmentLabel(item.departmentId, departments)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _statusBadge(item),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Dept: ${_departmentLabel(item.departmentId, departments)}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            trailing: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PermissionGuard(
-                  permission: PermissionCodes.labManage,
-                  child: IconButton(
-                    key: Key('labInventoryEdit${item.id}'),
-                    tooltip: 'Edit',
-                    icon: Icon(Icons.edit_rounded,
-                        color: colorScheme.primary),
-                    onPressed: () =>
-                        _showEditDialog(store, departments, item),
-                  ),
-                ),
-                PermissionGuard(
-                  permission: PermissionCodes.labManage,
-                  child: IconButton(
-                    key: Key('labInventoryDelete${item.id}'),
-                    tooltip: 'Delete',
-                    icon: Icon(Icons.delete_outline_rounded,
-                        color: colorScheme.error),
-                    onPressed: () => _confirmDelete(store, item),
-                  ),
+                const SizedBox(height: 6),
+                const Divider(height: 1),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    PermissionGuard(
+                      permission: PermissionCodes.labManage,
+                      child: IconButton(
+                        key: Key('labInventoryEdit${item.id}'),
+                        tooltip: 'Edit',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.edit_rounded,
+                            color: colorScheme.primary, size: 20),
+                        onPressed: () =>
+                            _showEditDialog(store, departments, item),
+                      ),
+                    ),
+                    PermissionGuard(
+                      permission: PermissionCodes.labManage,
+                      child: IconButton(
+                        key: Key('labInventoryDelete${item.id}'),
+                        tooltip: 'Delete',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.delete_outline_rounded,
+                            color: colorScheme.error, size: 20),
+                        onPressed: () => _confirmDelete(store, item),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
@@ -85,7 +86,7 @@ class DashboardShell extends StatefulWidget {
 }
 
 class _DashboardShellState extends State<DashboardShell> {
-  static const double _kBreakpoint = 768;
+  static const double _kBreakpoint = AppResponsive.desktopBreakpoint;
   static const double _kSidebarWidth = 270;
 
   /// Staff dashboard permissions that distinguish administrative operations from student/parent self-service.
@@ -694,22 +695,22 @@ class _DashboardShellState extends State<DashboardShell> {
         return Scaffold(
           appBar: AppBar(
             centerTitle: true,
-            toolbarHeight: 68,  
+            toolbarHeight: 68,
             title: Image.asset(
               theme.brightness == Brightness.dark
                   ? 'assets/images/header_logo_horizontal_white_transparent.png'
                   : 'assets/images/header_logo_horizontal_brown_transparent.png',
-              height: 52,
+              height: 44,
               fit: BoxFit.contain,
             ),
             elevation: 0,
             scrolledUnderElevation: 1,
-           actions: const [
+            actions: const [
               Padding(
-                padding: EdgeInsets.only(right: 20),
+                padding: EdgeInsets.only(right: 12),
                 child: SyncStatusPill(),
               ),
-              ],
+            ],
 
                           bottom: PreferredSize(
                 preferredSize: const Size.fromHeight(1),

@@ -9,6 +9,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
@@ -20,8 +21,8 @@ import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 /// [PermissionCodes.timetableManage].
 ///
 /// On wide screens the table fills the available viewport height on a single
-/// screen (no vertical scrolling). On narrow screens it scrolls horizontally
-/// and vertically so nothing overflows.
+/// screen (no vertical scrolling). On narrow screens it renders day tabs
+/// with a vertical period list, so nothing overflows horizontally.
 class TimetableContent extends StatefulWidget {
   const TimetableContent({super.key});
 
@@ -41,26 +42,24 @@ class _TimetableContentState extends State<TimetableContent> {
   static const double _kPeriodColumnWidth = 64;
   /// Height of the compact day header row (Mon–Sat).
   static const double _kHeaderRowHeight = 38;
-  /// Fixed row height used on narrow scrollable screens.
-  
-  /// Breakpoint above which the single-screen desktop table is used.
-  static const double _kWideBreakpoint = 600;
 
-  /// Narrow/mobile layout dimensions.
-  static const double _kNarrowTableWidth = 840; // 60 + 6 * 130
-  static const double _kNarrowHeaderHeight = 40;
-  static const double _kNarrowRowHeight = 72;
-  static const double _kNarrowCellWidth = 130;
-  static const double _kNarrowPeriodColumnWidth = 60;
+  /// Breakpoint above which the single-screen desktop table is used.
+  static const double _kWideBreakpoint = AppResponsive.desktopBreakpoint;
 
   String _filterMode = 'class'; // 'class' | 'teacher'
   String? _selectedClassId;
   String? _selectedTeacherId;
   bool _isLoading = true;
 
+  /// Index of the currently selected day on mobile (0 = Mon … 5 = Sat).
+  /// Defaults to today's weekday; Sunday falls back to Monday.
+  int _selectedDayIndex = 0;
+
   @override
   void initState() {
     super.initState();
+    final today = DateTime.now().weekday - 1; // 0 = Mon … 6 = Sun
+    _selectedDayIndex = today > 5 ? 0 : today; // Sunday -> Monday
     _load();
   }
 
@@ -176,177 +175,187 @@ class _TimetableContentState extends State<TimetableContent> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             return AlertDialog(
+              insetPadding: AppResponsive.dialogInsetPadding,
               title: Text(
                 existing == null ? 'Add Timetable Slot' : 'Edit Timetable Slot',
               ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (dialogError != null) ...[
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(ctx).colorScheme.errorContainer.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Theme.of(ctx).colorScheme.error),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.error_outline_rounded,
-                                color: Theme.of(ctx).colorScheme.error, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                dialogError!,
-                                style: TextStyle(
-                                  color: Theme.of(ctx).colorScheme.error,
-                                  fontSize: 13,
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (dialogError != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: Theme.of(ctx).colorScheme.errorContainer.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Theme.of(ctx).colorScheme.error),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.error_outline_rounded,
+                                    color: Theme.of(ctx).colorScheme.error, size: 20),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    dialogError!,
+                                    style: TextStyle(
+                                      color: Theme.of(ctx).colorScheme.error,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                                 ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        AppDropdownButtonFormField<String>(
+                          items: classItems,
+                          isExpanded: true,
+                          initialValue: newClassId.isNotEmpty ? newClassId : null,
+                          hint: const Text('Class'),
+                          onChanged: (v) =>
+                              setDialogState(() => newClassId = v ?? ''),
+                          decoration: const InputDecoration(labelText: 'Class *'),
+                        ),
+                        const SizedBox(height: 10),
+                        AppDropdownButtonFormField<String>(
+                          items: subjectItems,
+                          isExpanded: true,
+                          initialValue: newSubjectId.isNotEmpty ? newSubjectId : null,
+                          hint: const Text('Subject'),
+                          onChanged: (v) =>
+                              setDialogState(() => newSubjectId = v ?? ''),
+                          decoration: const InputDecoration(labelText: 'Subject *'),
+                        ),
+                        const SizedBox(height: 10),
+                        AppDropdownButtonFormField<String>(
+                          items: teacherItems,
+                          isExpanded: true,
+                          initialValue: newTeacherId.isNotEmpty ? newTeacherId : null,
+                          hint: const Text('Teacher'),
+                          onChanged: (v) =>
+                              setDialogState(() => newTeacherId = v ?? ''),
+                          decoration: const InputDecoration(labelText: 'Teacher *'),
+                        ),
+                        const SizedBox(height: 10),
+                        ResponsiveFormRow(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            AppDropdownButtonFormField<int>(
+                              isExpanded: true,
+                              items: _days
+                                  .map((d) => DropdownMenuItem<int>(
+                                        value: d,
+                                        child: Text(
+                                          _dayNames[_days.indexOf(d)],
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ))
+                                  .toList(),
+                              initialValue: newDayOfWeek,
+                              onChanged: (v) =>
+                                  setDialogState(() => newDayOfWeek = v ?? 1),
+                              decoration: const InputDecoration(labelText: 'Day *'),
+                            ),
+                            AppDropdownButtonFormField<int>(
+                              isExpanded: true,
+                              items: _periods
+                                  .map((p) => DropdownMenuItem<int>(
+                                        value: p,
+                                        child: Text(
+                                          'Period $p',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ))
+                                  .toList(),
+                              initialValue: newPeriodSlot,
+                              onChanged: (v) =>
+                                  setDialogState(() => newPeriodSlot = v ?? 1),
+                              decoration: const InputDecoration(
+                                labelText: 'Period *',
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                    AppDropdownButtonFormField<String>(
-                      items: classItems,
-                      initialValue: newClassId.isNotEmpty ? newClassId : null,
-                      hint: const Text('Class'),
-                      onChanged: (v) =>
-                          setDialogState(() => newClassId = v ?? ''),
-                      decoration: const InputDecoration(labelText: 'Class *'),
-                    ),
-                    const SizedBox(height: 10),
-                    AppDropdownButtonFormField<String>(
-                      items: subjectItems,
-                      initialValue: newSubjectId.isNotEmpty ? newSubjectId : null,
-                      hint: const Text('Subject'),
-                      onChanged: (v) =>
-                          setDialogState(() => newSubjectId = v ?? ''),
-                      decoration: const InputDecoration(labelText: 'Subject *'),
-                    ),
-                    const SizedBox(height: 10),
-                    AppDropdownButtonFormField<String>(
-                      items: teacherItems,
-                      initialValue: newTeacherId.isNotEmpty ? newTeacherId : null,
-                      hint: const Text('Teacher'),
-                      onChanged: (v) =>
-                          setDialogState(() => newTeacherId = v ?? ''),
-                      decoration: const InputDecoration(labelText: 'Teacher *'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppDropdownButtonFormField<int>(
-                            items: _days
-                                .map((d) => DropdownMenuItem<int>(
-                                      value: d,
-                                      child: Text(
-                                        _dayNames[_days.indexOf(d)],
-                                      ),
-                                    ))
-                                .toList(),
-                            initialValue: newDayOfWeek,
-                            onChanged: (v) =>
-                                setDialogState(() => newDayOfWeek = v ?? 1),
-                            decoration: const InputDecoration(labelText: 'Day *'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: AppDropdownButtonFormField<int>(
-                            items: _periods
-                                .map((p) => DropdownMenuItem<int>(
-                                      value: p,
-                                      child: Text('Period $p'),
-                                    ))
-                                .toList(),
-                            initialValue: newPeriodSlot,
-                            onChanged: (v) =>
-                                setDialogState(() => newPeriodSlot = v ?? 1),
-                            decoration: const InputDecoration(
-                              labelText: 'Period *',
+                        const SizedBox(height: 10),
+                        ResponsiveFormRow(
+                          spacing: 10,
+                          runSpacing: 10,
+                          children: [
+                            TextFormField(
+                              controller: startTimeController,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Start Time *',
+                                suffixIcon: Icon(Icons.access_time_rounded),
+                              ),
+                              onTap: () async {
+                                final picked = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: parseTime(newStartTime),
+                                );
+                                if (picked != null) {
+                                  final formatted =
+                                      '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                                  setDialogState(() {
+                                    newStartTime = formatted;
+                                    startTimeController.text = formatted;
+                                  });
+                                }
+                              },
                             ),
+                            TextFormField(
+                              controller: endTimeController,
+                              readOnly: true,
+                              decoration: const InputDecoration(
+                                labelText: 'End Time *',
+                                suffixIcon: Icon(Icons.access_time_rounded),
+                              ),
+                              onTap: () async {
+                                final picked = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: parseTime(newEndTime),
+                                );
+                                if (picked != null) {
+                                  final formatted =
+                                      '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                                  setDialogState(() {
+                                    newEndTime = formatted;
+                                    endTimeController.text = formatted;
+                                  });
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: roomController,
+                          decoration: const InputDecoration(
+                            labelText: 'Room / Lab Name *',
+                            hintText: 'Room 4 / Comp Lab A',
                           ),
+                          onChanged: (v) => newRoomName = v.trim(),
+                        ),
+                        const SizedBox(height: 10),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Lab Session'),
+                          subtitle: const Text('Distinguish practical lab from theory'),
+                          value: newIsLab,
+                          onChanged: (v) => setDialogState(() => newIsLab = v),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: startTimeController,
-                            readOnly: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Start Time *',
-                              suffixIcon: Icon(Icons.access_time_rounded),
-                            ),
-                            onTap: () async {
-                              final picked = await showTimePicker(
-                                context: ctx,
-                                initialTime: parseTime(newStartTime),
-                              );
-                              if (picked != null) {
-                                final formatted =
-                                    '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                                setDialogState(() {
-                                  newStartTime = formatted;
-                                  startTimeController.text = formatted;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: endTimeController,
-                            readOnly: true,
-                            decoration: const InputDecoration(
-                              labelText: 'End Time *',
-                              suffixIcon: Icon(Icons.access_time_rounded),
-                            ),
-                            onTap: () async {
-                              final picked = await showTimePicker(
-                                context: ctx,
-                                initialTime: parseTime(newEndTime),
-                              );
-                              if (picked != null) {
-                                final formatted =
-                                    '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                                setDialogState(() {
-                                  newEndTime = formatted;
-                                  endTimeController.text = formatted;
-                                });
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    TextFormField(
-                      controller: roomController,
-                      decoration: const InputDecoration(
-                        labelText: 'Room / Lab Name *',
-                        hintText: 'Room 4 / Comp Lab A',
-                      ),
-                      onChanged: (v) => newRoomName = v.trim(),
-                    ),
-                    const SizedBox(height: 10),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Lab Session'),
-                      subtitle: const Text('Distinguish practical lab from theory'),
-                      value: newIsLab,
-                      onChanged: (v) => setDialogState(() => newIsLab = v),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               actions: [
@@ -469,125 +478,141 @@ class _TimetableContentState extends State<TimetableContent> {
 
     final filteredSlots = _getFilteredSlots(timetableStore);
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Compact filter bar: title + Add Slot ────────────────────
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return LayoutBuilder(
+      builder: (BuildContext _, BoxConstraints constraints) {
+        final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+        final isWide = constraints.maxWidth >= _kWideBreakpoint;
+        final dropdownWidget = _filterMode == 'class'
+            ? AppDropdownButtonFormField<String>(
+                items: instituteStore.classes
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c.id,
+                        child: Text(
+                          c.displayName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                initialValue: _selectedClassId,
+                hint: const Text('Select Class'),
+                onChanged: (v) => setState(() => _selectedClassId = v),
+                decoration: const InputDecoration(labelText: 'Class'),
+                isExpanded: true,
+              )
+            : AppDropdownButtonFormField<String>(
+                items: instituteStore.teachers
+                    .where((t) => t.isActive && !t.isDeleted)
+                    .map(
+                      (t) => DropdownMenuItem<String>(
+                        value: t.id,
+                        child: Text(
+                          t.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                initialValue: _selectedTeacherId,
+                hint: const Text('Select Teacher'),
+                onChanged: (v) => setState(() => _selectedTeacherId = v),
+                decoration: const InputDecoration(labelText: 'Teacher'),
+                isExpanded: true,
+              );
+
+        return Padding(
+          padding: EdgeInsets.all(isMobile ? 12 : 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Weekly Timetable',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              PermissionGuard(
-                permission: PermissionCodes.timetableManage,
-                child: FilledButton.icon(
-                  onPressed: () => _openAddEditDialog(),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add Slot'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // ── Compact filter bar: mode toggle + class/teacher dropdown ─
-          Row(
-            children: [
-              const Text('Filter by: ',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Class'),
-                selected: _filterMode == 'class',
-                onSelected: (_) => setState(() => _filterMode = 'class'),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Teacher'),
-                selected: _filterMode == 'teacher',
-                onSelected: (_) => setState(() => _filterMode = 'teacher'),
-              ),
-              const SizedBox(width: 16),
-              if (_filterMode == 'class') ...[
-                Flexible(
-                  child: AppDropdownButtonFormField<String>(
-                    items: instituteStore.classes
-                        .map(
-                          (c) => DropdownMenuItem<String>(
-                            value: c.id,
-                            child: Text(c.displayName),
-                          ),
-                        )
-                        .toList(),
-                    initialValue: _selectedClassId,
-                    hint: const Text('Select Class'),
-                    onChanged: (v) => setState(() => _selectedClassId = v),
-                    decoration: const InputDecoration(labelText: 'Class'),
-                    isExpanded: true,
+              // ── Header: title + Add Slot ────────────────────────────────
+              ResponsivePageHeader(
+                title: Text(
+                  'Weekly Timetable',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-              ] else ...[
-                Flexible(
-                  child: AppDropdownButtonFormField<String>(
-                    items: instituteStore.teachers
-                        .where((t) => t.isActive && !t.isDeleted)
-                        .map(
-                          (t) => DropdownMenuItem<String>(
-                            value: t.id,
-                            child: Text(t.name),
-                          ),
-                        )
-                        .toList(),
-                    initialValue: _selectedTeacherId,
-                    hint: const Text('Select Teacher'),
-                    onChanged: (v) => setState(() => _selectedTeacherId = v),
-                    decoration: const InputDecoration(labelText: 'Teacher'),
-                    isExpanded: true,
+                actions: [
+                  PermissionGuard(
+                    permission: PermissionCodes.timetableManage,
+                    child: FilledButton.icon(
+                      onPressed: () => _openAddEditDialog(),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add Slot'),
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // ── Filter bar: mode toggle + class/teacher dropdown ────────
+              if (isMobile) ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('Filter by:',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    ChoiceChip(
+                      label: const Text('Class'),
+                      selected: _filterMode == 'class',
+                      onSelected: (_) => setState(() => _filterMode = 'class'),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Teacher'),
+                      selected: _filterMode == 'teacher',
+                      onSelected: (_) => setState(() => _filterMode = 'teacher'),
+                    ),
+                  ],
                 ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 16),
-          // ── 7-period timetable table (responsive) ───────────────────
-          Expanded(
-            child: LayoutBuilder(
-              builder: (BuildContext _, BoxConstraints constraints) {
-                final isWide = constraints.maxWidth >= _kWideBreakpoint;
-                if (isWide) {
-                  return _buildWideTable(
-                    theme,
-                    colorScheme,
-                    filteredSlots,
-                    instituteStore,
-                    canManage,
-                  );
-                }
-                return SizedBox(
-                  height: constraints.maxHeight,
-                  child: SingleChildScrollView(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: _buildNarrowTable(
+                const SizedBox(height: 10),
+                dropdownWidget,
+              ] else
+                Row(
+                  children: [
+                    const Text('Filter by: ',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Class'),
+                      selected: _filterMode == 'class',
+                      onSelected: (_) => setState(() => _filterMode = 'class'),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: const Text('Teacher'),
+                      selected: _filterMode == 'teacher',
+                      onSelected: (_) => setState(() => _filterMode = 'teacher'),
+                    ),
+                    const SizedBox(width: 16),
+                    Flexible(child: dropdownWidget),
+                  ],
+                ),
+              const SizedBox(height: 14),
+              // ── 7-period timetable table (responsive) ───────────────────
+              Expanded(
+                child: isWide
+                    ? _buildWideTable(
+                        theme,
+                        colorScheme,
+                        filteredSlots,
+                        instituteStore,
+                        canManage,
+                      )
+                    : _buildMobileTimetable(
                         theme,
                         colorScheme,
                         filteredSlots,
                         instituteStore,
                         canManage,
                       ),
-                    ),
-                  ),
-                );
-              },
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -633,119 +658,246 @@ class _TimetableContentState extends State<TimetableContent> {
     );
   }
 
-  Widget _buildNarrowTable(
+  /// Mobile (maxWidth < 768): day tabs (Mon–Sat) plus a vertical P1–P7 list
+  /// for the selected day, with zero horizontal scrolling.
+  Widget _buildMobileTimetable(
     ThemeData theme,
     ColorScheme colorScheme,
     List<TimetableSlot> slots,
     InstituteStore instituteStore,
     bool canManage,
   ) {
-    return SizedBox(
-      width: _kNarrowTableWidth,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          decoration: BoxDecoration(
-            color: colorScheme.surface,
-            border: Border.all(color: colorScheme.outlineVariant, width: 1),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── Header row (fixed height) ─────────────────────────
-              Container(
-                height: _kNarrowHeaderHeight,
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: _kNarrowPeriodColumnWidth,
-                      child: Center(
-                        child: Text(
-                          'Period',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: colorScheme.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    for (final day in _days)
-                      SizedBox(
-                        width: _kNarrowCellWidth,
-                        child: Center(
-                          child: Text(
-                            _dayNames[_days.indexOf(day)],
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              // ── Period rows (fixed height each) ────────────────────
-              for (var index = 0; index < _periods.length; index++)
-                SizedBox(
-                  height: _kNarrowRowHeight,
-                  child: _buildNarrowPeriodRow(
-                    _periods[index],
-                    slots,
-                    theme,
-                    colorScheme,
-                    instituteStore,
-                    canManage,
-                    isLast: index == _periods.length - 1,
-                  ),
-                ),
-            ],
+    final dayOfWeek = _days[_selectedDayIndex];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          'Day',
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurfaceVariant,
           ),
         ),
+        const SizedBox(height: 6),
+        _buildDaySelector(colorScheme),
+        const SizedBox(height: 14),
+        Expanded(
+          child: ListView.builder(
+            itemCount: _periods.length,
+            itemBuilder: (_, index) {
+              final period = _periods[index];
+              final slot = _slotAtOrNull(slots, dayOfWeek, period);
+              return _buildPeriodCard(
+                period: period,
+                slot: slot,
+                theme: theme,
+                colorScheme: colorScheme,
+                instituteStore: instituteStore,
+                canManage: canManage,
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Day selector: six pill chips (Mon–Sat) with compact padding so all fit cleanly on 360 dp.
+  Widget _buildDaySelector(ColorScheme colorScheme) {
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: List.generate(_days.length, (index) {
+          final selected = _selectedDayIndex == index;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: ChoiceChip(
+                label: Center(
+                  child: Text(
+                    _dayNames[index],
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                  ),
+                ),
+                showCheckmark: false,
+                labelPadding: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                selected: selected,
+                onSelected: (_) => setState(() => _selectedDayIndex = index),
+                selectedColor: colorScheme.primaryContainer,
+                labelStyle: TextStyle(
+                  color: selected
+                      ? colorScheme.onPrimaryContainer
+                      : colorScheme.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          );
+        }),
       ),
     );
   }
 
-  /// Narrow/mobile period row: fixed-width cells (no Expanded) so it works
-  /// inside a horizontal SingleChildScrollView.
-  Widget _buildNarrowPeriodRow(
-    int period,
-    List<TimetableSlot> slots,
-    ThemeData theme,
-    ColorScheme colorScheme,
-    InstituteStore instituteStore,
-    bool canManage, {
-    required bool isLast,
+  /// One period card (P1–P7) for the currently selected day.
+  Widget _buildPeriodCard({
+    required int period,
+    required TimetableSlot? slot,
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required InstituteStore instituteStore,
+    required bool canManage,
   }) {
-    return Row(
-      children: [
-        SizedBox(
-          width: _kNarrowPeriodColumnWidth,
-          child: _periodLabelCell(period, theme, colorScheme, isLast: isLast),
-        ),
-        for (final day in _days)
-          SizedBox(
-            width: _kNarrowCellWidth,
-            child: _slotCell(
-              slots: slots,
-              dayOfWeek: day,
-              periodSlot: period,
-              theme: theme,
-              colorScheme: colorScheme,
-              instituteStore: instituteStore,
-              canManage: canManage,
-              isLastColumn: day == _days.last,
-              isLastRow: isLast,
-            ),
+    final dayOfWeek = _days[_selectedDayIndex];
+    final isLab = slot?.isLab ?? false;
+    final badgeColor = isLab ? colorScheme.tertiary : colorScheme.primary;
+    final filled = slot != null;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      color: filled ? badgeColor.withValues(alpha: 0.08) : null,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: canManage
+            ? () => _openAddEditDialog(
+                  existing: slot,
+                  presetDayOfWeek: dayOfWeek,
+                  presetPeriodSlot: period,
+                )
+            : null,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: filled ? 8 : 6,
           ),
-      ],
+          child: Row(
+            children: [
+              SizedBox(
+                width: 34,
+                child: Center(
+                  child: Text(
+                    'P$period',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: filled
+                          ? badgeColor
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (filled) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              instituteStore.subjectById(slot.subjectId)?.name ??
+                                  slot.subjectId,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              isLab ? 'LAB' : 'THEORY',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: badgeColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            _filterMode == 'teacher'
+                                ? instituteStore.classLabel(slot.classId)
+                                : (_teacherName(slot.teacherId, instituteStore) ??
+                                    slot.teacherId),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${slot.formattedStartTime}-${slot.formattedEndTime}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            softWrap: false,
+                            maxLines: 1,
+                          ),
+                          Text(
+                            slot.roomName,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Row(
+                        children: [
+                          Text(
+                            'Free',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (canManage)
+                            Tooltip(
+                              message: 'Add slot',
+                              child: Icon(
+                                Icons.add_circle_outline_rounded,
+                                color: colorScheme.primary,
+                                size: 20,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

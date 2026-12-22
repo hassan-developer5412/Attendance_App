@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 
 /// Dialog shown when Admin/Principal chooses to create a new custom role.
 ///
@@ -39,26 +40,35 @@ class _CreateCustomRoleDialogState extends State<CreateCustomRoleDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Create Custom Role'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _nameController,
-              decoration: const InputDecoration(labelText: 'Role name'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Role name'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _codeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Role code (unique, lowercase)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _descriptionController,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _codeController,
-              decoration: const InputDecoration(labelText: 'Role code (unique, lowercase)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descriptionController,
-              decoration: const InputDecoration(labelText: 'Description'),
-            ),
-          ],
+          ),
         ),
       ),
       actions: [

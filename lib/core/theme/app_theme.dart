@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:attendance_app/core/utils/responsive.dart';
+
 /// Centralized theming for the Attendance Management System.
 class AppTheme {
   AppTheme._();
@@ -28,6 +30,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
+      ),
+      dialogTheme: const DialogThemeData(
+        insetPadding: AppResponsive.dialogInsetPadding,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -137,6 +142,9 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.all(Radius.circular(16)),
         ),
+      ),
+      dialogTheme: const DialogThemeData(
+        insetPadding: AppResponsive.dialogInsetPadding,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,

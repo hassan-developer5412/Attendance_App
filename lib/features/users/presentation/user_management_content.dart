@@ -11,6 +11,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
@@ -176,6 +177,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
             final isTeacherOrStaff = !isStudent;
 
             return AlertDialog(
+              insetPadding: AppResponsive.dialogInsetPadding,
               title: Row(
                 children: [
                   Container(
@@ -191,59 +193,66 @@ class _UserManagementContentState extends State<UserManagementContent> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Text('Create User Account'),
+                  const Expanded(
+                    child: Text(
+                      'Create User Account',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
-              content: SizedBox(
-                width: 520,
-                child: Form(
-                  key: formKey,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Role selection
-                        Text(
-                          'Account Role',
-                          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                        ),
-                        const SizedBox(height: 6),
-                        AppDropdownButtonFormField<String>(
-                          initialValue: selectedRole.id,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.badge_rounded),
-                          ),
-                          items: availableRoles
-                              .map(
-                                (r) => DropdownMenuItem<String>(
-                                  value: r.id,
-                                  child: Text(
-                                    r.isCustom ? '${r.name} (Custom)' : r.name,
-                                  ),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: Form(
+                    key: formKey,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Role selection
+                          Text(
+                            'Account Role',
+                            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
                                 ),
-                              )
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              final matched = availableRoles.firstWhere(
-                                (r) => r.id == val,
-                                orElse: () => selectedRole,
-                              );
-                              setDialogState(() => selectedRole = matched);
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 14),
+                          ),
+                          const SizedBox(height: 6),
+                          AppDropdownButtonFormField<String>(
+                            initialValue: selectedRole.id,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              prefixIcon: Icon(Icons.badge_rounded),
+                            ),
+                            items: availableRoles
+                                .map(
+                                  (r) => DropdownMenuItem<String>(
+                                    value: r.id,
+                                    child: Text(
+                                      r.isCustom ? '${r.name} (Custom)' : r.name,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                final matched = availableRoles.firstWhere(
+                                  (r) => r.id == val,
+                                  orElse: () => selectedRole,
+                                );
+                                setDialogState(() => selectedRole = matched);
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 14),
 
-                        // Username & Display Name Row
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
+                          // Username & Display Name Row (stacks below 600 dp)
+                          ResponsiveFormRow(
+                            children: [
+                              TextFormField(
                                 controller: usernameController,
                                 decoration: const InputDecoration(
                                   labelText: 'Username *',
@@ -254,10 +263,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                     ? 'Username is required'
                                     : null,
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
+                              TextFormField(
                                 controller: displayNameController,
                                 decoration: const InputDecoration(
                                   labelText: 'Full Name *',
@@ -268,153 +274,162 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                     ? 'Full name is required'
                                     : null,
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
 
-                        // Roll No or Employee ID based on role
-                        if (isStudent) ...[
-                          TextFormField(
-                            controller: rollNoController,
-                            decoration: const InputDecoration(
-                              labelText: 'Roll Number *',
-                              hintText: 'e.g. 2024-CIT-01',
-                              prefixIcon: Icon(Icons.pin_rounded),
+                          // Roll No or Employee ID based on role
+                          if (isStudent) ...[
+                            TextFormField(
+                              controller: rollNoController,
+                              decoration: const InputDecoration(
+                                labelText: 'Roll Number *',
+                                hintText: 'e.g. 2024-CIT-01',
+                                prefixIcon: Icon(Icons.pin_rounded),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? 'Roll number is required for students'
+                                  : null,
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? 'Roll number is required for students'
-                                : null,
-                          ),
-                          const SizedBox(height: 14),
-                          AppDropdownButtonFormField<String>(
-                            initialValue: selectedClassId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Enrolled Class *',
-                              prefixIcon: Icon(Icons.class_outlined),
-                            ),
-                            items: classes
-                                .map(
-                                  (c) => DropdownMenuItem(
-                                    value: c.id,
-                                    child: Text(c.displayName),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setDialogState(() => selectedClassId = val),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
-
-                        if (isTeacherOrStaff) ...[
-                          TextFormField(
-                            controller: employeeIdController,
-                            decoration: const InputDecoration(
-                              labelText: 'Employee ID / Faculty Code',
-                              hintText: 'e.g. FAC-CIT-01',
-                              prefixIcon: Icon(Icons.work_outline_rounded),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                          AppDropdownButtonFormField<String>(
-                            initialValue: selectedDeptId,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Assigned Department',
-                              prefixIcon: Icon(Icons.apartment_rounded),
-                            ),
-                            items: departments
-                                .map(
-                                  (d) => DropdownMenuItem(
-                                    value: d.id,
-                                    child: Text('${d.code} — ${d.name}'),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) =>
-                                setDialogState(() => selectedDeptId = val),
-                          ),
-                          const SizedBox(height: 14),
-                          if (selectedRole.code == UserRole.teacher.code) ...[
-                            AppDropdownButtonFormField<String?>(
+                            const SizedBox(height: 14),
+                            AppDropdownButtonFormField<String>(
                               initialValue: selectedClassId,
                               isExpanded: true,
                               decoration: const InputDecoration(
-                                labelText: 'Primary Class Assignment (Optional)',
+                                labelText: 'Enrolled Class *',
                                 prefixIcon: Icon(Icons.class_outlined),
                               ),
-                              items: [
-                                const DropdownMenuItem(
-                                  value: null,
-                                  child: Text('None (General Faculty)'),
-                                ),
-                                ...classes.map(
-                                  (c) => DropdownMenuItem(
-                                    value: c.id,
-                                    child: Text(c.displayName),
-                                  ),
-                                ),
-                              ],
+                              items: classes
+                                  .map(
+                                    (c) => DropdownMenuItem(
+                                      value: c.id,
+                                      child: Text(
+                                        c.displayName,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
                               onChanged: (val) =>
                                   setDialogState(() => selectedClassId = val),
                             ),
                             const SizedBox(height: 14),
                           ],
-                        ],
 
-                        // Initial Password
-                        TextFormField(
-                          controller: passwordController,
-                          obscureText: obscurePassword,
-                          decoration: InputDecoration(
-                            labelText: 'Initial Password *',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                obscurePassword
-                                    ? Icons.visibility_off_rounded
-                                    : Icons.visibility_rounded,
+                          if (isTeacherOrStaff) ...[
+                            TextFormField(
+                              controller: employeeIdController,
+                              decoration: const InputDecoration(
+                                labelText: 'Employee ID / Faculty Code',
+                                hintText: 'e.g. FAC-CIT-01',
+                                prefixIcon: Icon(Icons.work_outline_rounded),
                               ),
-                              onPressed: () {
-                                setDialogState(
-                                    () => obscurePassword = !obscurePassword);
-                              },
                             ),
-                          ),
-                          validator: (v) => (v == null || v.length < 6)
-                              ? 'Password must be at least 6 characters'
-                              : null,
-                        ),
-                        const SizedBox(height: 12),
+                            const SizedBox(height: 14),
+                            AppDropdownButtonFormField<String>(
+                              initialValue: selectedDeptId,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Assigned Department',
+                                prefixIcon: Icon(Icons.apartment_rounded),
+                              ),
+                              items: departments
+                                  .map(
+                                    (d) => DropdownMenuItem(
+                                      value: d.id,
+                                      child: Text(
+                                        '${d.code} — ${d.name}',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) =>
+                                  setDialogState(() => selectedDeptId = val),
+                            ),
+                            const SizedBox(height: 14),
+                            if (selectedRole.code == UserRole.teacher.code) ...[
+                              AppDropdownButtonFormField<String?>(
+                                initialValue: selectedClassId,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  labelText: 'Primary Class Assignment (Optional)',
+                                  prefixIcon: Icon(Icons.class_outlined),
+                                ),
+                                items: [
+                                  const DropdownMenuItem(
+                                    value: null,
+                                    child: Text('None (General Faculty)'),
+                                  ),
+                                  ...classes.map(
+                                    (c) => DropdownMenuItem(
+                                      value: c.id,
+                                      child: Text(
+                                        c.displayName,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (val) =>
+                                    setDialogState(() => selectedClassId = val),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                          ],
 
-                        // Security notice container
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.blue.shade200),
+                          // Initial Password
+                          TextFormField(
+                            controller: passwordController,
+                            obscureText: obscurePassword,
+                            decoration: InputDecoration(
+                              labelText: 'Initial Password *',
+                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              suffixIcon: IconButton(
+                                icon: Icon(
+                                  obscurePassword
+                                      ? Icons.visibility_off_rounded
+                                      : Icons.visibility_rounded,
+                                ),
+                                onPressed: () {
+                                  setDialogState(
+                                      () => obscurePassword = !obscurePassword);
+                                },
+                              ),
+                            ),
+                            validator: (v) => (v == null || v.length < 6)
+                                ? 'Password must be at least 6 characters'
+                                : null,
                           ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.info_outline_rounded,
-                                  color: Colors.blue.shade800, size: 20),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'This account will be flagged with a default password. The user will be required to change it on their first login.',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.blue.shade900,
+                          const SizedBox(height: 12),
+
+                          // Security notice container
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.blue.shade200),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline_rounded,
+                                    color: Colors.blue.shade800, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    'This account will be flagged with a default password. The user will be required to change it on their first login.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.blue.shade900,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -597,9 +612,11 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   ),
                 ],
               ),
-              content: SizedBox(
-                width: 500,
-                child: SingleChildScrollView(
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 500),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -719,6 +736,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                     ],
                   ),
                 ),
+              ),
               ),
               actions: [
                 TextButton(
@@ -890,9 +908,11 @@ class _UserManagementContentState extends State<UserManagementContent> {
           builder: (ctx, setDialogState) {
             return AlertDialog(
               title: Text('Assign Staff: ${user.displayName}'),
-              content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -966,6 +986,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   ),
                 ),
               ),
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(false),
@@ -1035,26 +1056,28 @@ class _UserManagementContentState extends State<UserManagementContent> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(isSuspending ? 'Suspend Account' : 'Reactivate Account'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isSuspending
-                  ? 'Are you sure you want to suspend @${user.username} (${user.displayName})? Suspended users cannot log in.'
-                  : 'Reactivate @${user.username} (${user.displayName})? The user will immediately regain access to the portal.',
-            ),
-            if (isSuspending) ...[
-              const SizedBox(height: 14),
-              TextField(
-                controller: reasonController,
-                decoration: const InputDecoration(
-                  labelText: 'Suspension Reason',
-                  prefixIcon: Icon(Icons.notes_rounded),
-                ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isSuspending
+                    ? 'Are you sure you want to suspend @${user.username} (${user.displayName})? Suspended users cannot log in.'
+                    : 'Reactivate @${user.username} (${user.displayName})? The user will immediately regain access to the portal.',
               ),
+              if (isSuspending) ...[
+                const SizedBox(height: 14),
+                TextField(
+                  controller: reasonController,
+                  decoration: const InputDecoration(
+                    labelText: 'Suspension Reason',
+                    prefixIcon: Icon(Icons.notes_rounded),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
         actions: [
           TextButton(
@@ -1176,378 +1199,231 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final suspendedCount = userStore.users.where((u) => u.isSuspended).length;
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Header
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+          final pagePadding = AppResponsive.pagePadding(constraints.maxWidth);
+
+          final searchField = TextField(
+            controller: _searchController,
+            onChanged: (val) => setState(() => _searchQuery = val),
+            decoration: InputDecoration(
+              hintText: isMobile
+                  ? 'Search name, username, roll no, or ID...'
+                  : 'Search by name, username, roll number, or employee ID...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              isDense: true,
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear_rounded),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
+            ),
+          );
+
+          final roleFilterField = AppDropdownButtonFormField<UserRole?>(
+            initialValue: _selectedRoleFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Role Filter',
+              prefixIcon: Icon(Icons.filter_list_rounded),
+              isDense: true,
+            ),
+            items: const [
+              DropdownMenuItem(value: null, child: Text('All Roles')),
+              DropdownMenuItem(value: UserRole.admin, child: Text('Admins')),
+              DropdownMenuItem(value: UserRole.hod, child: Text('HODs')),
+              DropdownMenuItem(value: UserRole.teacher, child: Text('Teachers')),
+              DropdownMenuItem(value: UserRole.student, child: Text('Students')),
+            ],
+            onChanged: (val) => setState(() => _selectedRoleFilter = val),
+          );
+
+          final statusFilterField = AppDropdownButtonFormField<bool?>(
+            initialValue: _selectedSuspensionFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Status',
+              prefixIcon: Icon(Icons.toggle_on_rounded),
+              isDense: true,
+            ),
+            items: const [
+              DropdownMenuItem(value: null, child: Text('All Statuses')),
+              DropdownMenuItem(value: false, child: Text('Active Only')),
+              DropdownMenuItem(value: true, child: Text('Suspended Only')),
+            ],
+            onChanged: (val) => setState(() => _selectedSuspensionFilter = val),
+          );
+
+          final metricCards = [
+            _metricCard(
+              theme,
+              colorScheme,
+              label: 'Total Accounts',
+              count: totalCount,
+              icon: Icons.people_alt_rounded,
+              color: colorScheme.primary,
+            ),
+            _metricCard(
+              theme,
+              colorScheme,
+              label: 'Active Users',
+              count: activeCount,
+              icon: Icons.check_circle_outline_rounded,
+              color: Colors.green,
+            ),
+            _metricCard(
+              theme,
+              colorScheme,
+              label: 'Suspended',
+              count: suspendedCount,
+              icon: Icons.block_rounded,
+              color: Colors.red,
+            ),
+          ];
+
+          return Padding(
+            padding: pagePadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'User & Staff Management',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                // Top Header (stacks below 600 dp)
+                ResponsivePageHeader(
+                  title: Text(
+                    'User & Staff Management',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Manage credentials, assign roles & departments, and enforce account security',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
+                  ),
+                  subtitle: Text(
+                    'Manage credentials, assign roles & departments, and enforce account security',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  actions: [
+                    PermissionGuard(
+                      permission: PermissionCodes.userCreate,
+                      fallback: FilledButton.icon(
+                        onPressed: () => _showCreateUserDialog(
+                          context,
+                          canManageRoles: canManageRoles,
+                        ),
+                        icon: const Icon(Icons.person_add_rounded),
+                        label: const Text('Create User'),
+                      ),
+                      child: FilledButton.icon(
+                        onPressed: () => _showCreateUserDialog(
+                          context,
+                          canManageRoles: canManageRoles,
+                        ),
+                        icon: const Icon(Icons.person_add_rounded),
+                        label: const Text('Create User'),
                       ),
                     ),
                   ],
                 ),
-                PermissionGuard(
-                  permission: PermissionCodes.userCreate,
-                  fallback: FilledButton.icon(
-                    onPressed: () =>
-                        _showCreateUserDialog(context, canManageRoles: canManageRoles),
-                    icon: const Icon(Icons.person_add_rounded),
-                    label: const Text('Create User'),
-                  ),
-                  child: FilledButton.icon(
-                    onPressed: () =>
-                        _showCreateUserDialog(context, canManageRoles: canManageRoles),
-                    icon: const Icon(Icons.person_add_rounded),
-                    label: const Text('Create User'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-            // Summary metrics cards
-            Row(
-              children: [
-                Expanded(
-                  child: _metricCard(
-                    theme,
-                    colorScheme,
-                    label: 'Total Accounts',
-                    count: totalCount,
-                    icon: Icons.people_alt_rounded,
-                    color: colorScheme.primary,
+                // Summary metrics cards
+                if (isMobile)
+                  Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: metricCards[0]),
+                          const SizedBox(width: 10),
+                          Expanded(child: metricCards[1]),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(width: double.infinity, child: metricCards[2]),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(child: metricCards[0]),
+                      const SizedBox(width: 12),
+                      Expanded(child: metricCards[1]),
+                      const SizedBox(width: 12),
+                      Expanded(child: metricCards[2]),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _metricCard(
-                    theme,
-                    colorScheme,
-                    label: 'Active Users',
-                    count: activeCount,
-                    icon: Icons.check_circle_outline_rounded,
-                    color: Colors.green,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _metricCard(
-                    theme,
-                    colorScheme,
-                    label: 'Suspended',
-                    count: suspendedCount,
-                    icon: Icons.block_rounded,
-                    color: Colors.red,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
+                const SizedBox(height: 14),
 
-            // Search & Filter controls
-            Row(
-              children: [
+                // Search & Filter controls
+                if (isMobile)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      searchField,
+                      const SizedBox(height: 10),
+                      ResponsiveFormRow(
+                        minRowWidth: 440,
+                        children: [roleFilterField, statusFilterField],
+                      ),
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(flex: 3, child: searchField),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 2, child: roleFilterField),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 2, child: statusFilterField),
+                    ],
+                  ),
+                const SizedBox(height: 12),
+
+                // User Accounts Table / List
                 Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    decoration: InputDecoration(
-                      hintText:
-                          'Search by name, username, roll number, or employee ID...',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      isDense: true,
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
+                  child: userStore.isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : users.isEmpty
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.person_search_rounded,
+                                      size: 48,
+                                      color: colorScheme.onSurfaceVariant),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'No matching users found.',
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             )
-                          : null,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: AppDropdownButtonFormField<UserRole?>(
-                    initialValue: _selectedRoleFilter,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Role Filter',
-                      prefixIcon: Icon(Icons.filter_list_rounded),
-                      isDense: true,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: null, child: Text('All Roles')),
-                      DropdownMenuItem(
-                          value: UserRole.admin, child: Text('Admins')),
-                      DropdownMenuItem(value: UserRole.hod, child: Text('HODs')),
-                      DropdownMenuItem(
-                          value: UserRole.teacher, child: Text('Teachers')),
-                      DropdownMenuItem(
-                          value: UserRole.student, child: Text('Students')),
-                    ],
-                    onChanged: (val) =>
-                        setState(() => _selectedRoleFilter = val),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: AppDropdownButtonFormField<bool?>(
-                    initialValue: _selectedSuspensionFilter,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Status',
-                      prefixIcon: Icon(Icons.toggle_on_rounded),
-                      isDense: true,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: null, child: Text('All Statuses')),
-                      DropdownMenuItem(
-                          value: false, child: Text('Active Only')),
-                      DropdownMenuItem(
-                          value: true, child: Text('Suspended Only')),
-                    ],
-                    onChanged: (val) =>
-                        setState(() => _selectedSuspensionFilter = val),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+                          : ListView.separated(
+                              itemCount: users.length,
+                              separatorBuilder: (context, index) =>
+                                  const SizedBox(height: 6),
+                              itemBuilder: (context, index) {
+                                final user = users[index];
+                                final roleColor = _roleColor(user.role);
 
-            // User Accounts Table / List
-            Expanded(
-              child: userStore.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : users.isEmpty
-                      ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.person_search_rounded,
-                                  size: 48,
-                                  color: colorScheme.onSurfaceVariant),
-                              const SizedBox(height: 8),
-                              Text(
-                                'No matching users found.',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: users.length,
-                          separatorBuilder: (context, index) => const SizedBox(height: 6),
-                          itemBuilder: (context, index) {
-                            final user = users[index];
-                            final roleColor = _roleColor(user.role);
-
-                            return Card(
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                side: BorderSide(
-                                  color: user.isSuspended
-                                      ? Colors.red.withValues(alpha: 0.4)
-                                      : colorScheme.outlineVariant,
-                                ),
-                              ),
-                              color: user.isSuspended
-                                  ? Colors.red.withValues(alpha: 0.04)
-                                  : null,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    // Avatar with role badge
-                                    CircleAvatar(
-                                      radius: 20,
-                                      backgroundColor:
-                                          roleColor.withValues(alpha: 0.2),
-                                      child: Text(
-                                        user.displayName.isNotEmpty
-                                            ? user.displayName[0].toUpperCase()
-                                            : user.username[0].toUpperCase(),
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: roleColor,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 14),
-
-                                    // User details
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Text(
-                                                user.displayName.isNotEmpty
-                                                    ? user.displayName
-                                                    : user.username,
-                                                style: theme.textTheme.titleSmall
-                                                    ?.copyWith(
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Text(
-                                                '@${user.username}',
-                                                style: TextStyle(
-                                                  fontSize: 12,
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 8),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 8,
-                                                  vertical: 2,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: roleColor
-                                                      .withValues(alpha: 0.15),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                                child: Text(
-                                                  user.role.value.toUpperCase(),
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: roleColor,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
+                                final actionButtons = canManageRoles
+                                    ? <Widget>[
+                                        IconButton(
+                                          icon:
+                                              const Icon(Icons.security_rounded),
+                                          tooltip: 'Edit Roles & Departments',
+                                          onPressed: () =>
+                                              _showAssignRoleDialog(
+                                            context,
+                                            user,
                                           ),
-                                          const SizedBox(height: 4),
-                                          Wrap(
-                                            spacing: 12,
-                                            children: [
-                                              if (user.rollNo != null &&
-                                                  user.rollNo!.isNotEmpty)
-                                                Text(
-                                                  'Roll: ${user.rollNo}',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              if (user.employeeId != null &&
-                                                  user.employeeId!.isNotEmpty)
-                                                Text(
-                                                  'Emp ID: ${user.employeeId}',
-                                                  style: const TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                ),
-                                              if (user.email.isNotEmpty)
-                                                Text(
-                                                  user.email,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                ),
-                                              if (user.isDefaultPassword)
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 1,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.amber.shade100,
-                                                    borderRadius:
-                                                        BorderRadius.circular(4),
-                                                  ),
-                                                  child: Text(
-                                                    'Default Password',
-                                                    style: TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color:
-                                                          Colors.amber.shade900,
-                                                    ),
-                                                  ),
-                                                ),
-                                              if (user.isSuspended)
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 1,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.red.shade100,
-                                                    borderRadius:
-                                                        BorderRadius.circular(4),
-                                                  ),
-                                                  child: Text(
-                                                    'Suspended${user.suspendedReason != null ? ': ${user.suspendedReason}' : ''}',
-                                                    style: TextStyle(
-                                                      fontSize: 10,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      color: Colors.red.shade900,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-
-                                    // Action buttons (Role management guarded)
-                                    if (canManageRoles) ...[
-                                      // Assign Roles & Departments
-                                      IconButton(
-                                        icon: const Icon(Icons.security_rounded),
-                                        tooltip: 'Edit Roles & Departments',
-                                        onPressed: () => _showAssignRoleDialog(
-                                          context,
-                                          user,
                                         ),
-                                      ),
-                                      // Assign department / class (staff or student)
-                                      IconButton(
+                                        IconButton(
                                           icon: const Icon(
                                               Icons.assignment_ind_rounded),
                                           tooltip:
@@ -1558,35 +1434,231 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                             user,
                                           ),
                                         ),
-                                      // Toggle Suspension
-                                      IconButton(
-                                        icon: Icon(
-                                          user.isSuspended
-                                              ? Icons.lock_open_rounded
-                                              : Icons.block_rounded,
-                                          color: user.isSuspended
-                                              ? Colors.green
-                                              : Colors.red,
+                                        IconButton(
+                                          icon: Icon(
+                                            user.isSuspended
+                                                ? Icons.lock_open_rounded
+                                                : Icons.block_rounded,
+                                            color: user.isSuspended
+                                                ? Colors.green
+                                                : Colors.red,
+                                          ),
+                                          tooltip: user.isSuspended
+                                              ? 'Reactivate Account'
+                                              : 'Suspend Account',
+                                          onPressed: () =>
+                                              _confirmToggleSuspension(
+                                            context,
+                                            user,
+                                          ),
                                         ),
-                                        tooltip: user.isSuspended
-                                            ? 'Reactivate Account'
-                                            : 'Suspend Account',
-                                        onPressed: () =>
-                                            _confirmToggleSuspension(
-                                          context,
-                                          user,
+                                      ]
+                                    : const <Widget>[];
+
+                                final detailsColumn = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          user.displayName.isNotEmpty
+                                              ? user.displayName
+                                              : user.username,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
                                         ),
-                                      ),
-                                    ],
+                                        Text(
+                                          '@${user.username}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: roleColor
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            user.role.value.toUpperCase(),
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: roleColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 12,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (user.rollNo != null &&
+                                            user.rollNo!.isNotEmpty)
+                                          Text(
+                                            'Roll: ${user.rollNo}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        if (user.employeeId != null &&
+                                            user.employeeId!.isNotEmpty)
+                                          Text(
+                                            'Emp ID: ${user.employeeId}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        if (user.email.isNotEmpty)
+                                          Text(
+                                            user.email,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  colorScheme.onSurfaceVariant,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        if (user.isDefaultPassword)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.amber.shade100,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              'Default Password',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.amber.shade900,
+                                              ),
+                                            ),
+                                          ),
+                                        if (user.isSuspended)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 1,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Colors.red.shade100,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Text(
+                                              'Suspended${user.suspendedReason != null ? ': ${user.suspendedReason}' : ''}',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.bold,
+                                                color: Colors.red.shade900,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
+                                );
+
+                                return Card(
+                                  elevation: 0,
+                                  margin: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: user.isSuspended
+                                          ? Colors.red.withValues(alpha: 0.4)
+                                          : colorScheme.outlineVariant,
+                                    ),
+                                  ),
+                                  color: user.isSuspended
+                                      ? Colors.red.withValues(alpha: 0.04)
+                                      : null,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: isMobile ? 12 : 14,
+                                      vertical: 10,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          crossAxisAlignment: isMobile
+                                              ? CrossAxisAlignment.start
+                                              : CrossAxisAlignment.center,
+                                          children: [
+                                            CircleAvatar(
+                                              radius: 20,
+                                              backgroundColor: roleColor
+                                                  .withValues(alpha: 0.2),
+                                              child: Text(
+                                                user.displayName.isNotEmpty
+                                                    ? user.displayName[0]
+                                                        .toUpperCase()
+                                                    : user.username[0]
+                                                        .toUpperCase(),
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  color: roleColor,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(child: detailsColumn),
+                                            if (!isMobile &&
+                                                actionButtons.isNotEmpty) ...[
+                                              const SizedBox(width: 8),
+                                              ...actionButtons,
+                                            ],
+                                          ],
+                                        ),
+                                        if (isMobile &&
+                                            actionButtons.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          const Divider(height: 1),
+                                          const SizedBox(height: 2),
+                                          Align(
+                                            alignment: Alignment.centerRight,
+                                            child: Wrap(
+                                              spacing: 4,
+                                              children: actionButtons,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1601,12 +1673,13 @@ class _UserManagementContentState extends State<UserManagementContent> {
   }) {
     return Card(
       elevation: 0,
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colorScheme.outlineVariant),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Row(
           children: [
             Container(
@@ -1617,24 +1690,31 @@ class _UserManagementContentState extends State<UserManagementContent> {
               ),
               child: Icon(icon, color: color, size: 20),
             ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  count.toString(),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    count.toString(),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                Text(
-                  label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 11,
+                  Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontSize: 11,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

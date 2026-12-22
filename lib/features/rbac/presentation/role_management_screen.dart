@@ -7,15 +7,16 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/features/rbac/presentation/create_custom_role_dialog.dart';
 
 /// Filter options for the permission editor list.
 enum _PermissionFilter { all, enabled, disabled }
 
 /// Layout breakpoint constants.
-const double _kSidePanelBreakpoint = 840;
-const double _kTwoColumnGridBreakpoint = 560;
-const double _kThreeColumnGridBreakpoint = 960;
+const double _kSidePanelBreakpoint = AppResponsive.sidePanelBreakpoint;
+const double _kTwoColumnGridBreakpoint = AppResponsive.mobileBreakpoint;
+const double _kThreeColumnGridBreakpoint = AppResponsive.threeColumnBreakpoint;
 
 /// Returns `true` when [role] is a locked system/institute-wide role whose
 /// permissions cannot be modified (matches the existing locking rule).

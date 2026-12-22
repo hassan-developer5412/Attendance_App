@@ -13,6 +13,7 @@ import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 
 /// Displays a subject's two-level course outline (chapters → sub-topics) and
 /// syllabus coverage tracking.
@@ -91,10 +92,13 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: AppResponsive.dialogInsetPadding,
         title: Text(isEdit ? 'Edit chapter' : 'Add chapter'),
-        content: SizedBox(
-          width: 440,
-          child: Form(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: Form(
             key: formKey,
             child: SingleChildScrollView(
               child: Column(
@@ -130,6 +134,7 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
               ),
             ),
           ),
+        ),
         ),
         actions: [
           TextButton(
@@ -270,10 +275,13 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: AppResponsive.dialogInsetPadding,
         title: Text(isEdit ? 'Edit topic' : 'Add topic'),
-        content: SizedBox(
-          width: 440,
-          child: Form(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: Form(
             key: formKey,
             child: SingleChildScrollView(
               child: Column(
@@ -301,6 +309,7 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
               ),
             ),
           ),
+        ),
         ),
         actions: [
           TextButton(
@@ -467,7 +476,8 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
       ),
       body: LayoutBuilder(
         builder: (_, constraints) {
-          final isWide = constraints.maxWidth > 768;
+          final isWide = AppResponsive.isDesktopWidth(constraints.maxWidth);
+          final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
           final content = SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -498,7 +508,14 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
                   _buildEmptyState(canEdit, theme, colorScheme),
                 ] else ...[
                   for (final chapter in chapters)
-                    _buildChapterCard(store, chapter, canEdit, theme, colorScheme),
+                    _buildChapterCard(
+                      store,
+                      chapter,
+                      canEdit,
+                      theme,
+                      colorScheme,
+                      isMobile: isMobile,
+                    ),
                 ],
               ],
             ),
@@ -604,15 +621,15 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
       ),
       child: Column(
         children: [
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.start,
             children: [
               _summaryPill('Chapters', '$chapterCount', colorScheme),
-              const SizedBox(width: 12),
               _summaryPill('Topics', '$topicCount', colorScheme),
-              const SizedBox(width: 12),
               _summaryPill('Covered', '${(completion * 100).round()}%', colorScheme,
                   color: colorScheme.primary),
-              const SizedBox(width: 12),
               _summaryPill('Tested', '$testedPct%', colorScheme),
             ],
           ),
@@ -711,8 +728,9 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
     SubjectChapter chapter,
     bool canEdit,
     ThemeData theme,
-    ColorScheme colorScheme,
-  ) {
+    ColorScheme colorScheme, {
+    required bool isMobile,
+  }) {
     final chapterTopics = _topicsForChapter(store, chapter.id);
     final coveredCount = chapterTopics.where((t) => t.isCovered).length;
 
@@ -749,12 +767,13 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
             if (canEdit) ...[
               IconButton(
                 tooltip: 'Edit chapter',
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.edit_rounded, size: 20),
                 onPressed: () => _showChapterDialog(chapter: chapter),
               ),
-              const SizedBox(width: 6),
               IconButton(
                 tooltip: 'Delete chapter',
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(
                   Icons.delete_outline_rounded,
                   size: 20,
@@ -767,7 +786,7 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
         ),
         children: [
           for (final topic in chapterTopics)
-            _buildTopicRow(store, topic, canEdit, colorScheme),
+            _buildTopicRow(store, topic, canEdit, colorScheme, isMobile: isMobile),
           if (canEdit) _buildAddTopicRow(chapter.id, theme, colorScheme),
         ],
       ),
@@ -778,10 +797,111 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
     SyllabusStore store,
     SubjectTopic topic,
     bool canEdit,
-    ColorScheme colorScheme,
-  ) {
+    ColorScheme colorScheme, {
+    required bool isMobile,
+  }) {
     final testCount = store.testCountForTopic(topic.id);
     final coveredAtLabel = _coveredAtLabel(topic.coveredAt);
+
+    final badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: testCount > 0
+            ? colorScheme.primaryContainer
+            : colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        testCount > 0 ? 'Tested $testCount×' : 'Untested',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          color: testCount > 0
+              ? colorScheme.onPrimaryContainer
+              : colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    if (isMobile) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Checkbox(
+                  value: topic.isCovered,
+                  onChanged: canEdit
+                      ? (bool? value) => _toggleTopic(topic, value ?? false)
+                      : null,
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          topic.title,
+                          style: topic.isCovered
+                              ? const TextStyle(
+                                  decoration: TextDecoration.lineThrough,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Topic ${topic.topicOrder}'
+                          '${topic.isCovered && coveredAtLabel.isNotEmpty ? ' • Covered $coveredAtLabel' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.onSurfaceVariant,
+                            decoration: topic.isCovered
+                                ? TextDecoration.lineThrough
+                                : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 48),
+              child: Row(
+                children: [
+                  badge,
+                  const Spacer(),
+                  if (canEdit) ...[
+                    IconButton(
+                      tooltip: 'Edit topic',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.edit_rounded, size: 20),
+                      onPressed: () =>
+                          _showTopicDialog(chapterId: topic.chapterId, topic: topic),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete topic',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 20,
+                      ),
+                      color: colorScheme.error,
+                      onPressed: () => _confirmDeleteTopic(topic),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 2),
@@ -811,25 +931,7 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: testCount > 0
-                  ? colorScheme.primaryContainer
-                  : colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              testCount > 0 ? 'Tested $testCount×' : 'Untested',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: testCount > 0
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
+          badge,
           if (canEdit) ...[
             const SizedBox(width: 8),
             IconButton(

@@ -20,6 +20,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
@@ -378,6 +379,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
         title: Text(
           'Student Portal — ${_resolvedStudentName.isNotEmpty ? _resolvedStudentName : "Self Service"}',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(
@@ -598,27 +600,20 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Top action bar
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'My Leave Applications',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      Text(
-                        'Submit and track your leave status and teacher remarks',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
+            ResponsivePageHeader(
+              title: Text(
+                'My Leave Applications',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
                 ),
+              ),
+              subtitle: Text(
+                'Submit and track your leave status and teacher remarks',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              actions: [
                 FilledButton.icon(
                   onPressed: _showApplyLeaveModal,
                   icon: const Icon(Icons.add_rounded),
@@ -946,12 +941,18 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               // Leave Type
               AppDropdownButtonFormField<String>(
                 initialValue: _leaveType,
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Leave Type',
                   prefixIcon: Icon(Icons.category_outlined),
                 ),
                 items: _leaveTypes
-                    .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                    .map(
+                      (t) => DropdownMenuItem(
+                        value: t,
+                        child: Text(t, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
                     .toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _leaveType = val);
@@ -960,24 +961,26 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               const SizedBox(height: 14),
 
               // Dates Picker
-              Row(
+              ResponsiveFormRow(
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickDate(isStart: true),
-                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                      label: Text(DateFormat('d MMM yyyy').format(_startDate)),
+                  OutlinedButton.icon(
+                    onPressed: () => _pickDate(isStart: true),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    label: Text(
+                      'From: ${DateFormat('d MMM yyyy').format(_startDate)}',
+                      softWrap: false,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Text('to'),
-                  ),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickDate(isStart: false),
-                      icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                      label: Text(DateFormat('d MMM yyyy').format(_endDate)),
+                  OutlinedButton.icon(
+                    onPressed: () => _pickDate(isStart: false),
+                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                    label: Text(
+                      'To: ${DateFormat('d MMM yyyy').format(_endDate)}',
+                      softWrap: false,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
@@ -1077,14 +1080,15 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               const SizedBox(height: 24),
 
               // Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Cancel'),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton.icon(
                     onPressed: _isUploadingAttachment ? null : _submit,
                     icon: _isUploadingAttachment

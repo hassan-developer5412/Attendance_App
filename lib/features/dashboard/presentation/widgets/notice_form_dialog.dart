@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 
 /// Result returned by [NoticeFormDialog.showPublishDialog].
 class NoticeFormResult {
@@ -116,6 +117,7 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
     final activeDepartments = instituteStore?.activeDepartments ?? const [];
 
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: Row(
         children: [
           Icon(
@@ -123,126 +125,151 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
             color: colorScheme.primary,
           ),
           const SizedBox(width: 10),
-          Text(
-            _isEditMode ? 'Edit Notice' : 'Publish Notice',
-            style: theme.textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.bold,
+          Expanded(
+            child: Text(
+              _isEditMode ? 'Edit Notice' : 'Publish Notice',
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Title ──────────────────────────────────────────────────
-                TextFormField(
-                  controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Title *',
-                    prefixIcon: Icon(Icons.title_rounded),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ── Title ──────────────────────────────────────────────────
+                  TextFormField(
+                    controller: _titleController,
+                    decoration: const InputDecoration(
+                      labelText: 'Title *',
+                      prefixIcon: Icon(Icons.title_rounded),
+                    ),
+                    textCapitalization: TextCapitalization.sentences,
+                    validator: (val) =>
+                        val == null || val.trim().isEmpty ? 'Title is required' : null,
                   ),
-                  textCapitalization: TextCapitalization.sentences,
-                  validator: (val) =>
-                      val == null || val.trim().isEmpty ? 'Title is required' : null,
-                ),
-                const SizedBox(height: 14),
+                  const SizedBox(height: 14),
 
-                // ── Body ───────────────────────────────────────────────────
-                TextFormField(
-                  controller: _bodyController,
-                  decoration: const InputDecoration(
-                    labelText: 'Notice Body *',
-                    alignLabelWithHint: true,
-                    prefixIcon: Padding(
-                      padding: EdgeInsets.only(bottom: 48),
-                      child: Icon(Icons.article_outlined),
+                  // ── Body ───────────────────────────────────────────────────
+                  TextFormField(
+                    controller: _bodyController,
+                    decoration: const InputDecoration(
+                      labelText: 'Notice Body *',
+                      alignLabelWithHint: true,
+                      prefixIcon: Padding(
+                        padding: EdgeInsets.only(bottom: 48),
+                        child: Icon(Icons.article_outlined),
+                      ),
+                    ),
+                    minLines: 3,
+                    maxLines: 6,
+                    textCapitalization: TextCapitalization.sentences,
+                    validator: (val) =>
+                        val == null || val.trim().isEmpty ? 'Body is required' : null,
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ── Target Audience ────────────────────────────────────────
+                  DropdownButtonFormField<String?>(
+                    // ignore: deprecated_member_use
+                    value: _targetRole,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Target Audience',
+                      prefixIcon: Icon(Icons.people_alt_outlined),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: null,
+                        child: Text('All', overflow: TextOverflow.ellipsis),
+                      ),
+                      DropdownMenuItem(
+                        value: 'teacher',
+                        child: Text('Teachers', overflow: TextOverflow.ellipsis),
+                      ),
+                      DropdownMenuItem(
+                        value: 'student',
+                        child: Text('Students', overflow: TextOverflow.ellipsis),
+                      ),
+                    ],
+                    onChanged: (val) => setState(() => _targetRole = val),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ── Department ─────────────────────────────────────────────
+                  DropdownButtonFormField<String?>(
+                    // ignore: deprecated_member_use
+                    value: _departmentId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Department',
+                      prefixIcon: Icon(Icons.apartment_rounded),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text(
+                          'All Departments',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ...activeDepartments.map(
+                        (d) => DropdownMenuItem(
+                          value: d.id,
+                          child: Text(d.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) => setState(() => _departmentId = val),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ── Attachment URL ─────────────────────────────────────────
+                  TextFormField(
+                    controller: _attachmentController,
+                    decoration: const InputDecoration(
+                      labelText: 'Attachment URL (optional)',
+                      prefixIcon: Icon(Icons.attachment_rounded),
+                      hintText: 'https://…',
+                    ),
+                    keyboardType: TextInputType.url,
+                  ),
+                  const SizedBox(height: 8),
+
+                  // ── Pin to Top ─────────────────────────────────────────────
+                  Card(
+                    elevation: 0,
+                    margin: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(color: colorScheme.outlineVariant),
+                    ),
+                    child: SwitchListTile(
+                      value: _isPinned,
+                      onChanged: (val) => setState(() => _isPinned = val),
+                      title: const Text('Pin to Top'),
+                      subtitle: const Text(
+                        'Pinned notices appear above all others',
+                      ),
+                      secondary: Icon(
+                        Icons.push_pin_rounded,
+                        color: _isPinned ? colorScheme.primary : null,
+                      ),
+                      dense: true,
                     ),
                   ),
-                  minLines: 3,
-                  maxLines: 6,
-                  textCapitalization: TextCapitalization.sentences,
-                  validator: (val) =>
-                      val == null || val.trim().isEmpty ? 'Body is required' : null,
-                ),
-                const SizedBox(height: 14),
-
-                // ── Target Audience ────────────────────────────────────────
-                DropdownButtonFormField<String?>(
-                  // ignore: deprecated_member_use
-                  value: _targetRole,
-                  decoration: const InputDecoration(
-                    labelText: 'Target Audience',
-                    prefixIcon: Icon(Icons.people_alt_outlined),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: null, child: Text('All')),
-                    DropdownMenuItem(value: 'teacher', child: Text('Teachers')),
-                    DropdownMenuItem(value: 'student', child: Text('Students')),
-                  ],
-                  onChanged: (val) => setState(() => _targetRole = val),
-                ),
-                const SizedBox(height: 14),
-
-                // ── Department ─────────────────────────────────────────────
-                DropdownButtonFormField<String?>(
-                  // ignore: deprecated_member_use
-                  value: _departmentId,
-                  decoration: const InputDecoration(
-                    labelText: 'Department',
-                    prefixIcon: Icon(Icons.apartment_rounded),
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                        value: null, child: Text('All Departments')),
-                    ...activeDepartments.map(
-                      (d) => DropdownMenuItem(value: d.id, child: Text(d.name)),
-                    ),
-                  ],
-                  onChanged: (val) => setState(() => _departmentId = val),
-                ),
-                const SizedBox(height: 14),
-
-                // ── Attachment URL ─────────────────────────────────────────
-                TextFormField(
-                  controller: _attachmentController,
-                  decoration: const InputDecoration(
-                    labelText: 'Attachment URL (optional)',
-                    prefixIcon: Icon(Icons.attachment_rounded),
-                    hintText: 'https://…',
-                  ),
-                  keyboardType: TextInputType.url,
-                ),
-                const SizedBox(height: 8),
-
-                // ── Pin to Top ─────────────────────────────────────────────
-                Card(
-                  elevation: 0,
-                  margin: EdgeInsets.zero,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(color: colorScheme.outlineVariant),
-                  ),
-                  child: SwitchListTile(
-                    value: _isPinned,
-                    onChanged: (val) => setState(() => _isPinned = val),
-                    title: const Text('Pin to Top'),
-                    subtitle: const Text(
-                      'Pinned notices appear above all others',
-                    ),
-                    secondary: Icon(
-                      Icons.push_pin_rounded,
-                      color: _isPinned ? colorScheme.primary : null,
-                    ),
-                    dense: true,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

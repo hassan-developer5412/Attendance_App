@@ -296,6 +296,7 @@ class _ParentViewContentState extends State<ParentViewContent>
         title: Text(
           'Parent Portal — $titleSuffix',
           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
           IconButton(

@@ -35,7 +35,6 @@ import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/dashboard_shell.dart';
-import 'package:attendance_app/features/dashboard/presentation/pages/dashboard_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/student_view/presentation/student_self_view_content.dart';
 
@@ -525,7 +524,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   }
 
-  group('DashboardShell & DashboardContent entry points', () {
+  group('DashboardShell entry points', () {
     testWidgets('DashboardShell shows Tests & Exams for teacher and keeps Student routed to StudentSelfViewContent', (tester) async {
       tester.view.physicalSize = const Size(1280, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -562,49 +561,6 @@ void main() {
         delayMs: 600,
       );
       expect(find.byType(StudentSelfViewContent), findsOneWidget);
-    });
-
-    testWidgets('DashboardContent shows Schedule Test button for teacher with testManage and hides for student', (tester) async {
-      final teacherUser = User(
-        id: 'u_teacher_1',
-        username: 'ali',
-        displayName: 'Mr. Ali',
-        email: 'ali@gilt.edu',
-        role: UserRole.teacher,
-      );
-
-      await pumpRealAsync(
-        tester,
-        buildApp(
-          user: teacherUser,
-          child: const Scaffold(body: DashboardContent()),
-        ),
-      );
-
-      expect(
-        find.byKey(const ValueKey('dashboard_schedule_test_button')),
-        findsOneWidget,
-      );
-
-      final studentUser = User(
-        id: 'u_student_1',
-        username: 'student1',
-        displayName: 'Student One',
-        email: 's1@gilt.edu',
-        role: UserRole.student,
-      );
-      await pumpRealAsync(
-        tester,
-        buildApp(
-          user: studentUser,
-          child: const Scaffold(body: DashboardContent()),
-        ),
-      );
-
-      expect(
-        find.byKey(const ValueKey('dashboard_schedule_test_button')),
-        findsNothing,
-      );
     });
   });
 

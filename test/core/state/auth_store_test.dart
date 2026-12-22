@@ -123,6 +123,8 @@ void main() {
       expect(storedRole, equals('teacher'));
       final storedExpires = await store.sessionStorage.read(key: 'session_expires_at');
       expect(storedExpires, isNotNull);
+      final storedRemember = await store.sessionStorage.read(key: 'session_remember_me');
+      expect(storedRemember, equals('true'));
     });
 
     test('login blocks suspended account', () async {
@@ -382,6 +384,10 @@ void main() {
         await store.sessionStorage.read(key: 'session_last_activity'),
         isNull,
       );
+      expect(
+        await store.sessionStorage.read(key: 'session_remember_me'),
+        isNull,
+      );
 
       final restarted = AuthStore(
         userRepository: repo,
@@ -394,13 +400,55 @@ void main() {
       expect(restarted.currentUser, isNull);
     });
 
-    test('init clears expired stored session (absolute and idle TTL)', () async {
+    test('init keeps remembered session logged in after hours of inactivity and refreshes lastActivity',
+        () async {
+      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+      final storage = store.sessionStorage;
+      final twelveHoursAgo = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(hours: 12));
+
+      await storage.write(key: 'session_user_id', value: id);
+      await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(key: 'session_remember_me', value: 'true');
+      await storage.write(
+        key: 'session_expires_at',
+        value: DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 20))
+            .toIso8601String(),
+      );
+      await storage.write(
+        key: 'session_last_activity',
+        value: twelveHoursAgo.toIso8601String(),
+      );
+
+      final restarted = AuthStore(
+        userRepository: repo,
+        secureStorage: storage,
+        databaseHelper: dbHelper,
+      );
+      await restarted.init();
+
+      expect(restarted.isLoggedIn, isTrue);
+      expect(restarted.currentUser?.id, equals(id));
+
+      final refreshedActivityStr =
+          await storage.read(key: 'session_last_activity');
+      expect(refreshedActivityStr, isNotNull);
+      final refreshedActivity = DateTime.parse(refreshedActivityStr!).toUtc();
+      expect(refreshedActivity.isAfter(twelveHoursAgo), isTrue);
+    });
+
+    test('init clears expired stored session (absolute, remembered idle, and non-remembered idle TTL)',
+        () async {
       final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
       final storage = store.sessionStorage;
 
       // Absolute expiry in the past
       await storage.write(key: 'session_user_id', value: id);
       await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(key: 'session_remember_me', value: 'true');
       await storage.write(
         key: 'session_expires_at',
         value: DateTime.now()
@@ -422,9 +470,38 @@ void main() {
       expect(expiredAbsStore.isLoggedIn, isFalse);
       expect(await storage.read(key: 'session_user_id'), isNull);
 
-      // Idle timeout exceeded (> 8 hours)
+      // Remembered session idle timeout exceeded (> 30 days)
       await storage.write(key: 'session_user_id', value: id);
       await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(key: 'session_remember_me', value: 'true');
+      await storage.write(
+        key: 'session_expires_at',
+        value: DateTime.now()
+            .toUtc()
+            .add(const Duration(days: 10))
+            .toIso8601String(),
+      );
+      await storage.write(
+        key: 'session_last_activity',
+        value: DateTime.now()
+            .toUtc()
+            .subtract(const Duration(days: 31))
+            .toIso8601String(),
+      );
+
+      final expiredRememberedIdleStore = AuthStore(
+        userRepository: repo,
+        secureStorage: storage,
+        databaseHelper: dbHelper,
+      );
+      await expiredRememberedIdleStore.init();
+      expect(expiredRememberedIdleStore.isLoggedIn, isFalse);
+      expect(await storage.read(key: 'session_user_id'), isNull);
+
+      // Non-remembered session idle timeout exceeded (> 8 hours)
+      await storage.write(key: 'session_user_id', value: id);
+      await storage.write(key: 'session_user_role', value: 'teacher');
+      await storage.write(key: 'session_remember_me', value: 'false');
       await storage.write(
         key: 'session_expires_at',
         value: DateTime.now()
@@ -490,6 +567,7 @@ void main() {
       expect(throwingStorage.deletedKeys, contains('session_user_role'));
       expect(throwingStorage.deletedKeys, contains('session_expires_at'));
       expect(throwingStorage.deletedKeys, contains('session_last_activity'));
+      expect(throwingStorage.deletedKeys, contains('session_remember_me'));
     });
   });
 

@@ -15,6 +15,7 @@ import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Threshold below which subject or overall attendance triggers a warning badge.
@@ -581,8 +582,11 @@ class PortalAttendanceView extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -671,19 +675,26 @@ class PortalAttendanceView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
-                              child: Text(
-                                item.subjectName,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    item.subjectName,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  if (item.isBelowThreshold)
+                                    const _LowAttendanceBadge(),
+                                ],
                               ),
                             ),
-                            if (item.isBelowThreshold) ...[
-                              const _LowAttendanceBadge(),
-                              const SizedBox(width: 8),
-                            ],
+                            const SizedBox(width: 8),
                             Text(
                               pctText,
                               style: theme.textTheme.titleSmall?.copyWith(
@@ -1067,39 +1078,50 @@ class PortalNoticesView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(
-                      Icons.person_outline_rounded,
-                      size: 12,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      publisher,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                    ),
-                    if (notice.attachmentUrl != null &&
-                        notice.attachmentUrl!.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Icon(
-                        Icons.attachment_rounded,
-                        size: 12,
-                        color: colorScheme.primary,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        'Attachment',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.primary,
-                          fontSize: 11,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.person_outline_rounded,
+                          size: 12,
+                          color: colorScheme.onSurfaceVariant,
                         ),
-                      ),
-                    ],
-                    const Spacer(),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            publisher,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 11,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (notice.attachmentUrl != null &&
+                            notice.attachmentUrl!.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Icon(
+                            Icons.attachment_rounded,
+                            size: 12,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            'Attachment',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colorScheme.primary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                     Text(
                       'Tap to read more →',
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -1121,13 +1143,18 @@ class PortalNoticesView extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: AppResponsive.dialogInsetPadding,
         title: Text(
           notice.title,
           style: theme.textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.bold,
           ),
         ),
-        content: SingleChildScrollView(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1169,6 +1196,8 @@ class PortalNoticesView extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        ),
         ),
         actions: [
           TextButton(
@@ -1212,35 +1241,37 @@ class PortalLeaveRequestCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.calendar_month_rounded,
-                          size: 20,
-                          color: colorScheme.onPrimaryContainer,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.calendar_month_rounded,
+                        size: 20,
+                        color: colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        item.leaveType,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          item.leaveType,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -1281,26 +1312,29 @@ class PortalLeaveRequestCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Icon(
                   Icons.date_range_rounded,
                   size: 16,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(width: 6),
                 Text(
                   item.dateRange,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
+                  softWrap: false,
                 ),
-                const SizedBox(width: 8),
                 Text(
                   '• $durationText',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
+                  softWrap: false,
                 ),
               ],
             ),
@@ -2192,38 +2226,56 @@ class _PortalTestCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(
-                  Icons.calendar_today_rounded,
-                  size: 16,
-                  color: colorScheme.onSurfaceVariant,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.calendar_today_rounded,
+                      size: 16,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      dateStr,
+                      style: theme.textTheme.bodyMedium,
+                      softWrap: false,
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 6),
-                Text(dateStr, style: theme.textTheme.bodyMedium),
-                if (timeStr != null) ...[
-                  const SizedBox(width: 12),
-                  Icon(
-                    Icons.access_time_rounded,
-                    size: 16,
-                    color: colorScheme.onSurfaceVariant,
+                if (timeStr != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(timeStr, style: theme.textTheme.bodyMedium),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Text(timeStr, style: theme.textTheme.bodyMedium),
-                ],
-                const Spacer(),
-                if (marksText.isNotEmpty) ...[
-                  Icon(
-                    Icons.grade_rounded,
-                    size: 16,
-                    color: colorScheme.onSurfaceVariant,
+                if (marksText.isNotEmpty)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.grade_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        marksText,
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    marksText,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
               ],
             ),
             if (item.topicTitles.isNotEmpty) ...[
@@ -2345,38 +2397,50 @@ class _PortalPublishedResultSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(Icons.assessment_rounded, size: 17, color: colorScheme.primary),
-              const SizedBox(width: 6),
-              Text(
-                'Published Result',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.assessment_rounded, size: 17, color: colorScheme.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Published Result',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(),
               if (isAbsent)
                 _ResultStatusChip(
                   label: 'Absent',
                   color: Colors.red.shade700,
                 )
-              else ...[
-                Text(
-                  marksSummary,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.primary,
-                  ),
+              else
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      marksSummary,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                    if (isPassed != null) ...[
+                      const SizedBox(width: 8),
+                      _ResultStatusChip(
+                        label: isPassed ? 'Passed' : 'Failed',
+                        color: isPassed ? Colors.green.shade700 : Colors.red.shade700,
+                      ),
+                    ],
+                  ],
                 ),
-                if (isPassed != null) ...[
-                  const SizedBox(width: 8),
-                  _ResultStatusChip(
-                    label: isPassed ? 'Passed' : 'Failed',
-                    color: isPassed ? Colors.green.shade700 : Colors.red.shade700,
-                  ),
-                ],
-              ],
             ],
           ),
           if (result.remarks != null && result.remarks!.trim().isNotEmpty) ...[
@@ -2786,10 +2850,12 @@ class TopicStrengthsWeaknessesCard extends StatelessWidget {
                   size: 20,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Topic Strengths & Weaknesses',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+                Expanded(
+                  child: Text(
+                    'Topic Strengths & Weaknesses',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],

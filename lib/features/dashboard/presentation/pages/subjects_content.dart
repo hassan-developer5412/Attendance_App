@@ -7,6 +7,7 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/subject_outline_page.dart';
@@ -154,7 +155,7 @@ class _SubjectsContentState extends State<SubjectsContent> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          padding: AppResponsive.pagePadding(MediaQuery.sizeOf(context).width),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -247,14 +248,19 @@ class _SubjectsContentState extends State<SubjectsContent> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Subjects for ${widget.schoolClass.currentYear.isNotEmpty ? widget.schoolClass.currentYear : "All Years"}',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Text(
+                      'Subjects for ${widget.schoolClass.currentYear.isNotEmpty ? widget.schoolClass.currentYear : "All Years"}',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '${subjects.length} ${subjects.length == 1 ? "Subject" : "Subjects"}',
+                    softWrap: false,
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,
@@ -307,116 +313,177 @@ class _SubjectsContentState extends State<SubjectsContent> {
                                       .completionRatioForSubject(subject.id) *
                                   100)
                                   .round();
+                          final isMobile = AppResponsive.isMobile(context);
+                          final subjectActions = <Widget>[
+                            PermissionGuard(
+                              permission: PermissionCodes.syllabusView,
+                              child: IconButton(
+                                tooltip: 'Course Outline',
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                                icon: const Icon(Icons.description_rounded),
+                                onPressed: () => _openCourseOutline(subject),
+                              ),
+                            ),
+                            PermissionGuard(
+                              permission: PermissionCodes.classManage,
+                              departmentId: widget.schoolClass.departmentId,
+                              fallback: const SizedBox.shrink(),
+                              child: IconButton(
+                                tooltip: 'Delete subject',
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: colorScheme.error,
+                                ),
+                                onPressed: () =>
+                                    _confirmDelete(store, subject),
+                              ),
+                            ),
+                          ];
+
                           return Card(
                             margin: const EdgeInsets.symmetric(vertical: 6),
-                            child: ListTile(
-                              onTap: canViewOutline ? () => _openCourseOutline(subject) : null,
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    colorScheme.secondaryContainer,
-                                child: Icon(
-                                  Icons.menu_book_rounded,
-                                  color: colorScheme.onSecondaryContainer,
-                                ),
-                              ),
-                              title: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      subject.name,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.tertiaryContainer,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      subject.subjectType.label,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.onTertiaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: canViewOutline
+                                  ? () => _openCourseOutline(subject)
+                                  : null,
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      subject.code,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.primary,
-                                      ),
+                                    Row(
+                                      crossAxisAlignment: isMobile
+                                          ? CrossAxisAlignment.start
+                                          : CrossAxisAlignment.center,
+                                      children: [
+                                        CircleAvatar(
+                                          backgroundColor:
+                                              colorScheme.secondaryContainer,
+                                          child: Icon(
+                                            Icons.menu_book_rounded,
+                                            color: colorScheme
+                                                .onSecondaryContainer,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    subject.name,
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 15,
+                                                    ),
+                                                  ),
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: colorScheme
+                                                          .tertiaryContainer,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: Text(
+                                                      subject.subjectType.label,
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.bold,
+                                                        color: colorScheme
+                                                            .onTertiaryContainer,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Wrap(
+                                                spacing: 8,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  Text(
+                                                    subject.code,
+                                                    style: TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.bold,
+                                                      color:
+                                                          colorScheme.primary,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                      '• ${subject.teacherName}'),
+                                                  if (subject.contactHours > 0)
+                                                    Text(
+                                                        '• ${subject.contactHours.toStringAsFixed(1)} hrs/wk'),
+                                                  if (subject.year.isNotEmpty)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 5,
+                                                          vertical: 1),
+                                                      decoration: BoxDecoration(
+                                                        color: colorScheme
+                                                            .surfaceContainerHighest,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(4),
+                                                      ),
+                                                      child: Text(
+                                                        subject.year,
+                                                        style: const TextStyle(
+                                                            fontSize: 10),
+                                                      ),
+                                                    ),
+                                                  Text(
+                                                    '${subjectChapters.length} Chapters • ${subjectTopics.length} Topics • $coveredPct% Covered',
+                                                    style: theme
+                                                        .textTheme.bodySmall
+                                                        ?.copyWith(
+                                                      color: colorScheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (!isMobile) ...subjectActions,
+                                      ],
                                     ),
-                                    Text('• ${subject.teacherName}'),
-                                    if (subject.contactHours > 0)
-                                      Text(
-                                          '• ${subject.contactHours.toStringAsFixed(1)} hrs/wk'),
-                                    if (subject.year.isNotEmpty)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: colorScheme
-                                              .surfaceContainerHighest,
-                                          borderRadius:
-                                              BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          subject.year,
-                                          style: const TextStyle(fontSize: 10),
-                                        ),
+                                    if (isMobile) ...[
+                                      const SizedBox(height: 6),
+                                      const Divider(height: 1),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
+                                        children: subjectActions,
                                       ),
-                                    Text(
-                                      '${subjectChapters.length} Chapters • ${subjectTopics.length} Topics • $coveredPct% Covered',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                      ),
+                                    ],
                                   ],
                                 ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  PermissionGuard(
-                                    permission: PermissionCodes.syllabusView,
-                                    child: IconButton(
-                                      tooltip: 'Course Outline',
-                                      icon: const Icon(Icons.description_rounded),
-                                      onPressed: () =>
-                                          _openCourseOutline(subject),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  PermissionGuard(
-                                    permission: PermissionCodes.classManage,
-                                    departmentId: widget.schoolClass.departmentId,
-                                    fallback: const SizedBox.shrink(),
-                                    child: IconButton(
-                                      tooltip: 'Delete subject',
-                                      icon: Icon(
-                                        Icons.delete_outline_rounded,
-                                        color: colorScheme.error,
-                                      ),
-                                      onPressed: () =>
-                                          _confirmDelete(store, subject),
-                                    ),
-                                  ),
-                                ],
                               ),
                             ),
                           );
@@ -523,31 +590,33 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Add subject'),
-      content: SizedBox(
-        width: 450,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: _nameController,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Subject name',
-                    hintText: 'e.g. Programming Concepts',
-                    prefixIcon: Icon(Icons.menu_book_outlined),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 450),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: _nameController,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject name',
+                      hintText: 'e.g. Programming Concepts',
+                      prefixIcon: Icon(Icons.menu_book_outlined),
+                    ),
+                    validator: _required,
                   ),
-                  validator: _required,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextFormField(
+                  const SizedBox(height: 12),
+                  ResponsiveFormRow(
+                    flexes: const [3, 2],
+                    children: [
+                      TextFormField(
                         controller: _codeController,
                         textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
@@ -557,11 +626,7 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                         ),
                         validator: _required,
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: TextFormField(
+                      TextFormField(
                         controller: _hoursController,
                         textInputAction: TextInputAction.next,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -572,16 +637,15 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                           prefixIcon: Icon(Icons.schedule_rounded),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppDropdownButtonFormField<SubjectType>(
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  ResponsiveFormRow(
+                    children: [
+                      AppDropdownButtonFormField<SubjectType>(
+                        isExpanded: true,
                         initialValue: _selectedType,
-                        decoration: InputDecoration(
+                        decoration: const InputDecoration(
                           labelText: 'Subject Type',
                           prefixIcon: Icon(Icons.category_rounded),
                         ),
@@ -600,13 +664,10 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                           if (val != null) setState(() => _selectedType = val);
                         },
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: AppDropdownButtonFormField<String>(
+                      AppDropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: _selectedYear,
-                        decoration: InputDecoration(
+                        decoration: const InputDecoration(
                           labelText: 'Academic Year',
                           prefixIcon: Icon(Icons.timeline_rounded),
                         ),
@@ -625,39 +686,39 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                           if (val != null) setState(() => _selectedYear = val);
                         },
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                AppDropdownButtonFormField<Teacher>(
-                  initialValue: _selectedTeacher,
-                  decoration: const InputDecoration(
-                    labelText: 'Assigned Teacher',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
+                    ],
                   ),
-                  isExpanded: true,
-                  items: [
-                    const DropdownMenuItem<Teacher>(
-                      value: null,
-                      child: Text(
-                        'Unassigned',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  const SizedBox(height: 12),
+                  AppDropdownButtonFormField<Teacher>(
+                    initialValue: _selectedTeacher,
+                    decoration: const InputDecoration(
+                      labelText: 'Assigned Teacher',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
                     ),
-                    ...widget.teachers.map(
-                      (teacher) => DropdownMenuItem<Teacher>(
-                        value: teacher,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem<Teacher>(
+                        value: null,
                         child: Text(
-                          '${teacher.name} (${teacher.designation})',
+                          'Unassigned',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    ),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _selectedTeacher = value),
-                ),
-              ],
+                      ...widget.teachers.map(
+                        (teacher) => DropdownMenuItem<Teacher>(
+                          value: teacher,
+                          child: Text(
+                            '${teacher.name} (${teacher.designation})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _selectedTeacher = value),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
