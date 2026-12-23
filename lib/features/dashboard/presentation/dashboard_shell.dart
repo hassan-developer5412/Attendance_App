@@ -390,7 +390,7 @@ class _DashboardShellState extends State<DashboardShell> {
   clipBehavior: Clip.antiAlias,
   child: Image.asset(
     theme.brightness == Brightness.dark
-        ? 'assets/images/GILT_logo_Light.png'   // <-- exact filename
+        ? 'assets/images/GILT_Logo_Light.png'   // <-- exact filename
         : 'assets/images/GILT_Logo.png', // <-- exact filename
     fit: BoxFit.contain,
     errorBuilder: (context, error, stackTrace) {
