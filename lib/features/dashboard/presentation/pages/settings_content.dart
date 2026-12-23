@@ -857,11 +857,11 @@ class _SettingsContentState extends State<SettingsContent> {
                             ],
                           ),
                           const SizedBox(height: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 40),
+                          SizedBox(
+                            width: double.infinity,
                             child: AppDropdownButtonFormField<ThemeMode>(
                               initialValue: themeNotifier.themeMode,
-                              isExpanded: true,
+                              isExpanded: false,
                               items: const [
                                 DropdownMenuItem(
                                   value: ThemeMode.system,
@@ -894,28 +894,32 @@ class _SettingsContentState extends State<SettingsContent> {
                       subtitle: Text(
                         'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
                       ),
-                      trailing: AppDropdownButtonFormField<ThemeMode>(
-                        initialValue: themeNotifier.themeMode,
-                        items: const [
-                          DropdownMenuItem(
-                            value: ThemeMode.system,
-                            child: Text('Device Theme'),
-                          ),
-                          DropdownMenuItem(
-                            value: ThemeMode.light,
-                            child: Text('Light'),
-                          ),
-                          DropdownMenuItem(
-                            value: ThemeMode.dark,
-                            child: Text('Dark'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            themeNotifier.setThemeMode(value);
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(12),
+                      trailing: SizedBox(
+                        width: 180,
+                        child: AppDropdownButtonFormField<ThemeMode>(
+                          initialValue: themeNotifier.themeMode,
+                          isExpanded: false,
+                          items: const [
+                            DropdownMenuItem(
+                              value: ThemeMode.system,
+                              child: Text('Device Theme'),
+                            ),
+                            DropdownMenuItem(
+                              value: ThemeMode.light,
+                              child: Text('Light'),
+                            ),
+                            DropdownMenuItem(
+                              value: ThemeMode.dark,
+                              child: Text('Dark'),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              themeNotifier.setThemeMode(value);
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       onTap: null,
                     ),
