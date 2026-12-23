@@ -67403,7 +67403,7 @@ if(A.cB(p.x,c).length!==0)n=B.b.gT(A.cB(p.x,c)).b
 else{c=q.f
 c=c==null?d:c.r.b
 n=c==null?"user":c}c=A.ad(12)
-m=r.a===B.b7?"assets/images/GILT_logo_Light.png":"assets/images/GILT_Logo.png"
+m=r.a===B.b7?"assets/images/GILT_Logo_Light.png":"assets/images/GILT_Logo.png"
 c=A.aN(d,A.asn(m,new A.aTm(),B.lp,d),B.bG,d,d,new A.aI(d,d,d,c,d,d,B.D),d,42,d,d,d,d,d,42)
 m=s.ok
 l=m.w
