@@ -105,15 +105,13 @@ class AppTheme {
           ),
         ),
         menuStyle: MenuStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) {
-              return colorScheme.surfaceContainerLowest;
-            }
-            return colorScheme.surface;
-          }),
-          elevation: WidgetStateProperty.all(2),
-          shape: WidgetStateProperty.all(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
           ),
         ),
       ),
@@ -217,15 +215,13 @@ class AppTheme {
           ),
         ),
         menuStyle: MenuStyle(
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) {
-              return colorScheme.surfaceContainerLowest;
-            }
-            return colorScheme.surface;
-          }),
-          elevation: WidgetStateProperty.all(2),
-          shape: WidgetStateProperty.all(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
           ),
         ),
       ),

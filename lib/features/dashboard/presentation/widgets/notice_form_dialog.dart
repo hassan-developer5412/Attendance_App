@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 /// Result returned by [NoticeFormDialog.showPublishDialog].
 class NoticeFormResult {
@@ -180,14 +181,11 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
                   const SizedBox(height: 14),
 
                   // ── Target Audience ────────────────────────────────────────
-                  DropdownButtonFormField<String?>(
-                    // ignore: deprecated_member_use
-                    value: _targetRole,
+                  AppDropdownButtonFormField<String?>(
+                    initialValue: _targetRole,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Target Audience',
-                      prefixIcon: Icon(Icons.people_alt_outlined),
-                    ),
+                    labelText: 'Target Audience',
+                    icon: const Icon(Icons.people_alt_outlined),
                     items: const [
                       DropdownMenuItem(
                         value: null,
@@ -207,14 +205,11 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
                   const SizedBox(height: 14),
 
                   // ── Department ─────────────────────────────────────────────
-                  DropdownButtonFormField<String?>(
-                    // ignore: deprecated_member_use
-                    value: _departmentId,
+                  AppDropdownButtonFormField<String?>(
+                    initialValue: _departmentId,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Department',
-                      prefixIcon: Icon(Icons.apartment_rounded),
-                    ),
+                    labelText: 'Department',
+                    icon: const Icon(Icons.apartment_rounded),
                     items: [
                       const DropdownMenuItem(
                         value: null,

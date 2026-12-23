@@ -13,6 +13,7 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 
 /// Settings page with profile editing, academic session management, and department directory.
@@ -858,9 +859,8 @@ class _SettingsContentState extends State<SettingsContent> {
                           const SizedBox(height: 8),
                           Padding(
                             padding: const EdgeInsets.only(left: 40),
-                            child: DropdownButtonFormField<ThemeMode>(
-                              // ignore: deprecated_member_use
-                              value: themeNotifier.themeMode,
+                            child: AppDropdownButtonFormField<ThemeMode>(
+                              initialValue: themeNotifier.themeMode,
                               isExpanded: true,
                               items: const [
                                 DropdownMenuItem(
@@ -882,8 +882,6 @@ class _SettingsContentState extends State<SettingsContent> {
                                 }
                               },
                               borderRadius: BorderRadius.circular(12),
-                              dropdownColor: Theme.of(context).colorScheme.surface,
-                              iconEnabledColor: Theme.of(context).colorScheme.primary,
                             ),
                           ),
                         ],
@@ -896,8 +894,8 @@ class _SettingsContentState extends State<SettingsContent> {
                       subtitle: Text(
                         'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
                       ),
-                      trailing: DropdownButton<ThemeMode>(
-                        value: themeNotifier.themeMode,
+                      trailing: AppDropdownButtonFormField<ThemeMode>(
+                        initialValue: themeNotifier.themeMode,
                         items: const [
                           DropdownMenuItem(
                             value: ThemeMode.system,
@@ -918,8 +916,6 @@ class _SettingsContentState extends State<SettingsContent> {
                           }
                         },
                         borderRadius: BorderRadius.circular(12),
-                        dropdownColor: Theme.of(context).colorScheme.surface,
-                        iconEnabledColor: Theme.of(context).colorScheme.primary,
                       ),
                       onTap: null,
                     ),
