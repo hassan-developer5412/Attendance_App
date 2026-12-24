@@ -427,7 +427,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
-                              'Subject Attendance',
+                              'Attendance',
                               style: theme.textTheme.headlineSmall?.copyWith(
                                 fontWeight: FontWeight.bold,
                               ),
@@ -476,13 +476,6 @@ class _AttendanceContentState extends State<AttendanceContent>
                                 ),
                               ),
                           ],
-                        ),
-                        subtitle: Text(
-                          'Department → Session → Class → Year → Subject',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                          ),
                         ),
                         actions: [
                           if (_tabController.index == 0 && canWrite)

@@ -385,11 +385,27 @@ void main() {
 
       expect(find.text('Parent Portal — Sara Ahmed'), findsOneWidget);
       expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
-      expect(find.text('Database Systems (CS-301)'), findsOneWidget);
-      expect(find.text('Database Lab (CS-301L)'), findsOneWidget);
+
+      // Expand Full Week to view both Monday and Thursday slots
+      final fullWeekFinder = find.text('Full Week');
+      expect(fullWeekFinder, findsOneWidget);
+      await tester.ensureVisible(fullWeekFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(fullWeekFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Database Systems (CS-301)'), findsWidgets);
+      expect(find.text('Database Lab (CS-301L)'), findsWidgets);
       expect(find.text('Theory'), findsOneWidget);
-      expect(find.text('Lab'), findsOneWidget);
+      expect(find.text('Lab'), findsWidgets);
       expect(find.textContaining('Room 505'), findsNothing);
+
+      // Strictly read-only: no dropdowns or edit/add buttons
+      expect(find.byType(DropdownButton<dynamic>), findsNothing);
+      expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
+      expect(find.byIcon(Icons.add), findsNothing);
+      expect(find.byIcon(Icons.edit), findsNothing);
+      expect(find.byIcon(Icons.edit_outlined), findsNothing);
     });
 
     testWidgets('renders child subject-wise attendance with Below 75% warning badge',

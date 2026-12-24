@@ -336,11 +336,27 @@ void main() {
       await pumpPortal(tester, initialTab: 0);
 
       expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
-      expect(find.text('Algorithms (CS-201)'), findsOneWidget);
-      expect(find.text('Algorithms Lab (CS-201L)'), findsOneWidget);
+
+      // Expand Full Week to view both Monday and Tuesday slots
+      final fullWeekFinder = find.text('Full Week');
+      expect(fullWeekFinder, findsOneWidget);
+      await tester.ensureVisible(fullWeekFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(fullWeekFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Algorithms (CS-201)'), findsWidgets);
+      expect(find.text('Algorithms Lab (CS-201L)'), findsWidgets);
       expect(find.text('Theory'), findsOneWidget);
-      expect(find.text('Lab'), findsOneWidget);
+      expect(find.text('Lab'), findsWidgets);
       expect(find.textContaining('Room 999'), findsNothing);
+
+      // Strictly read-only: no dropdowns or edit/add buttons
+      expect(find.byType(DropdownButton<dynamic>), findsNothing);
+      expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
+      expect(find.byIcon(Icons.add), findsNothing);
+      expect(find.byIcon(Icons.edit), findsNothing);
+      expect(find.byIcon(Icons.edit_outlined), findsNothing);
     });
 
     testWidgets('renders subject-wise attendance percentages and Below 75% warning badge',

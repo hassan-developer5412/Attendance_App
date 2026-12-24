@@ -196,7 +196,9 @@ class _DashboardShellState extends State<DashboardShell> {
         icon: Icons.calendar_month_rounded,
         label: 'Timetable',
         permission: PermissionCodes.timetableView,
-        builder: () => const TimetableContent(),
+        builder: () => TimetableContent(
+          onNavigateToAttendance: _navigateToAttendance,
+        ),
       ),
       _MenuItem(
         id: 'tests_exams',

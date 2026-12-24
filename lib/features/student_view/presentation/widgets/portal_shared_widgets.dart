@@ -342,29 +342,110 @@ class PortalStudentInfoCard extends StatelessWidget {
 }
 
 /// Read-only weekly class & lab timetable view filtered by [classId].
-class PortalWeeklyTimetableSection extends StatelessWidget {
+///
+/// Opens focused on today's weekday (falling back to Monday on Sunday) with a
+/// "Now / Next Class" banner, compact Mon–Sat day chips showing scheduled-slot
+/// indicators, and a "Full Week" toggle to expand all scheduled weekdays.
+class PortalWeeklyTimetableSection extends StatefulWidget {
   const PortalWeeklyTimetableSection({
     super.key,
     required this.classId,
     required this.isLinked,
     this.unlinkedMessage =
         'No class is linked to this account yet. Timetable will appear once linked.',
+    this.now,
   });
 
   final String? classId;
   final bool isLinked;
   final String unlinkedMessage;
 
+  /// Optional reference timestamp for deterministic display/testing.
+  /// Defaults to [DateTime.now].
+  final DateTime? now;
+
+  @override
+  State<PortalWeeklyTimetableSection> createState() =>
+      _PortalWeeklyTimetableSectionState();
+}
+
+class _PortalWeeklyTimetableSectionState
+    extends State<PortalWeeklyTimetableSection> {
+  static const _days = <int>[1, 2, 3, 4, 5, 6]; // Monday–Saturday
+  static const _dayNames = <String>['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  static const _fullDayNames = <String>[
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+  ];
+
+  /// Index of the selected day (0 = Mon … 5 = Sat); Sunday falls back to Monday.
+  late int _selectedDayIndex;
+  bool _showFullWeek = false;
+
+  DateTime get _effectiveNow => widget.now ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDayIndex = _defaultDayIndex(_effectiveNow);
+  }
+
+  @override
+  void didUpdateWidget(covariant PortalWeeklyTimetableSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.now != oldWidget.now && widget.now != null) {
+      _selectedDayIndex = _defaultDayIndex(widget.now!);
+    }
+  }
+
+  static int _defaultDayIndex(DateTime now) {
+    final idx = now.weekday - 1; // 0 = Mon … 6 = Sun
+    return (idx < 0 || idx > 5) ? 0 : idx;
+  }
+
+  static int? _parseTimeToMinutes(String hhMm) {
+    final parts = hhMm.trim().split(':');
+    if (parts.length < 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return null;
+    }
+    return h * 60 + m;
+  }
+
+  static bool _isSlotNow(TimetableSlot slot, DateTime now) {
+    if (slot.dayOfWeek != now.weekday) return false;
+    final start = _parseTimeToMinutes(slot.startTime);
+    final end = _parseTimeToMinutes(slot.endTime);
+    if (start == null || end == null) return false;
+    final nowMins = now.hour * 60 + now.minute;
+    return start <= nowMins && nowMins < end;
+  }
+
+  static String? _nextDayLabel(TimetableSlot slot, DateTime now) {
+    if (slot.dayOfWeek == now.weekday) return null;
+    final diff = (slot.dayOfWeek - now.weekday + 7) % 7;
+    if (diff == 1) return 'Tomorrow';
+    final idx = slot.dayOfWeek - 1;
+    if (idx >= 0 && idx < _dayNames.length) return _dayNames[idx];
+    return slot.dayName;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    if (!isLinked || classId == null || classId!.isEmpty) {
+    if (!widget.isLinked || widget.classId == null || widget.classId!.isEmpty) {
       return PortalEmptyStateCard(
         icon: Icons.link_off_rounded,
         title: 'Class Not Linked',
-        message: unlinkedMessage,
+        message: widget.unlinkedMessage,
       );
     }
 
@@ -390,12 +471,32 @@ class PortalWeeklyTimetableSection extends StatelessWidget {
       instituteStore = null;
     }
 
-    final slots = timetableStore.slotsForClass(classId!);
+    final slots = timetableStore.slotsForClass(widget.classId!);
     if (slots.isEmpty) {
       return const PortalEmptyStateCard(
         icon: Icons.event_note_outlined,
         title: 'No Timetable Scheduled',
-        message: 'No weekly class or lab slots have been published for this class yet.',
+        message:
+            'No weekly class or lab slots have been published for this class yet.',
+      );
+    }
+
+    final now = _effectiveNow;
+    final currentSessionId = instituteStore?.currentAcademicSession?.id;
+    var occurrence = timetableStore.getCurrentOrNextSlotForClass(
+      widget.classId!,
+      now: now,
+      academicSessionId: currentSessionId,
+    );
+    if (occurrence == null &&
+        currentSessionId != null &&
+        !slots.any((s) => s.academicSessionId == currentSessionId)) {
+      // Keep the banner consistent with the displayed slots when a class only
+      // has legacy/unscoped timetable slots (academicSessionId == null).
+      occurrence = timetableStore.getCurrentOrNextSlotForClass(
+        widget.classId!,
+        now: now,
+        academicSessionId: null,
       );
     }
 
@@ -406,111 +507,541 @@ class PortalWeeklyTimetableSection extends StatelessWidget {
     }
     final sortedDays = grouped.keys.toList()..sort();
 
+    final selectedDay = _days[_selectedDayIndex];
+    final selectedDayName = _fullDayNames[_selectedDayIndex];
+    final selectedDaySlots = grouped[selectedDay] ?? const <TimetableSlot>[];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: sortedDays.map((day) {
-        final daySlots = grouped[day]!;
-        final dayName = daySlots.first.dayName;
+      children: [
+        _buildNowNextBanner(
+          context: context,
+          theme: theme,
+          colorScheme: colorScheme,
+          occurrence: occurrence,
+          instituteStore: instituteStore,
+          now: now,
+        ),
+        const SizedBox(height: 12),
+        _buildDaySelectorAndToggle(
+          theme: theme,
+          colorScheme: colorScheme,
+          grouped: grouped,
+          now: now,
+        ),
+        const SizedBox(height: 12),
+        if (_showFullWeek)
+          ...sortedDays.map((day) {
+            final daySlots = grouped[day]!;
+            final dayName = daySlots.first.dayName;
+            final isToday = day == now.weekday;
 
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.calendar_today_rounded,
-                    size: 15,
-                    color: colorScheme.primary,
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.calendar_today_rounded,
+                        size: 15,
+                        color: colorScheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        dayName,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: colorScheme.primary,
+                        ),
+                      ),
+                      if (isToday) ...[
+                        const SizedBox(width: 8),
+                        _timetablePillBadge(
+                          label: 'Today',
+                          backgroundColor: colorScheme.primaryContainer,
+                          foregroundColor: colorScheme.onPrimaryContainer,
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    dayName,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.primary,
+                  const SizedBox(height: 8),
+                  ...daySlots.map(
+                    (slot) => _buildSlotCard(
+                      slot: slot,
+                      theme: theme,
+                      colorScheme: colorScheme,
+                      instituteStore: instituteStore,
+                      now: now,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              ...daySlots.map((slot) {
-                final subject = instituteStore?.subjectById(slot.subjectId);
-                final teacher = instituteStore?.teachers
-                    .where((t) => t.id == slot.teacherId)
-                    .firstOrNull;
-                final subjectLabel = subject != null
-                    ? '${subject.name} (${subject.code})'
-                    : slot.subjectId;
-                final teacherLabel = teacher?.name;
+            );
+          })
+        else if (selectedDaySlots.isEmpty)
+          PortalEmptyStateCard(
+            icon: Icons.event_available_rounded,
+            title: 'No classes scheduled for $selectedDayName',
+            message:
+                'No lectures or labs are scheduled on $selectedDayName. Select another day or tap Full Week to see the complete schedule.',
+          )
+        else
+          ...selectedDaySlots.map(
+            (slot) => _buildSlotCard(
+              slot: slot,
+              theme: theme,
+              colorScheme: colorScheme,
+              instituteStore: instituteStore,
+              now: now,
+            ),
+          ),
+      ],
+    );
+  }
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: slot.isLab
-                          ? colorScheme.tertiary.withValues(alpha: 0.5)
-                          : colorScheme.outlineVariant,
-                    ),
-                  ),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: slot.isLab
-                          ? colorScheme.tertiaryContainer
-                          : colorScheme.primaryContainer,
-                      child: Icon(
-                        slot.isLab
-                            ? Icons.science_rounded
-                            : Icons.menu_book_rounded,
-                        size: 20,
-                        color: slot.isLab
-                            ? colorScheme.onTertiaryContainer
-                            : colorScheme.onPrimaryContainer,
-                      ),
-                    ),
-                    title: Text(
-                      subjectLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      [
-                        '${slot.formattedStartTime} – ${slot.formattedEndTime}',
-                        'Room: ${slot.roomName}',
-                        if (teacherLabel != null && teacherLabel.isNotEmpty)
-                          teacherLabel,
-                      ].join(' • '),
-                    ),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: slot.isLab
-                            ? colorScheme.tertiaryContainer
-                            : colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        slot.isLab ? 'Lab' : 'Theory',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: slot.isLab
-                              ? colorScheme.onTertiaryContainer
-                              : colorScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
+  static String? _resolveTeacherLabel(
+    TimetableSlot slot,
+    Subject? subject,
+    InstituteStore? instituteStore,
+  ) {
+    final fromStore = instituteStore?.teachers
+        .where((t) => t.id == slot.teacherId)
+        .firstOrNull
+        ?.name
+        .trim();
+    if (fromStore != null && fromStore.isNotEmpty) return fromStore;
+    final fromSubject = subject?.teacherName.trim();
+    if (fromSubject != null && fromSubject.isNotEmpty) return fromSubject;
+    return null;
+  }
+
+  Widget _buildNowNextBanner({
+    required BuildContext context,
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required TimetableSlotOccurrence? occurrence,
+    required InstituteStore? instituteStore,
+    required DateTime now,
+  }) {
+    if (occurrence == null) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.event_available_rounded,
+              size: 18,
+              color: colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No upcoming classes',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final slot = occurrence.slot;
+    final isNow = occurrence.isNow;
+    final subject = instituteStore?.subjectById(slot.subjectId);
+    final subjectLabel =
+        subject != null ? '${subject.name} (${subject.code})' : slot.subjectId;
+    final teacherLabel = _resolveTeacherLabel(slot, subject, instituteStore);
+    final dayLabel = isNow ? null : _nextDayLabel(slot, now);
+    final accentColor = isNow ? colorScheme.primary : colorScheme.secondary;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isNow
+            ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+            : colorScheme.secondaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isNow
+              ? colorScheme.primary
+              : colorScheme.outlineVariant,
+          width: isNow ? 1.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _timetablePillBadge(
+                label: isNow ? 'NOW' : 'NEXT CLASS',
+                backgroundColor: accentColor,
+                foregroundColor: isNow
+                    ? colorScheme.onPrimary
+                    : colorScheme.onSecondary,
+                fontSize: 10.5,
+              ),
+              if (dayLabel != null)
+                _timetablePillBadge(
+                  label: dayLabel,
+                  backgroundColor: colorScheme.surface.withValues(alpha: 0.8),
+                  foregroundColor: colorScheme.onSurface,
+                  fontSize: 10.5,
+                ),
+              if (slot.isLab)
+                _timetablePillBadge(
+                  label: 'Lab',
+                  backgroundColor: colorScheme.tertiaryContainer,
+                  foregroundColor: colorScheme.onTertiaryContainer,
+                  fontSize: 10.5,
+                ),
             ],
           ),
-        );
-      }).toList(),
+          const SizedBox(height: 8),
+          Text(
+            subjectLabel,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.bold,
+              color: colorScheme.onSurface,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _metaItem(
+                icon: Icons.access_time_rounded,
+                text: '${slot.formattedStartTime} - ${slot.formattedEndTime}',
+                color: colorScheme.onSurfaceVariant,
+                style: theme.textTheme.bodySmall,
+                preventWrap: true,
+              ),
+              _metaItem(
+                icon: Icons.room_outlined,
+                text: slot.roomName,
+                color: colorScheme.onSurfaceVariant,
+                style: theme.textTheme.bodySmall,
+              ),
+              if (teacherLabel != null && teacherLabel.isNotEmpty)
+                _metaItem(
+                  icon: Icons.person_outline_rounded,
+                  text: teacherLabel,
+                  color: colorScheme.onSurfaceVariant,
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDaySelectorAndToggle({
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required Map<int, List<TimetableSlot>> grouped,
+    required DateTime now,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _showFullWeek
+                    ? 'Full Week Schedule'
+                    : '${_fullDayNames[_selectedDayIndex]}${_days[_selectedDayIndex] == now.weekday ? ' (Today)' : ''}',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilterChip(
+              label: const Text('Full Week'),
+              avatar: Icon(
+                _showFullWeek
+                    ? Icons.view_week_rounded
+                    : Icons.view_day_outlined,
+                size: 16,
+              ),
+              selected: _showFullWeek,
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onSelected: (selected) {
+                setState(() => _showFullWeek = selected);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 44,
+          child: Row(
+            children: List.generate(_days.length, (index) {
+              final day = _days[index];
+              final selected = !_showFullWeek && _selectedDayIndex == index;
+              final hasSlots = (grouped[day]?.isNotEmpty ?? false);
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: ChoiceChip(
+                    label: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          _dayNames[index],
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                        ),
+                        if (hasSlots)
+                          Container(
+                            margin: const EdgeInsets.only(top: 2),
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: selected
+                                  ? colorScheme.onPrimaryContainer
+                                  : colorScheme.primary,
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 6),
+                      ],
+                    ),
+                    showCheckmark: false,
+                    labelPadding: EdgeInsets.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 4,
+                    ),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() {
+                        _showFullWeek = false;
+                        _selectedDayIndex = index;
+                      });
+                    },
+                    selectedColor: colorScheme.primaryContainer,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? colorScheme.onPrimaryContainer
+                          : colorScheme.onSurfaceVariant,
+                      fontWeight:
+                          selected ? FontWeight.w600 : FontWeight.w500,
+                      fontSize: 12,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSlotCard({
+    required TimetableSlot slot,
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required InstituteStore? instituteStore,
+    required DateTime now,
+  }) {
+    final subject = instituteStore?.subjectById(slot.subjectId);
+    final subjectLabel =
+        subject != null ? '${subject.name} (${subject.code})' : slot.subjectId;
+    final teacherLabel = _resolveTeacherLabel(slot, subject, instituteStore);
+    final isNow = _isSlotNow(slot, now);
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: isNow
+          ? colorScheme.primaryContainer.withValues(alpha: 0.16)
+          : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: isNow
+              ? colorScheme.primary
+              : slot.isLab
+                  ? colorScheme.tertiary.withValues(alpha: 0.5)
+                  : colorScheme.outlineVariant,
+          width: isNow ? 1.5 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: slot.isLab
+                  ? colorScheme.tertiaryContainer
+                  : colorScheme.primaryContainer,
+              child: Icon(
+                slot.isLab ? Icons.science_rounded : Icons.menu_book_rounded,
+                size: 20,
+                color: slot.isLab
+                    ? colorScheme.onTertiaryContainer
+                    : colorScheme.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          subjectLabel,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (isNow) ...[
+                        const SizedBox(width: 6),
+                        _timetablePillBadge(
+                          label: 'NOW',
+                          backgroundColor: colorScheme.primary,
+                          foregroundColor: colorScheme.onPrimary,
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      _timetablePillBadge(
+                        label: slot.isLab ? 'Lab' : 'Theory',
+                        backgroundColor: slot.isLab
+                            ? colorScheme.tertiaryContainer
+                            : colorScheme.secondaryContainer,
+                        foregroundColor: slot.isLab
+                            ? colorScheme.onTertiaryContainer
+                            : colorScheme.onSecondaryContainer,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _metaItem(
+                        icon: Icons.access_time_rounded,
+                        text:
+                            '${slot.formattedStartTime} - ${slot.formattedEndTime}',
+                        color: colorScheme.onSurfaceVariant,
+                        style: theme.textTheme.bodySmall,
+                        preventWrap: true,
+                      ),
+                      _metaItem(
+                        icon: Icons.room_outlined,
+                        text: slot.roomName,
+                        color: colorScheme.onSurfaceVariant,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      if (teacherLabel != null && teacherLabel.isNotEmpty)
+                        _metaItem(
+                          icon: Icons.person_outline_rounded,
+                          text: teacherLabel,
+                          color: colorScheme.onSurfaceVariant,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _timetablePillBadge({
+    required String label,
+    required Color backgroundColor,
+    required Color foregroundColor,
+    double fontSize = 10,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: foregroundColor,
+          fontWeight: FontWeight.bold,
+          fontSize: fontSize,
+          height: 1.1,
+        ),
+        maxLines: 1,
+        softWrap: false,
+      ),
+    );
+  }
+
+  static Widget _metaItem({
+    required IconData icon,
+    required String text,
+    required Color color,
+    TextStyle? style,
+    bool preventWrap = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            text,
+            style: (style ?? const TextStyle(fontSize: 12)).copyWith(
+              color: color,
+            ),
+            maxLines: 1,
+            softWrap: !preventWrap,
+            overflow: preventWrap ? TextOverflow.visible : TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 }
