@@ -40,7 +40,6 @@ jobs:
       - name: Bundle repo with Repomix
         run: >
           npx --yes repomix@latest
-          --config repomix.config.json
           --compress
           --remove-comments
           --remove-empty-lines
