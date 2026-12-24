@@ -657,6 +657,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Department',
+                          hintText: 'No departments available',
                           prefixIcon: Icon(Icons.apartment_rounded),
                         ),
                         items: departments
@@ -683,6 +684,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Academic Session',
+                          hintText: 'No sessions available',
                           prefixIcon: Icon(Icons.date_range_rounded),
                         ),
                         items: sessions
@@ -716,6 +718,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Class',
+                          hintText: 'No classes available',
                           prefixIcon: Icon(Icons.class_outlined),
                         ),
                         items: availableClasses
@@ -783,6 +786,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Subject',
+                          hintText: 'Select a class first',
                           prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
                         items: (availableSubjects.isNotEmpty
@@ -1266,6 +1270,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Filter by Class',
+                      hintText: 'No classes available',
                       prefixIcon: Icon(Icons.class_outlined),
                     ),
                     items: classes
@@ -1297,6 +1302,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                     isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Subject',
+                      hintText: 'Select a class first',
                       prefixIcon: Icon(Icons.menu_book_rounded),
                     ),
                     items: subjects

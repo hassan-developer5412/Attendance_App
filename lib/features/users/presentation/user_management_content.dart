@@ -224,6 +224,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             initialValue: selectedRole.id,
                             isExpanded: true,
                             decoration: const InputDecoration(
+                              labelText: 'Account Role',
                               prefixIcon: Icon(Icons.badge_rounded),
                             ),
                             items: availableRoles

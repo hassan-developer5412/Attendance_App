@@ -101,7 +101,8 @@ class _AppDropdownButtonFormFieldState<T>
   @override
   void didUpdateWidget(AppDropdownButtonFormField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialValue != oldWidget.initialValue) {
+    if (widget.initialValue != oldWidget.initialValue ||
+        widget.items != oldWidget.items) {
       final selectedItem =
           widget.items?.where((e) => e.value == widget.initialValue).firstOrNull;
       _controller.text = _extractLabel(selectedItem?.child) ?? '';
@@ -121,11 +122,16 @@ class _AppDropdownButtonFormFieldState<T>
   }
 
   InputDecoration _effectiveDecoration(BuildContext context) {
-    final base = widget.decoration ?? InputDecoration();
+    final base = widget.decoration ?? const InputDecoration();
+    final hasItems = widget.items != null && widget.items!.isNotEmpty;
+    final resolvedHintText = hasItems
+        ? (widget.hintText ?? base.hintText)
+        : (widget.hintText ?? base.hintText ?? 'No options available');
     return base.copyWith(
       labelText: widget.labelText ?? base.labelText,
-      hintText: widget.hintText ?? base.hintText,
+      hintText: resolvedHintText,
       prefixIcon: widget.icon ?? base.prefixIcon,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
     );
   }
 
@@ -139,87 +145,81 @@ class _AppDropdownButtonFormFieldState<T>
   Widget _buildMobile(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final hasItems = widget.items != null && widget.items!.isNotEmpty;
+    final isEnabled = hasItems && widget.onChanged != null;
     final decoration = _effectiveDecoration(context);
 
     // Resolve selected label safely without throwing
     final selectedItem =
         widget.items?.where((e) => e.value == widget.initialValue).firstOrNull;
     final selectedLabel = _extractLabel(selectedItem?.child);
+    final hintText = hasItems
+        ? decoration.hintText
+        : (decoration.hintText ?? 'No options available');
 
-    Widget dropdownContent = InkWell(
-      onTap: widget.onChanged == null ? null : () => _showBottomSheet(context),
-      borderRadius: BorderRadius.circular(12),
-      child: InputDecorator(
-        decoration: decoration,
-        isEmpty: widget.initialValue == null && selectedLabel == null,
-        child: selectedLabel != null
-            ? DefaultTextStyle.merge(
-                style:
-                    textTheme.bodyLarge?.copyWith(color: colorScheme.onSurface),
-                child: Text(selectedLabel),
-              )
-            : Text(
-                decoration.hintText ?? '',
-                style: textTheme.bodyLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-      ),
-    );
+    Widget buildTrigger({String? errorText, ValueChanged<T?>? onSelected}) {
+      return InkWell(
+        onTap: isEnabled
+            ? () => _showBottomSheet(context, onSelected: onSelected)
+            : null,
+        borderRadius: BorderRadius.circular(12),
+        child: InputDecorator(
+          decoration: decoration.copyWith(
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            enabled: isEnabled,
+            hintText: hintText,
+            errorText: errorText,
+            errorMaxLines: errorText != null ? 3 : null,
+            suffixIcon: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: isEnabled
+                  ? (widget.iconEnabledColor ?? colorScheme.primary)
+                  : (widget.iconDisabledColor ??
+                      colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
+              size: widget.iconSize,
+            ),
+          ),
+          isEmpty: selectedLabel == null,
+          child: selectedLabel != null
+              ? DefaultTextStyle.merge(
+                  style: textTheme.bodyLarge?.copyWith(
+                    color: isEnabled
+                        ? colorScheme.onSurface
+                        : colorScheme.onSurface.withValues(alpha: 0.5),
+                  ),
+                  child: Text(
+                    selectedLabel,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )
+              : null,
+        ),
+      );
+    }
 
     if (widget.validator != null) {
-      dropdownContent = FormField<T>(
+      return FormField<T>(
         initialValue: widget.initialValue,
         validator: widget.validator,
         builder: (FormFieldState<T> field) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                onTap: widget.onChanged == null
-                    ? null
-                    : () => _showBottomSheet(context),
-                borderRadius: BorderRadius.circular(12),
-                child: InputDecorator(
-                  decoration: decoration.copyWith(
-                    errorText: field.errorText,
-                    errorMaxLines: 3,
-                  ),
-                  isEmpty: widget.initialValue == null && selectedLabel == null,
-                  child: selectedLabel != null
-                      ? DefaultTextStyle.merge(
-                          style: textTheme.bodyLarge
-                              ?.copyWith(color: colorScheme.onSurface),
-                          child: Text(selectedLabel),
-                        )
-                      : Text(
-                          decoration.hintText ?? '',
-                          style: textTheme.bodyLarge?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                ),
-              ),
-              if (field.errorText != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, left: 12),
-                  child: Text(
-                    field.errorText!,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: colorScheme.error),
-                  ),
-                ),
-            ],
+          return buildTrigger(
+            errorText: field.errorText,
+            onSelected: (value) {
+              field.didChange(value);
+              widget.onChanged?.call(value);
+            },
           );
         },
       );
     }
 
-    return dropdownContent;
+    return buildTrigger();
   }
 
-  void _showBottomSheet(BuildContext context) {
+  void _showBottomSheet(
+    BuildContext context, {
+    ValueChanged<T?>? onSelected,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final decoration = _effectiveDecoration(context);
@@ -308,7 +308,11 @@ class _AppDropdownButtonFormFieldState<T>
                               colorScheme.primary.withValues(alpha: 0.08),
                           onTap: () {
                             if (item.enabled) {
-                              widget.onChanged?.call(item.value);
+                              if (onSelected != null) {
+                                onSelected(item.value);
+                              } else {
+                                widget.onChanged?.call(item.value);
+                              }
                               Navigator.of(context).pop();
                             }
                           },
@@ -336,6 +340,21 @@ class _AppDropdownButtonFormFieldState<T>
   Widget _buildDesktop(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final hasItems = widget.items != null && widget.items!.isNotEmpty;
+    final isEnabled = hasItems && widget.onChanged != null;
+    final decoration = _effectiveDecoration(context);
+    final labelWidget = decoration.label ??
+        (decoration.labelText != null ? Text(decoration.labelText!) : null);
+    final hintText = hasItems
+        ? decoration.hintText
+        : (decoration.hintText ?? 'No options available');
+
+    final baseInputDecorationTheme =
+        Theme.of(context).dropdownMenuTheme.inputDecorationTheme;
+    final effectiveInputDecorationTheme =
+        (baseInputDecorationTheme ?? const InputDecorationThemeData()).copyWith(
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+    );
 
     // Build DropdownMenuEntry list from DropdownMenuItem list
     final dropdownMenuEntries = (widget.items ?? const []).map((item) {
@@ -349,32 +368,56 @@ class _AppDropdownButtonFormFieldState<T>
       );
     }).toList();
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return DropdownMenu<T?>(
-          key: widget.key,
-          initialSelection: widget.initialValue,
-          onSelected: widget.onChanged,
-          dropdownMenuEntries: dropdownMenuEntries,
-          expandedInsets: EdgeInsets.zero,
-          requestFocusOnTap: false,
-          enableFilter: false,
-          enableSearch: false,
-          textStyle: widget.style ?? textTheme.bodyLarge,
-          inputDecorationTheme:
-              Theme.of(context).dropdownMenuTheme.inputDecorationTheme,
-          menuStyle: Theme.of(context).dropdownMenuTheme.menuStyle,
-          width: widget.isExpanded ? constraints.maxWidth : null,
-          leadingIcon: widget.icon,
-          trailingIcon: Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: widget.iconEnabledColor ?? colorScheme.primary,
-            size: widget.iconSize,
-          ),
-          controller: _controller,
-          errorText: widget.validator != null ? null : null,
-        );
-      },
-    );
+    Widget buildMenu({String? errorText, ValueChanged<T?>? onSelected}) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          return DropdownMenu<T?>(
+            enabled: isEnabled,
+            initialSelection: widget.initialValue,
+            onSelected: isEnabled ? (onSelected ?? widget.onChanged) : null,
+            dropdownMenuEntries: dropdownMenuEntries,
+            expandedInsets: EdgeInsets.zero,
+            requestFocusOnTap: false,
+            enableFilter: false,
+            enableSearch: false,
+            label: labelWidget,
+            hintText: hintText,
+            textStyle: widget.style ?? textTheme.bodyLarge,
+            inputDecorationTheme: effectiveInputDecorationTheme,
+            menuStyle: Theme.of(context).dropdownMenuTheme.menuStyle,
+            width: widget.isExpanded ? constraints.maxWidth : null,
+            leadingIcon: widget.icon ?? decoration.prefixIcon,
+            trailingIcon: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: isEnabled
+                  ? (widget.iconEnabledColor ?? colorScheme.primary)
+                  : (widget.iconDisabledColor ??
+                      colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
+              size: widget.iconSize,
+            ),
+            controller: _controller,
+            errorText: errorText,
+          );
+        },
+      );
+    }
+
+    if (widget.validator != null) {
+      return FormField<T>(
+        initialValue: widget.initialValue,
+        validator: widget.validator,
+        builder: (FormFieldState<T> field) {
+          return buildMenu(
+            errorText: field.errorText,
+            onSelected: (value) {
+              field.didChange(value);
+              widget.onChanged?.call(value);
+            },
+          );
+        },
+      );
+    }
+
+    return buildMenu();
   }
 }

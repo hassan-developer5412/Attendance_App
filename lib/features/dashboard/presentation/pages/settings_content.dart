@@ -862,6 +862,9 @@ class _SettingsContentState extends State<SettingsContent> {
                             child: AppDropdownButtonFormField<ThemeMode>(
                               initialValue: themeNotifier.themeMode,
                               isExpanded: false,
+                              decoration: const InputDecoration(
+                                labelText: 'Theme',
+                              ),
                               items: const [
                                 DropdownMenuItem(
                                   value: ThemeMode.system,
@@ -899,6 +902,9 @@ class _SettingsContentState extends State<SettingsContent> {
                         child: AppDropdownButtonFormField<ThemeMode>(
                           initialValue: themeNotifier.themeMode,
                           isExpanded: false,
+                          decoration: const InputDecoration(
+                            labelText: 'Theme',
+                          ),
                           items: const [
                             DropdownMenuItem(
                               value: ThemeMode.system,

@@ -539,6 +539,7 @@ class _ReportsContentState extends State<ReportsContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Select Student',
+                          hintText: 'No students available',
                           prefixIcon: Icon(Icons.person_search_rounded),
                         ),
                         items: studentItems,
@@ -792,6 +793,7 @@ class _ReportsContentState extends State<ReportsContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Department',
+                          hintText: 'No departments available',
                           prefixIcon: Icon(Icons.apartment_rounded),
                         ),
                         items: deptItems,
@@ -816,6 +818,7 @@ class _ReportsContentState extends State<ReportsContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Class',
+                          hintText: 'No classes available',
                           prefixIcon: Icon(Icons.class_outlined),
                         ),
                         items: classItems,
@@ -884,6 +887,7 @@ class _ReportsContentState extends State<ReportsContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Subject',
+                          hintText: 'Select a class first',
                           prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
                         items: subjectItems,

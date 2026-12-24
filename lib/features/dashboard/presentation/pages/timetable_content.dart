@@ -971,7 +971,10 @@ class _TimetableContentState extends State<TimetableContent> {
                                 '';
                             dialogError = null;
                           }),
-                          decoration: const InputDecoration(labelText: 'Class *'),
+                          decoration: const InputDecoration(
+                            labelText: 'Class *',
+                            hintText: 'No classes available',
+                          ),
                         ),
                         const SizedBox(height: 10),
                         AppDropdownButtonFormField<String>(
@@ -985,8 +988,10 @@ class _TimetableContentState extends State<TimetableContent> {
                             newSubjectId = v ?? '';
                             dialogError = null;
                           }),
-                          decoration:
-                              const InputDecoration(labelText: 'Subject *'),
+                          decoration: const InputDecoration(
+                            labelText: 'Subject *',
+                            hintText: 'Select a class first',
+                          ),
                         ),
                         const SizedBox(height: 10),
                         AppDropdownButtonFormField<String>(
@@ -1000,8 +1005,10 @@ class _TimetableContentState extends State<TimetableContent> {
                             newTeacherId = v ?? '';
                             dialogError = null;
                           }),
-                          decoration:
-                              const InputDecoration(labelText: 'Teacher *'),
+                          decoration: const InputDecoration(
+                            labelText: 'Teacher *',
+                            hintText: 'No teachers available',
+                          ),
                         ),
                         const SizedBox(height: 10),
                         ResponsiveFormRow(
