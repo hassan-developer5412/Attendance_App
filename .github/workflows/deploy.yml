@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -33,16 +34,25 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      # 2. Bundle your repo directly into build/web/codebase.txt
+      # 2. Bundle your repo using repomix.config.json + compression flags
       - name: Bundle repo with Repomix
         run: >
-          npx --yes repomix
+          npx --yes repomix@latest
+          --config repomix.config.json
+          --compress
+          --remove-comments
+          --remove-empty-lines
+          --truncate-base64
+          --style plain
           --output build/web/codebase.txt
-          --ignore "**/*.png,**/*.jpg,**/*.jpeg,**/*.ico,**/*.ttf,**/*.woff,**/*.lock,**/build/**,**/.dart_tool/**,**/.git/**,**/android/**,**/ios/**,**/windows/**,**/linux/**,**/macos/**"
+          --ignore "**/*.g.dart,**/*.freezed.dart,**/*.gen.dart,**/*.mocks.dart,**/*.gr.dart,**/l10n/**,pubspec.lock,**/*.png,**/*.jpg,**/*.jpeg,**/*.webp,**/*.ico,**/*.svg,**/*.ttf,**/*.woff,**/*.woff2,**/*.sql,build/**,.dart_tool/**,.git/**,android/**,ios/**,windows/**,linux/**,macos/**,web/**,assets/**,repomix-output.*,codebase.txt"
 
-      # 3. Deploy build/web (now containing both your app and codebase.txt) to gh-pages
+      - name: Verify bundle size
+        run: ls -lh build/web/codebase.txt
+
+      # 3. Deploy build/web (Flutter Web app + codebase.txt) to gh-pages
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
