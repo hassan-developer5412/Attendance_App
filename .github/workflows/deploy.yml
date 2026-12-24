@@ -1,32 +1,50 @@
-name: Deploy Flutter Web
+name: Build and Deploy Flutter Web + Codebase Bundle
 
 on:
   push:
     branches:
       - main
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build_and_deploy:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v3
-        with:
-          distribution: 'zulu'
-          java-version: '17'
-
+      # --- Your existing Flutter setup & build steps ---
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
 
-      - name: Build Web
-        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - name: Install dependencies
+        run: flutter pub get
 
+      - name: Build Flutter Web
+        run: flutter build web --release
+      # -------------------------------------------------
+
+      # 1. Set up Node.js so npx repomix can run
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 2. Bundle your repo directly into build/web/codebase.txt
+      - name: Bundle repo with Repomix
+        run: >
+          npx --yes repomix
+          --output build/web/codebase.txt
+          --ignore "**/*.png,**/*.jpg,**/*.jpeg,**/*.ico,**/*.ttf,**/*.woff,**/*.lock,**/build/**,**/.dart_tool/**,**/.git/**,**/android/**,**/ios/**,**/windows/**,**/linux/**,**/macos/**"
+
+      # 3. Deploy build/web (now containing both your app and codebase.txt) to gh-pages
       - name: Deploy to GitHub Pages
-        uses: Peaceiris/actions-gh-pages@v3
+        uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./build/web
