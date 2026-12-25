@@ -254,14 +254,12 @@ void main() {
     expect(find.text('Add class'), findsWidgets);
 
     await tester.enterText(find.byKey(const Key('classNameField')), 'Grade 7');
-    await tester.enterText(find.byKey(const Key('classSectionField')), 'B');
-    await tester.enterText(find.byKey(const Key('classRoomField')), 'Room 9');
 
     await tester.ensureVisible(find.byKey(const Key('confirmAddButton')));
     await tester.tap(find.byKey(const Key('confirmAddButton')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Grade 7 — B'), findsOneWidget);
+    expect(find.text('Grade 7'), findsOneWidget);
   });
 
   testWidgets('add teacher dialog opens and submits without crashing',

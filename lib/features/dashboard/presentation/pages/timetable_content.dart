@@ -233,7 +233,7 @@ class _TimetableContentState extends State<TimetableContent> {
               ? config.allowedModes.first
               : TimetableViewMode.byClass);
       _labsOnly = config.defaultLabsOnly;
-      _liveShowRooms = config.defaultLabsOnly;
+      _liveShowRooms = false;
       _selectedDepartmentValue = _kAllDepartments;
       _selectedClassId = null;
       _selectedTeacherId = null;
@@ -432,6 +432,7 @@ class _TimetableContentState extends State<TimetableContent> {
       if (deptFilter != null) {
         if (cls == null || cls.departmentId != deptFilter) return false;
       }
+      if (_labsOnly && !slot.isLab) return false;
       return true;
     }).toList();
   }
@@ -623,12 +624,14 @@ class _TimetableContentState extends State<TimetableContent> {
                 _detailRow(Icons.class_outlined, 'Class', classLabel),
                 const SizedBox(height: 8),
                 _detailRow(Icons.person_outline_rounded, 'Teacher', teacherLabel),
-                const SizedBox(height: 8),
-                _detailRow(
-                  isLab ? Icons.science_outlined : Icons.meeting_room_outlined,
-                  isLab ? 'Lab' : 'Room',
-                  slot.roomName,
-                ),
+                if (slot.roomName.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _detailRow(
+                    isLab ? Icons.science_outlined : Icons.meeting_room_outlined,
+                    isLab ? 'Lab' : 'Room',
+                    slot.roomName,
+                  ),
+                ],
                 const SizedBox(height: 8),
                 _detailRow(
                   Icons.access_time_rounded,
@@ -789,9 +792,7 @@ class _TimetableContentState extends State<TimetableContent> {
         ) ??
         '';
 
-    String newRoomName = existing?.roomName ??
-        presetRoomName ??
-        (_viewMode == TimetableViewMode.room ? (_selectedRoomName ?? '') : '');
+    final String newRoomName = existing?.roomName ?? presetRoomName ?? '';
 
     final dayItems = _dedupeItems(
       _days.map(
@@ -834,7 +835,6 @@ class _TimetableContentState extends State<TimetableContent> {
 
     final startTimeController = TextEditingController(text: newStartTime);
     final endTimeController = TextEditingController(text: newEndTime);
-    final roomController = TextEditingController(text: newRoomName);
 
     TimeOfDay parseTime(String hhMm) {
       final parts = hhMm.split(':');
@@ -944,7 +944,7 @@ class _TimetableContentState extends State<TimetableContent> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Conflict detected: the selected class, teacher, or room is already booked for this day/period.',
+                                    'Conflict detected: the selected class or teacher is already booked for this day/period.',
                                     style: TextStyle(
                                       color: colorScheme.onSurface,
                                       fontSize: 12.5,
@@ -986,6 +986,16 @@ class _TimetableContentState extends State<TimetableContent> {
                           hint: const Text('Subject'),
                           onChanged: (v) => setDialogState(() {
                             newSubjectId = v ?? '';
+                            // Auto-pre-fill teacher from the subject's teacherId (override allowed).
+                            if (v != null && v.isNotEmpty) {
+                              final subject =
+                                  instituteStore.subjectById(v);
+                              if (subject != null &&
+                                  subject.teacherId != null &&
+                                  subject.teacherId!.isNotEmpty) {
+                                newTeacherId = subject.teacherId!;
+                              }
+                            }
                             dialogError = null;
                           }),
                           decoration: const InputDecoration(
@@ -1095,18 +1105,6 @@ class _TimetableContentState extends State<TimetableContent> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        TextFormField(
-                          controller: roomController,
-                          decoration: const InputDecoration(
-                            labelText: 'Room / Lab Name *',
-                            hintText: 'Room 4 / Comp Lab A',
-                          ),
-                          onChanged: (v) => setDialogState(() {
-                            newRoomName = v.trim();
-                            dialogError = null;
-                          }),
-                        ),
-                        const SizedBox(height: 10),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Lab Session'),
@@ -1164,11 +1162,9 @@ class _TimetableContentState extends State<TimetableContent> {
                 ),
                 FilledButton(
                   onPressed: () async {
-                    final trimmedRoom = roomController.text.trim();
                     if (newClassId.isEmpty ||
                         newSubjectId.isEmpty ||
-                        newTeacherId.isEmpty ||
-                        trimmedRoom.isEmpty) {
+                        newTeacherId.isEmpty) {
                       setDialogState(() {
                         dialogError = 'Please fill all required fields.';
                       });
@@ -1188,7 +1184,7 @@ class _TimetableContentState extends State<TimetableContent> {
                       classId: newClassId,
                       subjectId: newSubjectId,
                       teacherId: newTeacherId,
-                      roomName: trimmedRoom,
+                      roomName: newRoomName.trim(),
                       dayOfWeek: newDayOfWeek,
                       periodSlot: newPeriodSlot,
                       startTime: newStartTime,
@@ -1243,7 +1239,6 @@ class _TimetableContentState extends State<TimetableContent> {
 
     startTimeController.dispose();
     endTimeController.dispose();
-    roomController.dispose();
   }
 
   // ---------------------------------------------------------------------------
@@ -1567,7 +1562,24 @@ class _TimetableContentState extends State<TimetableContent> {
               hint: const Text('Select Class'),
               decoration: const InputDecoration(labelText: 'Class'),
               isExpanded: true,
-              onChanged: (v) => setState(() => _selectedClassId = v),
+              onChanged: (v) {
+                final instituteStore = context.read<InstituteStore>();
+                setState(() {
+                  _selectedClassId = v;
+                  // Auto-inherit department and session from the selected class.
+                  if (v != null && v.isNotEmpty) {
+                    final cls = instituteStore.classById(v);
+                    if (cls != null) {
+                      if (cls.departmentId != null) {
+                        _selectedDepartmentValue = cls.departmentId;
+                      }
+                      if (cls.academicSessionId != null) {
+                        _selectedSessionValue = cls.academicSessionId;
+                      }
+                    }
+                  }
+                });
+              },
             ),
           );
         }
@@ -1654,22 +1666,14 @@ class _TimetableContentState extends State<TimetableContent> {
 
     if (activeMode == TimetableViewMode.live) {
       chips.add(
-        ChoiceChip(
-          key: const ValueKey('live_toggle_classes'),
-          label: const Text('Classes', maxLines: 1, softWrap: false),
-          selected: !_liveShowRooms,
-          showCheckmark: false,
-          onSelected: (_) => setState(() => _liveShowRooms = false),
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-      );
-      chips.add(
-        ChoiceChip(
-          key: const ValueKey('live_toggle_rooms'),
-          label: const Text('Rooms / Labs', maxLines: 1, softWrap: false),
-          selected: _liveShowRooms,
-          showCheckmark: false,
-          onSelected: (_) => setState(() => _liveShowRooms = true),
+        FilterChip(
+          key: const ValueKey('labs_only_filter_chip'),
+          label: const Text('Labs Only', maxLines: 1, softWrap: false),
+          selected: _labsOnly,
+          selectedColor: colorScheme.tertiaryContainer,
+          onSelected: (selected) => setState(() {
+            _labsOnly = selected;
+          }),
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       );
@@ -1987,7 +1991,7 @@ class _TimetableContentState extends State<TimetableContent> {
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                '${nextSlot.roomName} • ${_timeRangeLabel(nextSlot)}',
+                _timeRangeLabel(nextSlot),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -2564,13 +2568,6 @@ class _TimetableContentState extends State<TimetableContent> {
                           color: colorScheme.onSurfaceVariant,
                         ),
                       ),
-                      if (!_liveShowRooms)
-                        Text(
-                          slot.roomName,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
                       Text(
                         _timeRangeLabel(slot),
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -3284,7 +3281,7 @@ class _TimetableContentState extends State<TimetableContent> {
         return _SlotCellLines(
           primary: subjectName,
           secondary: classLabel,
-          tertiary: slot.roomName,
+          tertiary: null,
           time: time,
         );
       case TimetableViewMode.room:
@@ -3298,14 +3295,14 @@ class _TimetableContentState extends State<TimetableContent> {
         return _SlotCellLines(
           primary: subjectName,
           secondary: teacherName,
-          tertiary: slot.roomName,
+          tertiary: null,
           time: time,
         );
       case TimetableViewMode.live:
         return _SlotCellLines(
           primary: subjectName,
-          secondary: _liveShowRooms ? classLabel : teacherName,
-          tertiary: _liveShowRooms ? teacherName : slot.roomName,
+          secondary: teacherName,
+          tertiary: null,
           time: time,
         );
     }

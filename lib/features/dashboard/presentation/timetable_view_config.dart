@@ -193,7 +193,6 @@ class TimetableViewConfig {
           TimetableViewMode.live,
           TimetableViewMode.byClass,
           TimetableViewMode.byTeacher,
-          TimetableViewMode.room,
         ]),
         linkedTeacher: linkedTeacher,
         scopedDepartmentIds: null,
@@ -214,7 +213,6 @@ class TimetableViewConfig {
           if (hasLinkedTeacher) TimetableViewMode.mySchedule,
           TimetableViewMode.byClass,
           TimetableViewMode.byTeacher,
-          TimetableViewMode.room,
         ]),
         linkedTeacher: linkedTeacher,
         scopedDepartmentIds: scopedDepartmentIds,
@@ -228,10 +226,9 @@ class TimetableViewConfig {
     // 3. Lab In-Charge.
     if (roleCodes.contains('lab_in_charge')) {
       return TimetableViewConfig(
-        defaultMode: TimetableViewMode.room,
+        defaultMode: TimetableViewMode.live,
         allowedModes: List<TimetableViewMode>.unmodifiable([
           if (hasLinkedTeacher) TimetableViewMode.mySchedule,
-          TimetableViewMode.room,
           TimetableViewMode.live,
           TimetableViewMode.byClass,
         ]),
@@ -251,7 +248,6 @@ class TimetableViewConfig {
         allowedModes: List<TimetableViewMode>.unmodifiable(const [
           TimetableViewMode.mySchedule,
           TimetableViewMode.byClass,
-          TimetableViewMode.room,
         ]),
         linkedTeacher: linkedTeacher,
         scopedDepartmentIds: scopedDepartmentIds,
@@ -269,7 +265,6 @@ class TimetableViewConfig {
       allowedModes: List<TimetableViewMode>.unmodifiable(const [
         TimetableViewMode.byClass,
         TimetableViewMode.byTeacher,
-        TimetableViewMode.room,
       ]),
       linkedTeacher: null,
       scopedDepartmentIds: scopedDepartmentIds,

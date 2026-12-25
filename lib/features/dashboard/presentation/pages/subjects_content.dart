@@ -29,6 +29,7 @@ class _SubjectsContentState extends State<SubjectsContent> {
       builder: (ctx) => _AddSubjectDialog(
         teachers: store.teachers,
         defaultYear: widget.schoolClass.currentYear,
+        departmentId: widget.schoolClass.departmentId,
       ),
     );
 
@@ -198,7 +199,7 @@ class _SubjectsContentState extends State<SubjectsContent> {
                             runSpacing: 4,
                             children: [
                               Text(
-                                '${widget.schoolClass.room} • ${subjects.length} ${subjects.length == 1 ? 'subject' : 'subjects'}',
+                                '${subjects.length} ${subjects.length == 1 ? 'subject' : 'subjects'}',
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: colorScheme.onSurfaceVariant,
                                 ),
@@ -437,7 +438,9 @@ class _SubjectsContentState extends State<SubjectsContent> {
                                                   if (subject.contactHours > 0)
                                                     Text(
                                                         '• ${subject.contactHours.toStringAsFixed(1)} hrs/wk'),
-                                                  if (subject.year.isNotEmpty)
+                                                  if (subject.year.isNotEmpty &&
+                                                      widget.schoolClass
+                                                          .currentYear.isEmpty)
                                                     Container(
                                                       padding: const EdgeInsets
                                                           .symmetric(
@@ -534,10 +537,12 @@ class _AddSubjectDialog extends StatefulWidget {
   const _AddSubjectDialog({
     required this.teachers,
     this.defaultYear = '1st Year',
+    this.departmentId,
   });
 
   final List<Teacher> teachers;
   final String defaultYear;
+  final String? departmentId;
 
   @override
   State<_AddSubjectDialog> createState() => _AddSubjectDialogState();
@@ -557,7 +562,7 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
     super.initState();
     _nameController = TextEditingController();
     _codeController = TextEditingController();
-    _hoursController = TextEditingController(text: '3.0');
+    _hoursController = TextEditingController();
     _selectedYear = widget.defaultYear.isNotEmpty
         ? widget.defaultYear
         : AcademicYears.defaultValue;
@@ -589,6 +594,18 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final deptTeachers = widget.departmentId != null
+        ? widget.teachers
+            .where((t) => t.departmentId == widget.departmentId)
+            .toList()
+        : <Teacher>[];
+    final otherTeachers = widget.departmentId != null
+        ? widget.teachers
+            .where((t) => t.departmentId != widget.departmentId)
+            .toList()
+        : widget.teachers;
+    final orderedTeachers = [...deptTeachers, ...otherTeachers];
+
     return AlertDialog(
       insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Add subject'),
@@ -613,80 +630,38 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                     validator: _required,
                   ),
                   const SizedBox(height: 12),
-                  ResponsiveFormRow(
-                    flexes: const [3, 2],
-                    children: [
-                      TextFormField(
-                        controller: _codeController,
-                        textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(
-                          labelText: 'Subject code',
-                          hintText: 'e.g. CIT-101',
-                          prefixIcon: Icon(Icons.code_rounded),
-                        ),
-                        validator: _required,
-                      ),
-                      TextFormField(
-                        controller: _hoursController,
-                        textInputAction: TextInputAction.next,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: const InputDecoration(
-                          labelText: 'Contact Hrs',
-                          hintText: '3.0',
-                          prefixIcon: Icon(Icons.schedule_rounded),
-                        ),
-                      ),
-                    ],
+                  TextFormField(
+                    controller: _codeController,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject code',
+                      hintText: 'e.g. CIT-101',
+                      prefixIcon: Icon(Icons.code_rounded),
+                    ),
+                    validator: _required,
                   ),
                   const SizedBox(height: 12),
-                  ResponsiveFormRow(
-                    children: [
-                      AppDropdownButtonFormField<SubjectType>(
-                        isExpanded: true,
-                        initialValue: _selectedType,
-                        decoration: const InputDecoration(
-                          labelText: 'Subject Type',
-                          prefixIcon: Icon(Icons.category_rounded),
-                        ),
-                        items: SubjectType.values
-                            .map(
-                              (t) => DropdownMenuItem(
-                                value: t,
-                                child: Text(
-                                  t.label,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _selectedType = val);
-                        },
-                      ),
-                      AppDropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _selectedYear,
-                        decoration: const InputDecoration(
-                          labelText: 'Academic Year',
-                          prefixIcon: Icon(Icons.timeline_rounded),
-                        ),
-                        items: AcademicYears.labels
-                            .map(
-                              (y) => DropdownMenuItem(
-                                value: y,
-                                child: Text(
-                                  y,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _selectedYear = val);
-                        },
-                      ),
-                    ],
+                  AppDropdownButtonFormField<SubjectType>(
+                    isExpanded: true,
+                    initialValue: _selectedType,
+                    decoration: const InputDecoration(
+                      labelText: 'Subject Type',
+                      prefixIcon: Icon(Icons.category_rounded),
+                    ),
+                    items: SubjectType.values
+                        .map(
+                          (t) => DropdownMenuItem(
+                            value: t,
+                            child: Text(
+                              t.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) setState(() => _selectedType = val);
+                    },
                   ),
                   const SizedBox(height: 12),
                   AppDropdownButtonFormField<Teacher>(
@@ -704,18 +679,63 @@ class _AddSubjectDialogState extends State<_AddSubjectDialog> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      ...widget.teachers.map(
-                        (teacher) => DropdownMenuItem<Teacher>(
-                          value: teacher,
-                          child: Text(
-                            '${teacher.name} (${teacher.designation})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                      ...orderedTeachers.map(
+                        (teacher) {
+                          final isOtherDept = deptTeachers.isNotEmpty &&
+                              teacher.departmentId != widget.departmentId;
+                          return DropdownMenuItem<Teacher>(
+                            value: teacher,
+                            child: Text(
+                              isOtherDept
+                                  ? '${teacher.name} [Other Dept]'
+                                  : teacher.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        },
                       ),
                     ],
                     onChanged: (value) =>
                         setState(() => _selectedTeacher = value),
+                  ),
+                  if (_selectedYear.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Auto-linked to $_selectedYear',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(top: 8, bottom: 4),
+                    initiallyExpanded: false,
+                    title: Text(
+                      'More details (optional)',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                    children: [
+                      TextFormField(
+                        controller: _hoursController,
+                        textInputAction: TextInputAction.done,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          labelText: 'Contact Hrs',
+                          hintText: '0',
+                          prefixIcon: Icon(Icons.schedule_rounded),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

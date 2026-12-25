@@ -233,6 +233,10 @@ void main() {
           'Tariq Mehmood');
 
       await tester.enterText(
+          find.widgetWithText(TextFormField, 'Leave Subject'),
+          'Medical appointment');
+
+      await tester.enterText(
           find.widgetWithText(TextFormField, 'Reason (optional)'),
           'Doctor appointment');
 

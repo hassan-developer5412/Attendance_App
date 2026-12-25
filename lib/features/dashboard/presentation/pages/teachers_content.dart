@@ -41,9 +41,7 @@ class _TeachersContentState extends State<TeachersContent> {
         .where(
           (teacher) =>
               teacher.name.toLowerCase().contains(query) ||
-              teacher.subject.toLowerCase().contains(query) ||
-              teacher.designation.toLowerCase().contains(query) ||
-              (teacher.employeeCode ?? '').toLowerCase().contains(query),
+              teacher.subject.toLowerCase().contains(query),
         )
         .toList();
   }
@@ -239,47 +237,25 @@ class _TeachersContentState extends State<TeachersContent> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          alignment: WrapAlignment.center,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (dept != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  dept.code,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.onSecondaryContainer,
-                                  ),
-                                ),
-                              ),
-                            Text(
-                              teacher.designation,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
+                        if (dept != null) ...[
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: colorScheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              dept.code,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: colorScheme.onSecondaryContainer,
                               ),
                             ),
-                            if (teacher.employeeCode != null &&
-                                teacher.employeeCode!.isNotEmpty)
-                              Text(
-                                '• #${teacher.employeeCode}',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -339,7 +315,7 @@ class _TeachersContentState extends State<TeachersContent> {
                                           fontSize: 13),
                                     ),
                                     Text(
-                                      '${cls?.displayName ?? 'Class'} • ${sub.subjectType.label} • ${sub.contactHoursPerWeek.toStringAsFixed(1)} hrs/wk',
+                                      '${cls?.displayName ?? 'Class'} • ${sub.subjectType.label}${sub.contactHoursPerWeek > 0 ? ' • ${sub.contactHoursPerWeek.toStringAsFixed(1)} hrs/wk' : ''}',
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: colorScheme.onSurfaceVariant,
@@ -466,9 +442,7 @@ class _TeachersContentState extends State<TeachersContent> {
                   controller: _searchController,
                   onChanged: (value) => setState(() => _searchQuery = value),
                   decoration: InputDecoration(
-                    hintText: isMobile
-                        ? 'Search name, subject, or code...'
-                        : 'Search teachers by name, subject, designation, or code...',
+                    hintText: 'Search teachers by name or subject...',
                     prefixIcon: Icon(
                       Icons.search_rounded,
                       color: colorScheme.onSurfaceVariant,
@@ -634,17 +608,6 @@ class _TeachersContentState extends State<TeachersContent> {
                                                   ],
                                                 ),
                                                 const SizedBox(height: 4),
-                                                Text(
-                                                  '${teacher.designation}${teacher.employeeCode != null && teacher.employeeCode!.isNotEmpty ? ' • Code: ${teacher.employeeCode}' : ''}',
-                                                  style: theme
-                                                      .textTheme.bodySmall
-                                                      ?.copyWith(
-                                                    color: colorScheme
-                                                        .onSurfaceVariant,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
-                                                ),
-                                                const SizedBox(height: 2),
                                                 Text(
                                                   assignedSubs.isEmpty
                                                       ? 'No subjects assigned'

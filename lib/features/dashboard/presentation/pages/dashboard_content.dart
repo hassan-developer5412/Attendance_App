@@ -40,7 +40,6 @@ class DashboardContent extends StatefulWidget {
 
 class _DashboardContentState extends State<DashboardContent> {
   // Async computed dashboard data.
-  int _lateCount = 0;
   Map<String, dynamic> _todayOverview = {};
   List<Map<String, int>> _weeklyStats = [];
   Map<AttendanceStatus, int> _distribution = {};
@@ -65,9 +64,6 @@ class _DashboardContentState extends State<DashboardContent> {
       final store = context.read<AttendanceStore>();
 
       // 2. Add 10-second timeout to database calls loading from SQLite immediately
-      final late = await store
-          .todayLateCount()
-          .timeout(const Duration(seconds: 10));
       final overview = await store
           .todayOverview()
           .timeout(const Duration(seconds: 10));
@@ -83,7 +79,6 @@ class _DashboardContentState extends State<DashboardContent> {
 
       if (!mounted) return;
       setState(() {
-        _lateCount = late;
         _todayOverview = overview;
         _weeklyStats = weekly;
         _distribution = dist;
@@ -346,14 +341,6 @@ class _DashboardContentState extends State<DashboardContent> {
                         width: cardWidth,
                       ),
                       _buildStatCard(
-                        icon: Icons.menu_book_rounded,
-                        label: 'Total Subjects',
-                        value: '${store.subjectCount}',
-                        color: Colors.brown,
-                        theme: theme,
-                        width: cardWidth,
-                      ),
-                      _buildStatCard(
                         icon: Icons.check_circle_outline_rounded,
                         label: 'Today\'s Attendance',
                         value: todayTotal > 0
@@ -363,14 +350,6 @@ class _DashboardContentState extends State<DashboardContent> {
                             ? '$todayPresent of $todayTotal marked'
                             : 'No records today',
                         color: todayRate >= 75 ? Colors.green : Colors.orange,
-                        theme: theme,
-                        width: cardWidth,
-                      ),
-                      _buildStatCard(
-                        icon: Icons.schedule_rounded,
-                        label: 'Late Today',
-                        value: '$_lateCount',
-                        color: Colors.amber.shade800,
                         theme: theme,
                         width: cardWidth,
                       ),

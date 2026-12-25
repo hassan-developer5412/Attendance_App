@@ -21,7 +21,6 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
-import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/widgets/portal_shared_widgets.dart';
@@ -730,9 +729,9 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _nameController;
+  late final TextEditingController _subjectController;
   late final TextEditingController _reasonController;
 
-  String _leaveType = 'Sick Leave';
   DateTime _startDate = DateTime.now();
   DateTime _endDate = DateTime.now();
 
@@ -741,24 +740,18 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
   Uint8List? _attachedFileBytes;
   bool _isUploadingAttachment = false;
 
-  static const _leaveTypes = [
-    'Sick Leave',
-    'Medical Leave',
-    'Casual Leave',
-    'Personal Leave',
-    'Emergency Leave',
-  ];
-
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.studentName);
+    _subjectController = TextEditingController();
     _reasonController = TextEditingController();
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _subjectController.dispose();
     _reasonController.dispose();
     super.dispose();
   }
@@ -864,7 +857,7 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
       _LeaveApplicationFormData(
         studentName: _nameController.text.trim(),
         studentId: widget.studentId,
-        leaveType: _leaveType,
+        leaveType: _subjectController.text.trim(),
         startDate: _startDate,
         endDate: _endDate,
         reason: _reasonController.text.trim(),
@@ -938,25 +931,17 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               ),
               const SizedBox(height: 14),
 
-              // Leave Type
-              AppDropdownButtonFormField<String>(
-                initialValue: _leaveType,
-                isExpanded: true,
+              // Leave Subject
+              TextFormField(
+                controller: _subjectController,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
-                  labelText: 'Leave Type',
-                  prefixIcon: Icon(Icons.category_outlined),
+                  labelText: 'Leave Subject',
+                  hintText: 'e.g., Medical emergency, Family function',
+                  prefixIcon: Icon(Icons.subject_rounded),
                 ),
-                items: _leaveTypes
-                    .map(
-                      (t) => DropdownMenuItem(
-                        value: t,
-                        child: Text(t, overflow: TextOverflow.ellipsis),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _leaveType = val);
-                },
+                validator: (val) =>
+                    val == null || val.trim().isEmpty ? 'Required' : null,
               ),
               const SizedBox(height: 14),
 

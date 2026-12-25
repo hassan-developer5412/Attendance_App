@@ -180,6 +180,38 @@ void main() {
       );
     });
 
+    test('insert allows two slots with empty roomName on same day and period', () async {
+      await repository.insert(TimetableSlot(
+        id: 'slot_empty_1',
+        instituteId: AppConstants.defaultInstituteId,
+        classId: 'class_cit_1',
+        subjectId: 'sub_math',
+        teacherId: 'teacher_t1',
+        roomName: '',
+        dayOfWeek: 2, // Tuesday
+        periodSlot: 4,
+        startTime: '12:00',
+        endTime: '12:50',
+      ));
+
+      final second = await repository.insert(TimetableSlot(
+        id: 'slot_empty_2',
+        instituteId: AppConstants.defaultInstituteId,
+        classId: 'class_lt_1',
+        subjectId: 'sub_leather',
+        teacherId: 'teacher_t2',
+        roomName: '',
+        dayOfWeek: 2, // Tuesday
+        periodSlot: 4,
+        startTime: '12:00',
+        endTime: '12:50',
+      ));
+
+      expect(second.id, 'slot_empty_2');
+      final all = await repository.getAll();
+      expect(all.length, 2);
+    });
+
     test('update allows editing self without self-conflict', () async {
       final slot = await repository.insert(TimetableSlot(
         id: 'slot_1',

@@ -494,7 +494,7 @@ class _ReportsContentState extends State<ReportsContent>
                     ),
                   ),
                   Text(
-                    'Roll: ${selectedStudent.rollNumber}${selectedStudent.registrationNo != null ? ' • Reg: ${selectedStudent.registrationNo}' : ''}',
+                    'Roll: ${selectedStudent.rollNumber}',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -748,7 +748,7 @@ class _ReportsContentState extends State<ReportsContent>
         : (_subjectReportClassId != null
             ? instituteStore.subjectsForClassAndYear(
                 _subjectReportClassId!, _subjectReportYear)
-            : <Subject>[]);
+            : instituteStore.subjects);
     final subjectItems = _dedupeItems<String>(
       subjectSource
           .map(
@@ -887,13 +887,28 @@ class _ReportsContentState extends State<ReportsContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Subject',
-                          hintText: 'Select a class first',
+                          hintText: 'Select a subject',
                           prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
                         items: subjectItems,
                         onChanged: (val) {
                           if (val == null) return;
-                          setState(() => _subjectReportSubjectId = val);
+                          setState(() {
+                            _subjectReportSubjectId = val;
+                            // Auto-inherit class/department/year from the selected subject.
+                            final subject = instituteStore.subjectById(val);
+                            if (subject != null && subject.classId.isNotEmpty) {
+                              final cls =
+                                  instituteStore.classById(subject.classId);
+                              if (cls != null) {
+                                _subjectReportClassId = cls.id;
+                                _subjectReportDeptId = cls.departmentId;
+                                if (cls.currentYear.isNotEmpty) {
+                                  _subjectReportYear = cls.currentYear;
+                                }
+                              }
+                            }
+                          });
                           _loadSubjectReport(val);
                         },
                       ),

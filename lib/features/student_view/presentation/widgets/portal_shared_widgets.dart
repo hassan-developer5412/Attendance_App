@@ -735,12 +735,13 @@ class _PortalWeeklyTimetableSectionState
                 style: theme.textTheme.bodySmall,
                 preventWrap: true,
               ),
-              _metaItem(
-                icon: Icons.room_outlined,
-                text: slot.roomName,
-                color: colorScheme.onSurfaceVariant,
-                style: theme.textTheme.bodySmall,
-              ),
+              if (slot.roomName.trim().isNotEmpty)
+                _metaItem(
+                  icon: Icons.room_outlined,
+                  text: slot.roomName,
+                  color: colorScheme.onSurfaceVariant,
+                  style: theme.textTheme.bodySmall,
+                ),
               if (teacherLabel != null && teacherLabel.isNotEmpty)
                 _metaItem(
                   icon: Icons.person_outline_rounded,
@@ -968,12 +969,13 @@ class _PortalWeeklyTimetableSectionState
                         style: theme.textTheme.bodySmall,
                         preventWrap: true,
                       ),
-                      _metaItem(
-                        icon: Icons.room_outlined,
-                        text: slot.roomName,
-                        color: colorScheme.onSurfaceVariant,
-                        style: theme.textTheme.bodySmall,
-                      ),
+                      if (slot.roomName.trim().isNotEmpty)
+                        _metaItem(
+                          icon: Icons.room_outlined,
+                          text: slot.roomName,
+                          color: colorScheme.onSurfaceVariant,
+                          style: theme.textTheme.bodySmall,
+                        ),
                       if (teacherLabel != null && teacherLabel.isNotEmpty)
                         _metaItem(
                           icon: Icons.person_outline_rounded,

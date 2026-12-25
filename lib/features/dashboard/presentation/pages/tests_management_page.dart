@@ -1077,8 +1077,21 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                           ),
                         ),
                       ],
-                      onChanged: (val) =>
-                          setState(() => _filterSubjectId = val),
+                      onChanged: (val) {
+                        setState(() {
+                          _filterSubjectId = val;
+                          // Auto-inherit class from subject when it differs from the current filter class.
+                          if (val != null) {
+                            final subject =
+                                instituteStore.subjectById(val);
+                            if (subject != null &&
+                                subject.classId.isNotEmpty &&
+                                subject.classId != _filterClassId) {
+                              _filterClassId = subject.classId;
+                            }
+                          }
+                        });
+                      },
                     );
 
                     final typeChips = Wrap(

@@ -111,7 +111,7 @@ void main() {
       expect(result!.user.username, equals('student1'));
     });
 
-    test('authenticates by employee ID', () async {
+    test('does not authenticate by employee ID', () async {
       await insertUser(
         username: 'jdoe',
         password: 'Pass123!',
@@ -119,8 +119,7 @@ void main() {
       );
 
       final result = await repo.authenticate('EMP-10042', 'Pass123!');
-      expect(result, isNotNull);
-      expect(result!.user.username, equals('jdoe'));
+      expect(result, isNull);
     });
 
     test('rejects wrong password', () async {

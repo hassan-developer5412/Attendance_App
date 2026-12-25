@@ -328,6 +328,12 @@ void main() {
       expect(find.text('Attach Doctor Note'), findsNothing);
       expect(find.text('Attach Prescription'), findsNothing);
 
+      // Enter Leave Subject
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Leave Subject'),
+        'High fever',
+      );
+
       // Enter Reason
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Reason for Leave'),

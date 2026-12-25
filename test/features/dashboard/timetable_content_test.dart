@@ -443,10 +443,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Only allowed modes visible; no Add Slot button.
+      // Only allowed modes visible; no Add Slot button or Room mode.
       expect(find.byKey(const ValueKey('timetable_mode_mySchedule')), findsOneWidget);
       expect(find.byKey(const ValueKey('timetable_mode_byClass')), findsOneWidget);
-      expect(find.byKey(const ValueKey('timetable_mode_room')), findsOneWidget);
+      expect(find.byKey(const ValueKey('timetable_mode_room')), findsNothing);
       expect(find.byKey(const ValueKey('timetable_mode_byTeacher')), findsNothing);
       expect(find.byKey(const ValueKey('timetable_mode_live')), findsNothing);
       expect(find.byKey(const ValueKey('add_timetable_slot_button')), findsNothing);
@@ -469,9 +469,9 @@ void main() {
       expect(navigatedSubject, citSub.id);
       expect(navigatedPeriod, slotCitTheory.periodSlot);
 
-      // Tapping a read-only slot opens detail sheet with Mark Attendance.
+      // Tapping a read-only lab slot opens detail sheet with Mark Attendance.
       navigatedClass = null;
-      await tester.tap(find.text('Comp Lab A').first);
+      await tester.tap(find.text('LAB').first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('sheet_mark_attendance_button')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('sheet_mark_attendance_button')));
@@ -530,7 +530,7 @@ void main() {
       expect(find.text(ltClass.displayName), findsNothing);
 
       // Edit own-department slot -> preserves original instituteId & sessionId.
-      await tester.tap(find.text('Room 4').first);
+      await tester.tap(find.text('Data Structures').first);
       await tester.pumpAndSettle();
       expect(find.text('Edit Timetable Slot'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
@@ -542,10 +542,10 @@ void main() {
       // Switch to Teacher mode: Alice also teaches LT slot in another department.
       await tester.tap(find.byKey(const ValueKey('timetable_mode_byTeacher')));
       await tester.pumpAndSettle();
-      expect(find.text('Room 9'), findsOneWidget);
+      expect(find.text('Leather Chemistry'), findsOneWidget);
 
       // Tapping the cross-department slot MUST open read-only sheet (no Edit/Delete).
-      await tester.tap(find.text('Room 9'));
+      await tester.tap(find.text('Leather Chemistry'));
       await tester.pumpAndSettle();
       expect(find.text('Edit Timetable Slot'), findsNothing);
       expect(find.text('Delete'), findsNothing);
@@ -555,7 +555,7 @@ void main() {
   );
 
   testWidgets(
-    'Lab In-Charge lands on Lab / Room with Labs Only enabled and utilization badge',
+    'Lab In-Charge lands on Today Live with Labs Only enabled',
     (tester) async {
       setViewport(tester, const Size(1280, 800));
       final role = Role(
@@ -598,8 +598,6 @@ void main() {
         find.byKey(const ValueKey('labs_only_filter_chip')),
       );
       expect(labsChip.selected, isTrue);
-      expect(find.text('1 / 42 slots occupied'), findsOneWidget);
-      expect(find.text('Comp Lab A'), findsWidgets);
       expect(find.byKey(const ValueKey('add_timetable_slot_button')), findsNothing);
       expect(find.text('LAB'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -649,30 +647,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Defaults to Today Live matrix with Classes / Rooms toggles.
-      expect(find.byKey(const ValueKey('live_toggle_classes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('live_toggle_rooms')), findsOneWidget);
+      // Defaults to Today Live matrix with Labs Only filter chip (no Room toggle).
+      expect(find.byKey(const ValueKey('labs_only_filter_chip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('live_toggle_rooms')), findsNothing);
+      expect(find.byKey(const ValueKey('timetable_mode_room')), findsNothing);
       expect(find.byKey(const ValueKey('add_timetable_slot_button')), findsOneWidget);
       expect(find.text(citClass.displayName), findsWidgets);
       expect(find.text(ltClass.displayName), findsWidgets);
 
-      // Toggle to Rooms / Labs rows.
-      await tester.tap(find.byKey(const ValueKey('live_toggle_rooms')));
-      await tester.pumpAndSettle();
-      expect(find.text('Comp Lab A'), findsWidgets);
-
       // Switch modes freely.
       await tester.tap(find.byKey(const ValueKey('timetable_mode_byClass')));
       await tester.pumpAndSettle();
-      expect(find.text('Room 4'), findsWidgets);
+      expect(find.text('Data Structures'), findsWidgets);
 
       await tester.tap(find.byKey(const ValueKey('timetable_mode_byTeacher')));
       await tester.pumpAndSettle();
       expect(find.text(citClass.displayName), findsWidgets);
-
-      await tester.tap(find.byKey(const ValueKey('timetable_mode_room')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('labs_only_filter_chip')), findsOneWidget);
 
       // Open Add Slot dialog and confirm live conflict warning appears when
       // selecting an already-booked slot.
@@ -728,7 +718,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      for (final mode in ['byClass', 'byTeacher', 'room', 'live']) {
+      for (final mode in ['byClass', 'byTeacher', 'live']) {
         await tester.tap(find.byKey(ValueKey('timetable_mode_$mode')));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'Overflow in $mode');

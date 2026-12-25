@@ -9,7 +9,6 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
-import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 /// Leave management page backed by the database.
 class LeaveContent extends StatefulWidget {
@@ -376,28 +375,23 @@ class _ApplyLeaveDialog extends StatefulWidget {
 class _ApplyLeaveDialogState extends State<_ApplyLeaveDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _subjectController;
   late final TextEditingController _reasonController;
-  String _leaveType = 'Sick Leave';
   DateTime _startDate = DateTime.now();
   DateTime _endDate = DateTime.now();
-
-  static const _leaveTypes = [
-    'Sick Leave',
-    'Casual Leave',
-    'Personal Leave',
-    'Emergency Leave',
-  ];
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.defaultRequesterName);
+    _subjectController = TextEditingController();
     _reasonController = TextEditingController();
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _subjectController.dispose();
     _reasonController.dispose();
     super.dispose();
   }
@@ -425,7 +419,7 @@ class _ApplyLeaveDialogState extends State<_ApplyLeaveDialog> {
     Navigator.of(context).pop(
       _ApplyLeaveResult(
         requesterName: _nameController.text,
-        leaveType: _leaveType,
+        leaveType: _subjectController.text.trim(),
         startDate: _startDate,
         endDate: _endDate,
         reason: _reasonController.text,
@@ -460,17 +454,17 @@ class _ApplyLeaveDialogState extends State<_ApplyLeaveDialog> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  AppDropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _leaveType,
-                    decoration: const InputDecoration(labelText: 'Leave type'),
-                    items: _leaveTypes
-                        .map((t) => DropdownMenuItem(
-                            value: t,
-                            child: Text(t, overflow: TextOverflow.ellipsis)))
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) _leaveType = value;
+                  TextFormField(
+                    controller: _subjectController,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Leave Subject',
+                      hintText: 'e.g., Medical emergency, Family function',
+                      prefixIcon: Icon(Icons.subject_rounded),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return 'Required';
+                      return null;
                     },
                   ),
                   const SizedBox(height: 12),

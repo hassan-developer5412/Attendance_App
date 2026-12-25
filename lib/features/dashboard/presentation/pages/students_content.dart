@@ -50,8 +50,6 @@ class _StudentsContentState extends State<StudentsContent> {
           (student) =>
               student.name.toLowerCase().contains(query) ||
               student.rollNumber.toLowerCase().contains(query) ||
-              (student.registrationNo ?? '').toLowerCase().contains(query) ||
-              (student.fatherName.toLowerCase().contains(query)) ||
               store.classLabel(student.classId).toLowerCase().contains(query) ||
               student.currentYear.toLowerCase().contains(query),
         )
@@ -252,9 +250,7 @@ class _StudentsContentState extends State<StudentsContent> {
                       onChanged: (value) =>
                           setState(() => _searchQuery = value),
                       decoration: InputDecoration(
-                        hintText: isMobile
-                            ? 'Search name, roll no, or reg...'
-                            : 'Search by name, roll number, registration, or year...',
+                        hintText: 'Search by name, roll number, or year...',
                         prefixIcon: Icon(
                           Icons.search_rounded,
                           color: colorScheme.onSurfaceVariant,
@@ -443,7 +439,7 @@ class _StudentsContentState extends State<StudentsContent> {
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}${student.fatherName.isNotEmpty ? ' • S/O: ${student.fatherName}' : ''}',
+                                                'Roll: ${student.rollNumber}',
                                                 style: theme.textTheme.bodySmall
                                                     ?.copyWith(
                                                   color: colorScheme

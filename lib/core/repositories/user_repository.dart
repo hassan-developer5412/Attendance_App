@@ -89,7 +89,7 @@ class UserRepository {
 
   /// Authenticates [identifier]/[password] against the local SQLite store.
   ///
-  /// [identifier] may be a username, roll number, or employee ID.
+  /// [identifier] may be a username or roll number.
   ///
   /// Supports two hash formats:
   ///  * legacy SHA-256 (64 hex characters) — on a successful match the hash
@@ -106,10 +106,8 @@ class UserRepository {
     final db = await _dbHelper.database;
     final rows = await db.query(
       'users',
-      where:
-          '(username = ? OR roll_no = ? OR employee_id = ?) AND is_deleted = 0',
+      where: '(username = ? OR roll_no = ?) AND is_deleted = 0',
       whereArgs: [
-        identifier.trim(),
         identifier.trim(),
         identifier.trim(),
       ],

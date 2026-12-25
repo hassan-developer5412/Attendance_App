@@ -72,7 +72,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
       return user.displayName.toLowerCase().contains(q) ||
           user.username.toLowerCase().contains(q) ||
           (user.rollNo ?? '').toLowerCase().contains(q) ||
-          (user.employeeId ?? '').toLowerCase().contains(q) ||
           user.email.toLowerCase().contains(q);
     }).toList();
   }
@@ -143,7 +142,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final usernameController = TextEditingController();
     final displayNameController = TextEditingController();
     final rollNoController = TextEditingController();
-    final employeeIdController = TextEditingController();
     final passwordController = TextEditingController(text: 'Welcome@123');
     final emailController = TextEditingController();
 
@@ -279,7 +277,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           ),
                           const SizedBox(height: 14),
 
-                          // Roll No or Employee ID based on role
+                          // Roll No for students
                           if (isStudent) ...[
                             TextFormField(
                               controller: rollNoController,
@@ -311,23 +309,24 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                     ),
                                   )
                                   .toList(),
-                              onChanged: (val) =>
-                                  setDialogState(() => selectedClassId = val),
+                              onChanged: (val) {
+                                setDialogState(() {
+                                  selectedClassId = val;
+                                  if (val != null) {
+                                    final cls = instituteStore.classById(val);
+                                    if (cls?.departmentId != null) {
+                                      selectedDeptId = cls!.departmentId;
+                                    }
+                                  }
+                                });
+                              },
                             ),
                             const SizedBox(height: 14),
                           ],
 
                           if (isTeacherOrStaff) ...[
-                            TextFormField(
-                              controller: employeeIdController,
-                              decoration: const InputDecoration(
-                                labelText: 'Employee ID / Faculty Code',
-                                hintText: 'e.g. FAC-CIT-01',
-                                prefixIcon: Icon(Icons.work_outline_rounded),
-                              ),
-                            ),
-                            const SizedBox(height: 14),
                             AppDropdownButtonFormField<String>(
+                              key: ValueKey('create_user_dept_$selectedDeptId'),
                               initialValue: selectedDeptId,
                               isExpanded: true,
                               decoration: const InputDecoration(
@@ -372,8 +371,17 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                     ),
                                   ),
                                 ],
-                                onChanged: (val) =>
-                                    setDialogState(() => selectedClassId = val),
+                                onChanged: (val) {
+                                  setDialogState(() {
+                                    selectedClassId = val;
+                                    if (val != null) {
+                                      final cls = instituteStore.classById(val);
+                                      if (cls?.departmentId != null) {
+                                        selectedDeptId = cls!.departmentId;
+                                      }
+                                    }
+                                  });
+                                },
                               ),
                               const SizedBox(height: 14),
                             ],
@@ -452,7 +460,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                         password: passwordController.text,
                         role: effectiveRole,
                         rollNo: rollNoController.text.trim(),
-                        employeeId: employeeIdController.text.trim(),
+                        employeeId: null,
                         departmentId: selectedDeptId,
                         classId: selectedClassId,
                         email: emailController.text.trim(),
@@ -980,8 +988,18 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             ),
                           ),
                         ],
-                        onChanged: (val) =>
-                            setDialogState(() => selectedClassId = val),
+                        onChanged: (val) {
+                          setDialogState(() {
+                            selectedClassId = val;
+                            if (val != null) {
+                              final cls = instituteStore.classById(val);
+                              if (cls?.departmentId != null) {
+                                selectedDeptId = cls!.departmentId;
+                                selectedDeptIds.add(cls.departmentId!);
+                              }
+                            }
+                          });
+                        },
                       ),
                     ],
                   ),
@@ -1209,9 +1227,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
             controller: _searchController,
             onChanged: (val) => setState(() => _searchQuery = val),
             decoration: InputDecoration(
-              hintText: isMobile
-                  ? 'Search name, username, roll no, or ID...'
-                  : 'Search by name, username, roll number, or employee ID...',
+              hintText: 'Search name, username, or roll no...',
               prefixIcon: const Icon(Icons.search_rounded),
               isDense: true,
               suffixIcon: _searchQuery.isNotEmpty
@@ -1514,15 +1530,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                             user.rollNo!.isNotEmpty)
                                           Text(
                                             'Roll: ${user.rollNo}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        if (user.employeeId != null &&
-                                            user.employeeId!.isNotEmpty)
-                                          Text(
-                                            'Emp ID: ${user.employeeId}',
                                             style: const TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,

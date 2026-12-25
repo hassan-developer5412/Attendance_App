@@ -708,72 +708,41 @@ class _AttendanceContentState extends State<AttendanceContent>
                     ],
                   ),
                   const SizedBox(height: 12),
-                  // Row 2: Class & Year
-                  ResponsiveFormRow(
-                    flexes: const [3, 2],
-                    children: [
-                      AppDropdownButtonFormField<String>(
-                        key: ValueKey('cls_$_selectedClassId'),
-                        initialValue: _selectedClassId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Class',
-                          hintText: 'No classes available',
-                          prefixIcon: Icon(Icons.class_outlined),
-                        ),
-                        items: availableClasses
-                            .map(
-                              (c) => DropdownMenuItem(
-                                value: c.id,
-                                child: Text(
-                                  '${c.displayName} (Sec: ${c.section})',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          setState(() {
-                            _selectedClassId = val;
-                            final cls = availableClasses
-                                .where((c) => c.id == val)
-                                .firstOrNull;
-                            if (cls != null && cls.currentYear.isNotEmpty) {
-                              _selectedYear = cls.currentYear;
-                            }
-                            _syncSubjects();
-                          });
-                        },
-                      ),
-                      AppDropdownButtonFormField<String>(
-                        key: ValueKey('yr_$_selectedYear'),
-                        initialValue: _selectedYear,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Year',
-                          prefixIcon: Icon(Icons.timeline_rounded),
-                        ),
-                        items: AcademicYears.labels
-                            .map(
-                              (y) => DropdownMenuItem(
-                                value: y,
-                                child: Text(
-                                  y,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedYear = val;
-                              _syncSubjects();
-                            });
-                          }
-                        },
-                      ),
-                    ],
+                  // Row 2: Class (year is derived automatically from the selected class)
+                  AppDropdownButtonFormField<String>(
+                    key: ValueKey('cls_$_selectedClassId'),
+                    initialValue: _selectedClassId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Class',
+                      hintText: 'No classes available',
+                      prefixIcon: Icon(Icons.class_outlined),
+                    ),
+                    items: availableClasses
+                        .map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              c.section.isNotEmpty
+                                  ? '${c.displayName} (Sec: ${c.section})'
+                                  : c.displayName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      setState(() {
+                        _selectedClassId = val;
+                        final cls = availableClasses
+                            .where((c) => c.id == val)
+                            .firstOrNull;
+                        if (cls != null && cls.currentYear.isNotEmpty) {
+                          _selectedYear = cls.currentYear;
+                        }
+                        _syncSubjects();
+                      });
+                    },
                   ),
                   const SizedBox(height: 12),
                   // Row 3: Subject & Date
@@ -786,7 +755,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Subject',
-                          hintText: 'Select a class first',
+                          hintText: 'Select a subject',
                           prefixIcon: Icon(Icons.menu_book_rounded),
                         ),
                         items: (availableSubjects.isNotEmpty
@@ -794,7 +763,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                                 : (_selectedClassId != null
                                     ? instituteStore
                                         .subjectsForClass(_selectedClassId!)
-                                    : <Subject>[]))
+                                    : instituteStore.subjects))
                             .map(
                               (s) => DropdownMenuItem(
                                 value: s.id,
@@ -806,7 +775,26 @@ class _AttendanceContentState extends State<AttendanceContent>
                             )
                             .toList(),
                         onChanged: (val) {
-                          setState(() => _selectedSubjectId = val);
+                          setState(() {
+                            _selectedSubjectId = val;
+                            // Auto-inherit class/department/session/year from the selected subject.
+                            if (val != null) {
+                              final subject = instituteStore.subjectById(val);
+                              if (subject != null &&
+                                  subject.classId.isNotEmpty) {
+                                final cls =
+                                    instituteStore.classById(subject.classId);
+                                if (cls != null) {
+                                  _selectedClassId = cls.id;
+                                  _selectedDepartmentId = cls.departmentId;
+                                  _selectedSessionId = cls.academicSessionId;
+                                  if (cls.currentYear.isNotEmpty) {
+                                    _selectedYear = cls.currentYear;
+                                  }
+                                }
+                              }
+                            }
+                          });
                           _loadAttendanceRoster();
                         },
                       ),
@@ -1146,7 +1134,7 @@ class _AttendanceContentState extends State<AttendanceContent>
                                       ),
                                     ),
                                     Text(
-                                      'Roll: ${student.rollNumber}${student.registrationNo != null ? ' • Reg: ${student.registrationNo}' : ''}',
+                                      'Roll: ${student.rollNumber}',
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: colorScheme.onSurfaceVariant,
                                       ),
@@ -1318,6 +1306,23 @@ class _AttendanceContentState extends State<AttendanceContent>
                         .toList(),
                     onChanged: (val) {
                       if (val != null) {
+                        setState(() {
+                          _historySubjectId = val;
+                          // Auto-inherit class/department/session/year from the selected subject.
+                          final subject = instituteStore.subjectById(val);
+                          if (subject != null && subject.classId.isNotEmpty) {
+                            final cls =
+                                instituteStore.classById(subject.classId);
+                            if (cls != null) {
+                              _selectedClassId = cls.id;
+                              _selectedDepartmentId = cls.departmentId;
+                              _selectedSessionId = cls.academicSessionId;
+                              if (cls.currentYear.isNotEmpty) {
+                                _selectedYear = cls.currentYear;
+                              }
+                            }
+                          }
+                        });
                         _loadHistory(val);
                       }
                     },

@@ -175,7 +175,6 @@ void main() {
       TimetableViewMode.live,
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.linkedTeacher, isNull);
     expect(config.scopedDepartmentIds, isNull);
@@ -219,7 +218,6 @@ void main() {
       TimetableViewMode.live,
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.linkedTeacher, equals(teacher));
     expect(config.canManageAny, isTrue);
@@ -263,7 +261,6 @@ void main() {
     expect(config.allowedModes, [
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.linkedTeacher, isNull);
     expect(config.scopedDepartmentIds, {deptCit});
@@ -317,7 +314,6 @@ void main() {
       TimetableViewMode.mySchedule,
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.linkedTeacher, equals(teacher));
     expect(config.showQuickAttendance, isTrue);
@@ -364,7 +360,6 @@ void main() {
     expect(config.allowedModes, [
       TimetableViewMode.mySchedule,
       TimetableViewMode.byClass,
-      TimetableViewMode.room,
     ]);
     expect(config.linkedTeacher, equals(teacher));
     expect(config.defaultLabsOnly, isFalse);
@@ -423,12 +418,11 @@ void main() {
     expect(config.allowedModes, [
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.showQuickAttendance, isFalse);
   });
 
-  test('Lab In-Charge defaults to room with defaultLabsOnly true', () {
+  test('Lab In-Charge defaults to live with defaultLabsOnly true', () {
     const userId = 'u-lab';
     final labRole = Role(
       id: 'r-lab',
@@ -460,10 +454,9 @@ void main() {
       instituteStore: _FakeInstituteStore(),
     );
 
-    expect(config.defaultMode, TimetableViewMode.room);
+    expect(config.defaultMode, TimetableViewMode.live);
     expect(config.defaultLabsOnly, isTrue);
     expect(config.allowedModes, [
-      TimetableViewMode.room,
       TimetableViewMode.live,
       TimetableViewMode.byClass,
     ]);
@@ -506,7 +499,6 @@ void main() {
       expect(config.allowedModes, [
         TimetableViewMode.byClass,
         TimetableViewMode.byTeacher,
-        TimetableViewMode.room,
       ]);
       expect(config.defaultLabsOnly, isFalse);
       expect(config.canManageAny, isFalse);
@@ -542,7 +534,6 @@ void main() {
       TimetableViewMode.live,
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.scopedDepartmentIds, isNull);
     expect(config.isDepartmentScoped, isFalse);
@@ -581,7 +572,6 @@ void main() {
     expect(config.allowedModes, [
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.scopedDepartmentIds, {deptCit});
     expect(config.isDepartmentScoped, isTrue);
@@ -640,7 +630,6 @@ void main() {
       TimetableViewMode.mySchedule,
       TimetableViewMode.byClass,
       TimetableViewMode.byTeacher,
-      TimetableViewMode.room,
     ]);
     expect(config.canManageAny, isTrue);
     expect(config.canManageClass(citClass), isTrue);

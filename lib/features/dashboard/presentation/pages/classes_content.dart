@@ -39,9 +39,7 @@ class _ClassesContentState extends State<ClassesContent> {
     if (query.isEmpty) return store.classes;
     return store.classes
         .where(
-          (item) =>
-              item.displayName.toLowerCase().contains(query) ||
-              item.room.toLowerCase().contains(query),
+          (item) => item.displayName.toLowerCase().contains(query),
         )
         .toList();
   }
@@ -186,7 +184,7 @@ class _ClassesContentState extends State<ClassesContent> {
                   controller: _searchController,
                   onChanged: (value) => setState(() => _searchQuery = value),
                   decoration: InputDecoration(
-                    hintText: 'Search classes by name or room...',
+                    hintText: 'Search classes by name...',
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: _searchQuery.isEmpty
                         ? null
@@ -303,7 +301,7 @@ class _ClassesContentState extends State<ClassesContent> {
                                 subtitle: Padding(
                                   padding: const EdgeInsets.only(top: 4),
                                   child: Text(
-                                    '${item.room} • Section: ${item.section.isNotEmpty ? item.section : "Main"} • $subjectCount subjects • $studentCount students',
+                                    '$subjectCount subjects • $studentCount students',
                                   ),
                                 ),
                                 trailing: Row(

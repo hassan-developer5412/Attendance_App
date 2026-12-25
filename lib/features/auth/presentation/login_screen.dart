@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+﻿import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -575,8 +575,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // Identifier field Ã¢â‚¬â€ accepts username, roll number, or
-                    // employee ID interchangeably.
+                    // Identifier field -- accepts email, username, or roll number.
                     Text(
                       'Email',
                       style: theme.textTheme.labelLarge?.copyWith(
