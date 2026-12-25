@@ -7396,7 +7396,6 @@ State<DashboardContent> createState() => _DashboardContentState();
 ⋮----
 class _DashboardContentState extends State<DashboardContent> {
 ⋮----
-int _lateCount = 0;
 Map<String, dynamic> _todayOverview = {};
 List<Map<String, int>> _weeklyStats = [];
 Map<AttendanceStatus, int> _distribution = {};
@@ -7533,7 +7532,6 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
-import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 ⋮----
 class LeaveContent extends StatefulWidget {
 const LeaveContent({super.key});
@@ -7580,12 +7578,10 @@ State<_ApplyLeaveDialog> createState() => _ApplyLeaveDialogState();
 class _ApplyLeaveDialogState extends State<_ApplyLeaveDialog> {
 final _formKey = GlobalKey<FormState>();
 late final TextEditingController _nameController;
+late final TextEditingController _subjectController;
 late final TextEditingController _reasonController;
-String _leaveType = 'Sick Leave';
 DateTime _startDate = DateTime.now();
 DateTime _endDate = DateTime.now();
-⋮----
-static const _leaveTypes = [
 ⋮----
 void initState() {
 ⋮----
@@ -7949,10 +7945,12 @@ class _AddSubjectDialog extends StatefulWidget {
 const _AddSubjectDialog({
     required this.teachers,
     this.defaultYear = '1st Year',
+    this.departmentId,
   });
 ⋮----
 final List<Teacher> teachers;
 final String defaultYear;
+final String? departmentId;
 ⋮----
 State<_AddSubjectDialog> createState() => _AddSubjectDialogState();
 ⋮----
@@ -8565,6 +8563,8 @@ List<DropdownMenuItem<String>> buildSubjectItems(String forClassId) {
 ⋮----
 TimeOfDay parseTime(String hhMm) {
 ⋮----
+// Auto-pre-fill teacher from the subject's teacherId (override allowed).
+⋮----
 Widget build(BuildContext context) {
 ⋮----
 Widget _buildModeSelector(
@@ -8829,8 +8829,6 @@ class _AddClassDialogState extends State<AddClassDialog> {
 final _formKey = GlobalKey<FormState>();
 late final TextEditingController _nameController;
 late final TextEditingController _programController;
-late final TextEditingController _sectionController;
-late final TextEditingController _roomController;
 ⋮----
 String? _selectedDepartmentId;
 String? _selectedSessionId;
@@ -8866,8 +8864,6 @@ late final TextEditingController _nameController;
 late final TextEditingController _emailController;
 late final TextEditingController _usernameController;
 late final TextEditingController _passwordController;
-late final TextEditingController _employeeCodeController;
-String _designation = 'Instructor';
 String? _selectedDepartmentId;
 String? _selectedClassId;
 final Set<String> _selectedSubjectIds = {};
@@ -8888,12 +8884,14 @@ const EditTeacherDialog({
     required this.subjects,
     required this.assignedSubjectIds,
     this.departments = const [],
+    this.classes = const [],
   });
 ⋮----
 final Teacher teacher;
 final List<Subject> subjects;
 final Set<String> assignedSubjectIds;
 final List<Department> departments;
+final List<SchoolClass> classes;
 ⋮----
 State<EditTeacherDialog> createState() => _EditTeacherDialogState();
 ⋮----
@@ -8903,9 +8901,8 @@ late final TextEditingController _nameController;
 late final TextEditingController _emailController;
 late final TextEditingController _usernameController;
 late final TextEditingController _passwordController;
-late final TextEditingController _employeeCodeController;
-late String _designation;
 String? _selectedDepartmentId;
+String? _selectedClassId;
 late final Set<String> _selectedSubjectIds;
 bool _obscurePassword = true;
 ⋮----
@@ -8928,8 +8925,6 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
 final _formKey = GlobalKey<FormState>();
 late final TextEditingController _nameController;
 late final TextEditingController _rollController;
-late final TextEditingController _fatherNameController;
-late final TextEditingController _regNoController;
 late String _classId;
 ⋮----
 void initState() {
@@ -8957,7 +8952,6 @@ State<PromoteStudentDialog> createState() => _PromoteStudentDialogState();
 class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
 late String _selectedClassId;
 late String _selectedYear;
-String? _selectedSessionId;
 ⋮----
 void initState() {
 ⋮----
@@ -10193,7 +10187,6 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
-import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/widgets/portal_shared_widgets.dart';
@@ -10286,17 +10279,15 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
 final _formKey = GlobalKey<FormState>();
 ⋮----
 late final TextEditingController _nameController;
+late final TextEditingController _subjectController;
 late final TextEditingController _reasonController;
 ⋮----
-String _leaveType = 'Sick Leave';
 DateTime _startDate = DateTime.now();
 DateTime _endDate = DateTime.now();
 ⋮----
 String? _attachedFileName;
 Uint8List? _attachedFileBytes;
 bool _isUploadingAttachment = false;
-⋮----
-static const _leaveTypes = [
 ⋮----
 void initState() {
 ⋮----
@@ -10769,6 +10760,10 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 ⋮----
 void main() {
+⋮----
+dayOfWeek: 2, // Tuesday
+⋮----
+dayOfWeek: 2, // Tuesday
 ⋮----
 TimetableSlot slotTemplate({
 
