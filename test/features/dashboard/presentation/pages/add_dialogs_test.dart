@@ -1,8 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
@@ -11,13 +16,14 @@ import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/subject_repository.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
-import 'package:attendance_app/features/dashboard/presentation/pages/students_content.dart';
-import 'package:attendance_app/features/dashboard/presentation/pages/teachers_content.dart';
-import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
+import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
+import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
 
 class _FakeClassRepo extends ClassRepository {
   final List<SchoolClass> items = [];
@@ -93,13 +99,13 @@ class _FakeFacultyRepo extends FacultyRepository {
   }
 
   @override
-  Future<void> update(Teacher teacher) async {
+  Future<void> update(Teacher teacher, {DatabaseExecutor? executor}) async {
     final idx = items.indexWhere((t) => t.id == teacher.id);
     if (idx >= 0) items[idx] = teacher;
   }
 
   @override
-  Future<void> softDelete(String id) async {
+  Future<void> softDelete(String id, {DatabaseExecutor? executor}) async {
     items.removeWhere((t) => t.id == id);
   }
 }
@@ -145,8 +151,27 @@ class _FakeStudentRepo extends StudentRepository {
   }
 }
 
+class _FastRefreshInstituteStore extends InstituteStore {
+  _FastRefreshInstituteStore({
+    required super.classRepository,
+    required super.facultyRepository,
+    required super.studentRepository,
+    required super.subjectRepository,
+    required super.databaseHelper,
+  });
+
+  @override
+  Future<void> init() async {}
+}
+
+class _FastRefreshUserStore extends UserStore {
+  @override
+  Future<void> loadUsers() async {}
+}
+
 class _FakeSubjectRepo extends SubjectRepository {
   final List<Subject> items = [];
+  final List<String> updatedIds = [];
 
   @override
   Future<List<Subject>> getAll({bool includeDeleted = false}) async =>
@@ -183,7 +208,8 @@ class _FakeSubjectRepo extends SubjectRepository {
   }
 
   @override
-  Future<void> update(Subject subject) async {
+  Future<void> update(Subject subject, {DatabaseExecutor? executor}) async {
+    updatedIds.add(subject.id);
     final idx = items.indexWhere((s) => s.id == subject.id);
     if (idx >= 0) items[idx] = subject;
   }
@@ -197,38 +223,67 @@ class _FakeSubjectRepo extends SubjectRepository {
 void main() {
   late InstituteStore store;
   late RBACStore rbac;
+  late Database testDb;
+  late _FakeFacultyRepo facultyRepo;
+  late _FakeSubjectRepo subjectRepo;
+  late _FakeStudentRepo studentRepo;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
 
   setUp(() async {
+    testDb = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    await FreshDatabaseCreator.createAndSeed(testDb);
+    await SchemaMigrationV9.execute(testDb);
+    await SchemaMigrationV15.execute(testDb);
+    DatabaseHelper.setTestDatabase(testDb);
     // Reset the global permission service so each test starts from a clean,
     // unauthenticated state, then populate the RBACStore with the permissions
     // required by the PermissionGuard-wrapped "Add ..." buttons.
     PermissionService.instance.reset();
     rbac = RBACStore();
 
-    final adminRole = Role(
-      id: 'rbac_admin',
-      name: 'Admin',
-      code: 'admin',
-      isInstituteWide: true,
-    );
-    PermissionService.instance.loadRoles([adminRole]);
+    final catalog = (await testDb.query('roles'))
+        .map(Role.fromMap)
+        .where((role) => !role.isDeleted)
+        .toList();
+    final adminRole = catalog.firstWhere((role) => role.code == 'admin');
+    PermissionService.instance.loadRoles(catalog);
     for (final permission in <String>[
       PermissionCodes.classManage,
       PermissionCodes.teacherCreate,
       PermissionCodes.studentCreate,
+      PermissionCodes.studentEdit,
+      PermissionCodes.userCreate,
+      PermissionCodes.userManageRoles,
     ]) {
-      PermissionService.instance.grantPermissionToRole(adminRole.id, permission);
+      PermissionService.instance.grantPermissionToRole(
+        adminRole.id,
+        permission,
+      );
     }
     PermissionService.instance.assignRoleToUser('u1', adminRole.id);
     PermissionService.instance.currentUserId = 'u1';
 
-    store = InstituteStore(
+    facultyRepo = _FakeFacultyRepo();
+    subjectRepo = _FakeSubjectRepo();
+    studentRepo = _FakeStudentRepo();
+    store = _FastRefreshInstituteStore(
       classRepository: _FakeClassRepo(),
-      facultyRepository: _FakeFacultyRepo(),
-      studentRepository: _FakeStudentRepo(),
-      subjectRepository: _FakeSubjectRepo(),
+      facultyRepository: facultyRepo,
+      studentRepository: studentRepo,
+      subjectRepository: subjectRepo,
+      databaseHelper: DatabaseHelper.forTesting(testDb),
     );
     await store.addClass(name: 'Grade 10', section: 'A', room: 'R-101');
+  });
+
+  tearDown(() async {
+    PermissionService.instance.reset();
+    DatabaseHelper.setTestDatabase(null);
+    await testDb.close();
   });
 
   Widget wrap(Widget child) {
@@ -236,9 +291,12 @@ void main() {
       value: store,
       child: ChangeNotifierProvider<RBACStore>.value(
         value: rbac,
-        child: MaterialApp(
-          theme: AppTheme.light,
-          home: Scaffold(body: child),
+        child: ChangeNotifierProvider<UserStore>(
+          create: (_) => _FastRefreshUserStore(),
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(body: child),
+          ),
         ),
       ),
     );
@@ -262,52 +320,381 @@ void main() {
     expect(find.text('Grade 7'), findsOneWidget);
   });
 
-  testWidgets('add teacher dialog opens and submits without crashing',
-      (tester) async {
-    await tester.pumpWidget(wrap(const TeachersContent()));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'UnifiedUserDialog creates a parent account with two searched children and relationships',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Add teacher'));
-    await tester.pumpAndSettle();
+      final now = DateTime.now().toUtc().toIso8601String();
+      await store.addStudent(
+        name: 'Avery Ahmed',
+        rollNumber: 'A-01',
+        classId: store.classes.first.id,
+      );
+      await store.addStudent(
+        name: 'Samira Khan',
+        rollNumber: 'B-02',
+        classId: store.classes.first.id,
+      );
+      final children = store.students;
+      await tester.runAsync(() async {
+        for (final student in children) {
+          await testDb.insert('students', {
+            'id': student.id,
+            'name': student.name,
+            'roll_number': student.rollNumber,
+            'roll_no': student.rollNumber,
+            'class_id': student.classId,
+            'created_at': now,
+            'updated_at': now,
+            'sync_status': 'SYNCED',
+          });
+        }
+        await store.init();
+      });
+      final parentRole = PermissionService.instance.roles.firstWhere(
+        (role) => role.code == 'parent',
+      );
+      final teacherRole = PermissionService.instance.roles.firstWhere(
+        (role) => role.code == 'teacher',
+      );
 
-    expect(find.byType(AddTeacherDialog), findsOneWidget);
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            key: const Key('launch-user-dialog'),
+            builder: (_) => const SizedBox(),
+          ),
+        ),
+      );
+      final dialogResult = showDialog<bool>(
+        context: tester.element(find.byKey(const Key('launch-user-dialog'))),
+        builder: (context) => UnifiedUserDialog(
+          mode: UnifiedUserEntryMode.createUser,
+          classes: store.classes,
+          departments: store.activeDepartments,
+          subjects: store.subjectsSortedByAssignment,
+          store: store,
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-        find.byKey(const Key('teacherNameField')), 'Nadia Ali');
-    await tester.enterText(
-        find.byKey(const Key('teacherEmailField')), 'nadia@gilt.edu');
-    await tester.enterText(
-        find.byKey(const Key('teacherUsernameField')), 'nadia');
-    await tester.enterText(
-        find.byKey(const Key('teacherPasswordField')), 'pass123');
+      final parentRoleChip = find.text(parentRole.name);
+      await tester.ensureVisible(parentRoleChip);
+      await tester.tap(parentRoleChip);
+      await tester.pumpAndSettle();
+      final teacherRoleChip = find.text(teacherRole.name);
+      await tester.ensureVisible(teacherRoleChip);
+      await tester.tap(teacherRoleChip);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField).at(0),
+        'Parent Account',
+      );
+      await tester.enterText(
+        find.byType(TextFormField).at(2),
+        'parent.account',
+      );
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.byKey(const Key('confirmAddButton')));
-    await tester.tap(find.byKey(const Key('confirmAddButton')));
-    await tester.pumpAndSettle();
+      expect(find.byType(ParentChildrenSection), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search students'),
+        'A-01',
+      );
+      await tester.pump();
+      final firstChild = children.firstWhere(
+        (student) => student.name == 'Avery Ahmed',
+      );
+      final firstStudent = find.byKey(
+        ValueKey('parent-child-option-${firstChild.id}'),
+      );
+      await tester.ensureVisible(firstStudent);
+      await tester.tap(firstStudent);
+      await tester.pump();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search students'),
+        'B-02',
+      );
+      await tester.pump();
+      final secondChild = children.firstWhere(
+        (student) => student.name == 'Samira Khan',
+      );
+      final secondStudent = find.byKey(
+        ValueKey('parent-child-option-${secondChild.id}'),
+      );
+      await tester.ensureVisible(secondStudent);
+      await tester.tap(secondStudent);
+      await tester.pump();
 
-    expect(find.text('Teacher added'), findsOneWidget);
-    expect(find.text('Nadia Ali'), findsOneWidget);
+      final firstRelationship = find.byKey(
+        ValueKey('parent-relationship-${firstChild.id}'),
+      );
+      await tester.ensureVisible(firstRelationship);
+      await tester.tap(firstRelationship);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mother').last);
+      await tester.pumpAndSettle();
+      final secondRelationship = find.byKey(
+        ValueKey('parent-relationship-${secondChild.id}'),
+      );
+      await tester.ensureVisible(secondRelationship);
+      await tester.tap(secondRelationship);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Father').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Create'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 2)),
+      );
+      await tester.pumpAndSettle();
+      expect(await dialogResult, isTrue);
+
+      final accountsResult = await tester.runAsync(
+        () => testDb.query(
+          'users',
+          where: 'username = ?',
+          whereArgs: ['parent.account'],
+        ),
+      );
+      expect(accountsResult, isNotNull);
+      final accounts = accountsResult!;
+      expect(accounts, hasLength(1));
+      final linksResult = await tester.runAsync(
+        () => testDb.query(
+          'parents',
+          where: 'user_id = ? AND is_deleted = 0',
+          whereArgs: [accounts.single['id']],
+        ),
+      );
+      expect(linksResult, isNotNull);
+      final links = linksResult!;
+      expect(links, hasLength(2));
+      expect(
+        links.map((row) => row['relationship']),
+        containsAll(['Father', 'Mother']),
+      );
+    },
+  );
+
+  testWidgets(
+    'UnifiedUserDialog links a searched existing unlinked student for a new login',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await store.addStudent(
+        name: 'Existing Student',
+        rollNumber: 'E-10',
+        classId: store.classes.first.id,
+      );
+      final student = store.students.single;
+      await tester.runAsync(() async {
+        await testDb.insert('students', {
+          'id': student.id,
+          'name': student.name,
+          'roll_number': student.rollNumber,
+          'roll_no': student.rollNumber,
+          'class_id': student.classId,
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'sync_status': 'SYNCED',
+        });
+      });
+
+      final studentRole = PermissionService.instance.roles.firstWhere(
+        (role) => role.code == 'student',
+      );
+      final teacherRole = PermissionService.instance.roles.firstWhere(
+        (role) => role.code == 'teacher',
+      );
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            key: const Key('launch-student-dialog'),
+            builder: (_) => const SizedBox(),
+          ),
+        ),
+      );
+      final dialogResult = showDialog<bool>(
+        context: tester.element(find.byKey(const Key('launch-student-dialog'))),
+        builder: (context) => UnifiedUserDialog(
+          mode: UnifiedUserEntryMode.createUser,
+          classes: store.classes,
+          departments: store.activeDepartments,
+          subjects: store.subjectsSortedByAssignment,
+          store: store,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final studentRoleChip = find.text(studentRole.name);
+      await tester.ensureVisible(studentRoleChip);
+      await tester.tap(studentRoleChip);
+      await tester.pumpAndSettle();
+      final teacherRoleChip = find.text(teacherRole.name);
+      await tester.ensureVisible(teacherRoleChip);
+      await tester.tap(teacherRoleChip);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create login account'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentAccountLinkSection), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('link-existing-student-choice')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find unlinked student'),
+        'E-10',
+      );
+      await tester.pump();
+      final studentOption = find.byKey(
+        ValueKey('unlinked-student-${student.id}'),
+      );
+      await tester.ensureVisible(studentOption);
+      await tester.tap(studentOption);
+      await tester.pump();
+
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(find.byType(TextFormField).first)
+            .controller!
+            .text,
+        'Existing Student',
+      );
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(find.text('Existing Student'), findsOneWidget);
+      await tester.tap(find.text('Create'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(seconds: 2)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(UnifiedUserDialog), findsNothing);
+      expect(await dialogResult, isTrue);
+
+      final userId = await tester.runAsync(() async {
+        final users = await testDb.query(
+          'users',
+          where: 'username = ?',
+          whereArgs: ['E-10'],
+        );
+        expect(users, hasLength(1));
+        return users.single['id']! as String;
+      });
+      expect(userId, isNotNull);
+      final linkedStudent = await tester.runAsync(
+        () =>
+            testDb.query('students', where: 'id = ?', whereArgs: [student.id]),
+      );
+      expect(linkedStudent?.single['user_id'], userId);
+    },
+  );
+
+  test('teacher subject updates only changed assignments', () async {
+    final unchanged = await store.addSubject(
+      name: 'Math',
+      code: 'MATH',
+      teacherName: 'Nadia Ali',
+      classId: 'class-1',
+    );
+    final changed = await store.addSubject(
+      name: 'Science',
+      code: 'SCI',
+      teacherName: 'Other Teacher',
+      classId: 'class-1',
+    );
+    await store.addTeacher(
+      name: 'Nadia Ali',
+      email: '',
+      username: '',
+      password: '',
+      subjectIds: [unchanged.id],
+    );
+    final teacher = store.teachers.first;
+    subjectRepo.updatedIds.clear();
+
+    await store.updateTeacher(
+      id: teacher.id,
+      name: 'Nadia Ali',
+      email: '',
+      username: '',
+      password: '',
+      subjectIds: [unchanged.id, changed.id],
+    );
+
+    expect(subjectRepo.updatedIds, [changed.id]);
+    expect(
+      subjectRepo.items
+          .singleWhere((subject) => subject.id == unchanged.id)
+          .teacherId,
+      teacher.id,
+    );
+    expect(
+      subjectRepo.items
+          .singleWhere((subject) => subject.id == changed.id)
+          .teacherName,
+      'Nadia Ali',
+    );
   });
 
-  testWidgets('add student dialog opens and submits without crashing',
-      (tester) async {
-    await tester.pumpWidget(wrap(const StudentsContent()));
-    await tester.pumpAndSettle();
+  for (final mode in UnifiedUserEntryMode.values) {
+    for (final width in <double>[360, 1280]) {
+      testWidgets(
+        '${mode.name} preset renders at ${width.toInt()} dp without overflow',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Add student'));
-    await tester.pumpAndSettle();
+          await tester.pumpWidget(
+            wrap(
+              Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) => UnifiedUserDialog(
+                      mode: mode,
+                      classes: store.classes,
+                      departments: store.activeDepartments,
+                      subjects: store.subjectsSortedByAssignment,
+                      store: store,
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          );
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
 
-    expect(find.byType(AddStudentDialog), findsOneWidget);
-
-    await tester.enterText(
-        find.byKey(const Key('studentNameField')), 'Bilal Hussain');
-    await tester.enterText(find.byKey(const Key('studentRollField')), '09A-99');
-
-    await tester.ensureVisible(find.byKey(const Key('confirmAddButton')));
-    await tester.tap(find.byKey(const Key('confirmAddButton')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Student added'), findsOneWidget);
-    expect(find.text('Bilal Hussain'), findsOneWidget);
-  });
+          expect(find.byType(UnifiedUserDialog), findsOneWidget);
+          expect(
+            find.text(switch (mode) {
+              UnifiedUserEntryMode.createUser => 'Create User Account',
+              UnifiedUserEntryMode.addTeacher => 'Add Teacher',
+              UnifiedUserEntryMode.addStudent => 'Add Student',
+            }),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
 }

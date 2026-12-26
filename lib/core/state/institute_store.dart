@@ -4,13 +4,17 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/parent_link.dart';
 import 'package:attendance_app/core/repositories/academic_session_repository.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
 import 'package:attendance_app/core/repositories/department_repository.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
+import 'package:attendance_app/core/repositories/parent_link_repository.dart';
 import 'package:attendance_app/core/repositories/subject_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 
 /// Directory of departments, sessions, classes, teachers, students, and
 /// subjects backed by SQLite repositories.
@@ -21,22 +25,25 @@ class InstituteStore extends ChangeNotifier {
     ClassRepository? classRepository,
     FacultyRepository? facultyRepository,
     StudentRepository? studentRepository,
+    ParentLinkRepository? parentLinkRepository,
     SubjectRepository? subjectRepository,
     DepartmentRepository? departmentRepository,
     AcademicSessionRepository? academicSessionRepository,
     DatabaseHelper? databaseHelper,
-  })  : _classRepository = classRepository ?? ClassRepository(),
-        _facultyRepository = facultyRepository ?? FacultyRepository(),
-        _studentRepository = studentRepository ?? StudentRepository(),
-        _subjectRepository = subjectRepository ?? SubjectRepository(),
-        _departmentRepository = departmentRepository ?? DepartmentRepository(),
-        _academicSessionRepository =
-            academicSessionRepository ?? AcademicSessionRepository(),
-        _databaseHelper = databaseHelper ?? DatabaseHelper.instance;
+  }) : _classRepository = classRepository ?? ClassRepository(),
+       _facultyRepository = facultyRepository ?? FacultyRepository(),
+       _studentRepository = studentRepository ?? StudentRepository(),
+       _parentLinkRepository = parentLinkRepository ?? ParentLinkRepository(),
+       _subjectRepository = subjectRepository ?? SubjectRepository(),
+       _departmentRepository = departmentRepository ?? DepartmentRepository(),
+       _academicSessionRepository =
+           academicSessionRepository ?? AcademicSessionRepository(),
+       _databaseHelper = databaseHelper ?? DatabaseHelper.instance;
 
   final ClassRepository _classRepository;
   final FacultyRepository _facultyRepository;
   final StudentRepository _studentRepository;
+  final ParentLinkRepository _parentLinkRepository;
   final SubjectRepository _subjectRepository;
   final DepartmentRepository _departmentRepository;
   final AcademicSessionRepository _academicSessionRepository;
@@ -47,6 +54,7 @@ class InstituteStore extends ChangeNotifier {
   final List<SchoolClass> _classes = [];
   final List<Teacher> _teachers = [];
   final List<Student> _students = [];
+  final List<ParentLink> _parentLinks = [];
   final List<Subject> _subjects = [];
 
   bool _isLoading = false;
@@ -86,9 +94,9 @@ class InstituteStore extends ChangeNotifier {
     if (depts.isEmpty) return <T>[];
     return List.unmodifiable(
       items.where((item) {
-            final d = departmentIdOf(item);
-            return d != null && depts.contains(d);
-          }).toList(),
+        final d = departmentIdOf(item);
+        return d != null && depts.contains(d);
+      }).toList(),
     );
   }
 
@@ -108,6 +116,7 @@ class InstituteStore extends ChangeNotifier {
       _scopeByDepartment(_teachers, (t) => t.departmentId);
   List<Student> get students =>
       _scopeByDepartment(_students, (s) => s.departmentId);
+  List<ParentLink> get parentLinks => List.unmodifiable(_parentLinks);
   List<Subject> get subjects =>
       _scopeByDepartment(_subjects, (s) => s.departmentId);
 
@@ -129,34 +138,36 @@ class InstituteStore extends ChangeNotifier {
 
     try {
       // 1. Departments
-      var depts = await _departmentRepository
-          .getAll()
-          .timeout(const Duration(seconds: 10));
+      var depts = await _departmentRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
       if (depts.isEmpty) {
-        final db = await _databaseHelper.database
-            .timeout(const Duration(seconds: 10));
+        final db = await _databaseHelper.database.timeout(
+          const Duration(seconds: 10),
+        );
         await MigrationHelpers.seedDepartments(db)
             .timeout(const Duration(seconds: 10));
-        depts = await _departmentRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10));
+        depts = await _departmentRepository.getAll().timeout(
+          const Duration(seconds: 10),
+        );
       }
       _departments
         ..clear()
         ..addAll(depts);
 
       // 2. Academic Sessions
-      var sessions = await _academicSessionRepository
-          .getAll()
-          .timeout(const Duration(seconds: 10));
+      var sessions = await _academicSessionRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
       if (sessions.isEmpty) {
-        final db = await _databaseHelper.database
-            .timeout(const Duration(seconds: 10));
+        final db = await _databaseHelper.database.timeout(
+          const Duration(seconds: 10),
+        );
         await MigrationHelpers.seedAcademicSessions(db)
             .timeout(const Duration(seconds: 10));
-        sessions = await _academicSessionRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10));
+        sessions = await _academicSessionRepository.getAll().timeout(
+          const Duration(seconds: 10),
+        );
       }
       _academicSessions
         ..clear()
@@ -165,30 +176,43 @@ class InstituteStore extends ChangeNotifier {
       // 3. Classes
       _classes
         ..clear()
-        ..addAll(await _classRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10)));
+        ..addAll(
+          await _classRepository.getAll().timeout(const Duration(seconds: 10)),
+        );
 
       // 4. Teachers
       _teachers
         ..clear()
-        ..addAll(await _facultyRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10)));
+        ..addAll(
+          await _facultyRepository.getAll().timeout(
+            const Duration(seconds: 10),
+          ),
+        );
 
       // 5. Students
       _students
         ..clear()
-        ..addAll(await _studentRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10)));
+        ..addAll(
+          await _studentRepository.getAll().timeout(
+            const Duration(seconds: 10),
+          ),
+        );
 
-      // 6. Subjects
+      // 6. Parent-child links
+      _parentLinks
+        ..clear()
+        ..addAll(
+          await _loadActiveParentLinks().timeout(const Duration(seconds: 10)),
+        );
+
+      // 7. Subjects
       _subjects
         ..clear()
-        ..addAll(await _subjectRepository
-            .getAll()
-            .timeout(const Duration(seconds: 10)));
+        ..addAll(
+          await _subjectRepository.getAll().timeout(
+            const Duration(seconds: 10),
+          ),
+        );
     } catch (e, stack) {
       _errorMessage = 'Failed to load institute data: $e';
       debugPrint('InstituteStore.init error: $e\n$stack');
@@ -205,6 +229,45 @@ class InstituteStore extends ChangeNotifier {
   Department? departmentById(String? id) {
     if (id == null || id.isEmpty) return null;
     return _departments.where((d) => d.id == id).firstOrNull;
+  }
+
+  Student? studentForUser(String userId, {String? legacyRollNo}) {
+    final linked = _students.where((student) => student.userId == userId);
+    if (linked.isNotEmpty) return linked.first;
+    final roll = legacyRollNo?.trim();
+    if (roll == null || roll.isEmpty) return null;
+    return _students
+        .where(
+          (student) =>
+              student.rollNumber.trim().toLowerCase() == roll.toLowerCase(),
+        )
+        .firstOrNull;
+  }
+
+  bool isAuthoritativeStudentLink(Student student, String userId) =>
+      student.userId == userId;
+
+  List<Student> childrenForParent(String userId) {
+    final studentIds = _parentLinks
+        .where((link) => link.userId == userId && !link.isDeleted)
+        .map((link) => link.studentId)
+        .toSet();
+    final children = _students
+        .where(
+          (student) => studentIds.contains(student.id) && !student.isDeleted,
+        )
+        .toList();
+    children.sort((a, b) {
+      final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return byName != 0
+          ? byName
+          : a.rollNumber.toLowerCase().compareTo(b.rollNumber.toLowerCase());
+    });
+    return List.unmodifiable(children);
+  }
+
+  Future<List<ParentLink>> _loadActiveParentLinks() async {
+    return _parentLinkRepository.getAllActive();
   }
 
   Department? departmentByCode(String? code) {
@@ -268,10 +331,11 @@ class InstituteStore extends ChangeNotifier {
   List<Subject> subjectsForClassAndYear(String classId, String year) {
     final normYear = AcademicYears.normalise(year);
     return _subjects
-        .where((s) =>
-            s.classId == classId &&
-            (s.year.isEmpty ||
-                AcademicYears.normalise(s.year) == normYear))
+        .where(
+          (s) =>
+              s.classId == classId &&
+              (s.year.isEmpty || AcademicYears.normalise(s.year) == normYear),
+        )
         .toList();
   }
 
@@ -294,10 +358,12 @@ class InstituteStore extends ChangeNotifier {
   List<Student> studentsForClassAndYear(String classId, String year) {
     final normYear = AcademicYears.normalise(year);
     return _students
-        .where((s) =>
-            s.classId == classId &&
-            (s.currentYear.isEmpty ||
-                AcademicYears.normalise(s.currentYear) == normYear))
+        .where(
+          (s) =>
+              s.classId == classId &&
+              (s.currentYear.isEmpty ||
+                  AcademicYears.normalise(s.currentYear) == normYear),
+        )
         .toList();
   }
 
@@ -452,8 +518,7 @@ class InstituteStore extends ChangeNotifier {
     String designation = 'Instructor',
     String? classId,
   }) async {
-    final selected =
-        _subjects.where((s) => subjectIds.contains(s.id)).toList();
+    final selected = _subjects.where((s) => subjectIds.contains(s.id)).toList();
     final subjectLabel = selected.isEmpty
         ? ''
         : selected.map((s) => '${s.name} (${s.code})').join(', ');
@@ -482,19 +547,36 @@ class InstituteStore extends ChangeNotifier {
   }
 
   Future<void> deleteTeacher(String id) async {
-    final teacher = _teachers.where((t) => t.id == id).firstOrNull;
-    if (teacher != null) {
-      for (final subject in _subjects) {
-        if (subject.teacherId == id ||
-            subject.teacherName == teacher.name) {
-          subject.teacherId = null;
-          subject.teacherName = 'Unassigned';
-          await _subjectRepository.update(subject);
-        }
+    final teacher = _teachers.where((item) => item.id == id).firstOrNull;
+    final affectedSubjects = _subjects
+        .where(
+          (subject) =>
+              subject.teacherId == id ||
+              (subject.teacherId == null &&
+                  teacher != null &&
+                  subject.teacherName == teacher.name),
+        )
+        .toList();
+    final db = await _databaseHelper.database;
+    await db.transaction((txn) async {
+      for (final subject in affectedSubjects) {
+        await _subjectRepository.update(
+          subject.copyWith(teacherId: null, teacherName: 'Unassigned'),
+          executor: txn,
+        );
       }
+      await _facultyRepository.softDelete(id, executor: txn);
+    });
+    SyncService.instance.schedulePush('teachers', idColumn: 'id', idValue: id);
+    for (final subject in affectedSubjects) {
+      SyncService.instance.schedulePush(
+        'subjects',
+        idColumn: 'id',
+        idValue: subject.id,
+      );
+      subject.teacherId = null;
+      subject.teacherName = 'Unassigned';
     }
-
-    await _facultyRepository.softDelete(id);
     _teachers.removeWhere((item) => item.id == id);
     notifyListeners();
   }
@@ -506,46 +588,126 @@ class InstituteStore extends ChangeNotifier {
     required String username,
     required String password,
     required List<String> subjectIds,
+    List<String>? departmentIds,
     String? departmentId,
     String? employeeCode,
     String designation = 'Instructor',
     String? classId,
   }) async {
     final teacher = _teachers.where((t) => t.id == id).firstOrNull;
-    if (teacher != null) {
-      for (final subject in _subjects) {
-        if (subject.teacherId == id ||
-            subject.teacherName == teacher.name) {
-          subject.teacherId = null;
-          subject.teacherName = 'Unassigned';
-          await _subjectRepository.update(subject);
-        }
+    if (teacher == null) {
+      throw StateError('Teacher not found: $id');
+    }
+    final selectedIds = subjectIds.toSet();
+    final currentSubjects = _subjects
+        .where(
+          (subject) =>
+              subject.teacherId == id ||
+              (subject.teacherId == null &&
+                  subject.teacherName == teacher.name),
+        )
+        .toList();
+    final currentById = {
+      for (final subject in currentSubjects) subject.id: subject,
+    };
+    final changedSubjects = <Subject>[];
+    for (final subject in currentSubjects) {
+      if (!selectedIds.contains(subject.id)) {
+        changedSubjects.add(
+          subject.copyWith(teacherId: null, teacherName: 'Unassigned'),
+        );
+      } else if (subject.teacherId != id ||
+          subject.teacherName != name.trim()) {
+        changedSubjects.add(
+          subject.copyWith(teacherId: id, teacherName: name.trim()),
+        );
       }
     }
-
-    final selected =
-        _subjects.where((s) => subjectIds.contains(s.id)).toList();
-    final subjectLabel = selected.isEmpty
-        ? ''
-        : selected.map((s) => '${s.name} (${s.code})').join(', ');
-
-    if (teacher != null) {
-      teacher.name = name.trim();
-      teacher.subject = subjectLabel;
-      teacher.email = email.trim();
-      teacher.username = username.trim();
-      teacher.password = password.trim();
-      if (departmentId != null) teacher.departmentId = departmentId;
-      if (employeeCode != null) teacher.employeeCode = employeeCode;
-      teacher.designation = designation;
-      teacher.classId = classId;
-      await _facultyRepository.update(teacher);
+    for (final subject in _subjects.where(
+      (item) =>
+          selectedIds.contains(item.id) && !currentById.containsKey(item.id),
+    )) {
+      changedSubjects.add(
+        subject.copyWith(teacherId: id, teacherName: name.trim()),
+      );
     }
 
-    for (final subject in selected) {
-      subject.teacherId = id;
-      subject.teacherName = name.trim();
-      await _subjectRepository.update(subject);
+    final subjectLabel = selectedIds.isEmpty
+        ? ''
+        : _subjects
+              .where((subject) => selectedIds.contains(subject.id))
+              .map((subject) => '${subject.name} (${subject.code})')
+              .join(', ');
+    final updatedTeacher = teacher.copyWith(
+      name: name.trim(),
+      subject: subjectLabel,
+      email: email.trim(),
+      username: username.trim(),
+      password: password.trim(),
+      departmentId: departmentIds != null
+          ? departmentIds.firstOrNull
+          : (departmentId ?? teacher.departmentId),
+      employeeCode: employeeCode ?? teacher.employeeCode,
+      designation: designation,
+      classId: classId,
+    );
+    if (departmentIds != null && departmentIds.isEmpty) {
+      updatedTeacher.departmentId = null;
+    }
+    updatedTeacher.classId = classId;
+    final scopedDepartmentIds =
+        departmentIds ??
+        (updatedTeacher.departmentId == null
+            ? <String>[]
+            : <String>[updatedTeacher.departmentId!]);
+
+    final db = await _databaseHelper.database;
+    await db.transaction((txn) async {
+      await _facultyRepository.update(updatedTeacher, executor: txn);
+      for (final subject in changedSubjects) {
+        await _subjectRepository.update(subject, executor: txn);
+      }
+      if (teacher.userId != null && departmentIds != null) {
+        await UserRoleRepository(dbHelper: _databaseHelper).setUserDepartments(
+          userId: teacher.userId!,
+          departmentIds: scopedDepartmentIds,
+          executor: txn,
+        );
+      }
+    });
+
+    teacher.name = updatedTeacher.name;
+    teacher.subject = updatedTeacher.subject;
+    teacher.email = updatedTeacher.email;
+    teacher.username = updatedTeacher.username;
+    teacher.password = updatedTeacher.password;
+    teacher.departmentId = updatedTeacher.departmentId;
+    teacher.employeeCode = updatedTeacher.employeeCode;
+    teacher.designation = updatedTeacher.designation;
+    teacher.classId = updatedTeacher.classId;
+    SyncService.instance.schedulePush('teachers', idColumn: 'id', idValue: id);
+    for (final updatedSubject in changedSubjects) {
+      final current = _subjects.firstWhere(
+        (subject) => subject.id == updatedSubject.id,
+      );
+      current.teacherId = updatedSubject.teacherId;
+      current.teacherName = updatedSubject.teacherName;
+      SyncService.instance.schedulePush(
+        'subjects',
+        idColumn: 'id',
+        idValue: updatedSubject.id,
+      );
+    }
+    if (teacher.userId != null && departmentIds != null) {
+      SyncService.instance.schedulePush(
+        'user_departments',
+        idColumn: 'user_id',
+        idValue: teacher.userId!,
+      );
+      PermissionService.instance.setUserDepartments(
+        teacher.userId!,
+        scopedDepartmentIds,
+      );
     }
 
     notifyListeners();

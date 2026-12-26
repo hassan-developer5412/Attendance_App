@@ -113,7 +113,8 @@ Widget guardPortalSection(
     rbacStore = null;
   }
 
-  final rbacActive = (rbacStore != null && rbacStore.isAuthenticated) ||
+  final rbacActive =
+      (rbacStore != null && rbacStore.isAuthenticated) ||
       PermissionService.instance.currentUserId != null;
 
   if (!rbacActive) {
@@ -129,10 +130,7 @@ Widget guardPortalSection(
 
 /// Shown when a user's active RBAC roles lack permission for a portal section.
 class PortalPermissionDeniedView extends StatelessWidget {
-  const PortalPermissionDeniedView({
-    super.key,
-    required this.sectionName,
-  });
+  const PortalPermissionDeniedView({super.key, required this.sectionName});
 
   final String sectionName;
 
@@ -243,6 +241,7 @@ class PortalStudentInfoCard extends StatelessWidget {
     this.studentClass,
     this.department,
     this.roleLabel,
+    this.studentId,
   });
 
   final String displayName;
@@ -250,6 +249,7 @@ class PortalStudentInfoCard extends StatelessWidget {
   final SchoolClass? studentClass;
   final Department? department;
   final String? roleLabel;
+  final String? studentId;
 
   @override
   Widget build(BuildContext context) {
@@ -351,14 +351,15 @@ class PortalWeeklyTimetableSection extends StatefulWidget {
     super.key,
     required this.classId,
     required this.isLinked,
-    this.unlinkedMessage =
-        'No class is linked to this account yet. Timetable will appear once linked.',
+    this.unlinkedMessage = 'No class is linked to this account yet. Timetable will appear once linked.',
     this.now,
+    this.studentId,
   });
 
   final String? classId;
   final bool isLinked;
   final String unlinkedMessage;
+  final String? studentId;
 
   /// Optional reference timestamp for deterministic display/testing.
   /// Defaults to [DateTime.now].
@@ -476,8 +477,7 @@ class _PortalWeeklyTimetableSectionState
       return const PortalEmptyStateCard(
         icon: Icons.event_note_outlined,
         title: 'No Timetable Scheduled',
-        message:
-            'No weekly class or lab slots have been published for this class yet.',
+        message: 'No weekly class or lab slots have been published for this class yet.',
       );
     }
 
@@ -659,8 +659,9 @@ class _PortalWeeklyTimetableSectionState
     final slot = occurrence.slot;
     final isNow = occurrence.isNow;
     final subject = instituteStore?.subjectById(slot.subjectId);
-    final subjectLabel =
-        subject != null ? '${subject.name} (${subject.code})' : slot.subjectId;
+    final subjectLabel = subject != null
+        ? '${subject.name} (${subject.code})'
+        : slot.subjectId;
     final teacherLabel = _resolveTeacherLabel(slot, subject, instituteStore);
     final dayLabel = isNow ? null : _nextDayLabel(slot, now);
     final accentColor = isNow ? colorScheme.primary : colorScheme.secondary;
@@ -674,9 +675,7 @@ class _PortalWeeklyTimetableSectionState
             : colorScheme.secondaryContainer.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isNow
-              ? colorScheme.primary
-              : colorScheme.outlineVariant,
+          color: isNow ? colorScheme.primary : colorScheme.outlineVariant,
           width: isNow ? 1.5 : 1,
         ),
       ),
@@ -856,8 +855,7 @@ class _PortalWeeklyTimetableSectionState
                       color: selected
                           ? colorScheme.onPrimaryContainer
                           : colorScheme.onSurfaceVariant,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       fontSize: 12,
                       height: 1.1,
                     ),
@@ -879,8 +877,9 @@ class _PortalWeeklyTimetableSectionState
     required DateTime now,
   }) {
     final subject = instituteStore?.subjectById(slot.subjectId);
-    final subjectLabel =
-        subject != null ? '${subject.name} (${subject.code})' : slot.subjectId;
+    final subjectLabel = subject != null
+        ? '${subject.name} (${subject.code})'
+        : slot.subjectId;
     final teacherLabel = _resolveTeacherLabel(slot, subject, instituteStore);
     final isNow = _isSlotNow(slot, now);
 
@@ -896,8 +895,8 @@ class _PortalWeeklyTimetableSectionState
           color: isNow
               ? colorScheme.primary
               : slot.isLab
-                  ? colorScheme.tertiary.withValues(alpha: 0.5)
-                  : colorScheme.outlineVariant,
+              ? colorScheme.tertiary.withValues(alpha: 0.5)
+              : colorScheme.outlineVariant,
           width: isNow ? 1.5 : 1,
         ),
       ),
@@ -1040,7 +1039,9 @@ class _PortalWeeklyTimetableSectionState
             ),
             maxLines: 1,
             softWrap: !preventWrap,
-            overflow: preventWrap ? TextOverflow.visible : TextOverflow.ellipsis,
+            overflow: preventWrap
+                ? TextOverflow.visible
+                : TextOverflow.ellipsis,
           ),
         ),
       ],
@@ -1055,15 +1056,16 @@ class PortalAttendanceView extends StatelessWidget {
     super.key,
     required this.logs,
     required this.isLinked,
-    this.unlinkedMessage =
-        'Account is not linked to a student record. Attendance data will appear once linked.',
+    this.unlinkedMessage = 'Account is not linked to a student record. Attendance data will appear once linked.',
     this.onRefresh,
+    this.studentId,
   });
 
   final List<Map<String, dynamic>> logs;
   final bool isLinked;
   final String unlinkedMessage;
   final Future<void> Function()? onRefresh;
+  final String? studentId;
 
   @override
   Widget build(BuildContext context) {
@@ -1094,10 +1096,12 @@ class PortalAttendanceView extends StatelessWidget {
         .where((l) => (l['status'] as String?)?.toLowerCase() == 'leave')
         .length;
     final total = logs.length;
-    final overallPct =
-        total > 0 ? ((presentCount + lateCount) / total * 100.0) : null;
-    final rateLabel =
-        overallPct != null ? '${overallPct.toStringAsFixed(1)}%' : '--%';
+    final overallPct = total > 0
+        ? ((presentCount + lateCount) / total * 100.0)
+        : null;
+    final rateLabel = overallPct != null
+        ? '${overallPct.toStringAsFixed(1)}%'
+        : '--%';
     final isOverallLow =
         overallPct != null && overallPct < kMinAttendanceThreshold;
 
@@ -1143,8 +1147,8 @@ class PortalAttendanceView extends StatelessWidget {
                           color: overallPct == null
                               ? colorScheme.onSurfaceVariant
                               : isOverallLow
-                                  ? Colors.red
-                                  : Colors.green,
+                              ? Colors.red
+                              : Colors.green,
                         ),
                       ),
                     ],
@@ -1177,8 +1181,7 @@ class PortalAttendanceView extends StatelessWidget {
             const PortalEmptyStateCard(
               icon: Icons.bar_chart_rounded,
               title: 'No Subject Attendance Yet',
-              message:
-                  'Subject-wise percentages will appear here once attendance sessions are recorded or synced.',
+              message: 'Subject-wise percentages will appear here once attendance sessions are recorded or synced.',
             )
           else
             ListView.separated(
@@ -1189,8 +1192,9 @@ class PortalAttendanceView extends StatelessWidget {
               itemBuilder: (ctx, idx) {
                 final item = subjectSummaries[idx];
                 final pctText = '${item.percentage.toStringAsFixed(1)}%';
-                final barColor =
-                    item.isBelowThreshold ? Colors.red : Colors.green;
+                final barColor = item.isBelowThreshold
+                    ? Colors.red
+                    : Colors.green;
 
                 return Card(
                   margin: EdgeInsets.zero,
@@ -1243,7 +1247,8 @@ class PortalAttendanceView extends StatelessWidget {
                           child: LinearProgressIndicator(
                             value: (item.percentage / 100.0).clamp(0.0, 1.0),
                             minHeight: 6,
-                            backgroundColor: colorScheme.surfaceContainerHighest,
+                            backgroundColor:
+                                colorScheme.surfaceContainerHighest,
                             valueColor: AlwaysStoppedAnimation<Color>(barColor),
                           ),
                         ),
@@ -1285,8 +1290,8 @@ class PortalAttendanceView extends StatelessWidget {
               separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (ctx, idx) {
                 final row = logs[idx];
-                final statusStr =
-                    (row['status'] as String? ?? 'present').toUpperCase();
+                final statusStr = (row['status'] as String? ?? 'present')
+                    .toUpperCase();
                 final date = row['session_date'] ?? row['date'] ?? '';
                 final subject = row['subject_name'] ?? 'Class Session';
                 Color statusColor = Colors.green;
@@ -1371,11 +1376,7 @@ class _LowAttendanceBadge extends StatelessWidget {
       child: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 13,
-            color: Colors.red,
-          ),
+          Icon(Icons.warning_amber_rounded, size: 13, color: Colors.red),
           SizedBox(width: 4),
           Text(
             'Below 75%',
@@ -1398,12 +1399,14 @@ class PortalNoticesView extends StatelessWidget {
     required this.audienceRole,
     this.departmentId,
     this.onRefresh,
+    this.studentId,
   });
 
   /// Audience role filter (`'student'` or `'parent'`), or `null` for managers.
   final String? audienceRole;
   final String? departmentId;
   final Future<void> Function()? onRefresh;
+  final String? studentId;
 
   @override
   Widget build(BuildContext context) {
@@ -1479,7 +1482,11 @@ class PortalNoticesView extends StatelessWidget {
           if (pinned.isNotEmpty) ...[
             Row(
               children: [
-                Icon(Icons.push_pin_rounded, size: 16, color: colorScheme.primary),
+                Icon(
+                  Icons.push_pin_rounded,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   'Pinned',
@@ -1491,13 +1498,15 @@ class PortalNoticesView extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            ...pinned.map((n) => _buildNoticeCard(
-                  context,
-                  n,
-                  theme,
-                  colorScheme,
-                  isPinnedSection: true,
-                )),
+            ...pinned.map(
+              (n) => _buildNoticeCard(
+                context,
+                n,
+                theme,
+                colorScheme,
+                isPinnedSection: true,
+              ),
+            ),
             const SizedBox(height: 20),
           ],
           if (unpinned.isNotEmpty) ...[
@@ -1509,13 +1518,15 @@ class PortalNoticesView extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            ...unpinned.map((n) => _buildNoticeCard(
-                  context,
-                  n,
-                  theme,
-                  colorScheme,
-                  isPinnedSection: false,
-                )),
+            ...unpinned.map(
+              (n) => _buildNoticeCard(
+                context,
+                n,
+                theme,
+                colorScheme,
+                isPinnedSection: false,
+              ),
+            ),
           ],
         ],
       ),
@@ -1688,49 +1699,49 @@ class PortalNoticesView extends StatelessWidget {
           child: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(notice.body, style: theme.textTheme.bodyMedium),
-              if (notice.attachmentUrl != null &&
-                  notice.attachmentUrl!.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Divider(),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.attachment_rounded,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        notice.attachmentUrl!,
-                        style: theme.textTheme.bodySmall?.copyWith(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(notice.body, style: theme.textTheme.bodyMedium),
+                  if (notice.attachmentUrl != null &&
+                      notice.attachmentUrl!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    const Divider(),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.attachment_rounded,
+                          size: 16,
                           color: theme.colorScheme.primary,
-                          decoration: TextDecoration.underline,
                         ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            notice.attachmentUrl!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              decoration: TextDecoration.underline,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
-              const SizedBox(height: 10),
-              Text(
-                'By ${notice.publishedByName ?? "Admin"} · '
-                '${DateFormat("d MMM yyyy").format(notice.createdAt.toLocal())}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'By ${notice.publishedByName ?? "Admin"} · '
+                    '${DateFormat("d MMM yyyy").format(notice.createdAt.toLocal())}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-        ),
         ),
         actions: [
           TextButton(
@@ -1746,10 +1757,7 @@ class PortalNoticesView extends StatelessWidget {
 /// Shared read-only leave request card showing status badge, date range,
 /// supporting attachment pill, and teacher/admin remarks.
 class PortalLeaveRequestCard extends StatelessWidget {
-  const PortalLeaveRequestCard({
-    super.key,
-    required this.item,
-  });
+  const PortalLeaveRequestCard({super.key, required this.item});
 
   final LeaveRequest item;
 
@@ -1786,7 +1794,9 @@ class PortalLeaveRequestCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withValues(alpha: 0.7),
+                        color: colorScheme.primaryContainer.withValues(
+                          alpha: 0.7,
+                        ),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
@@ -1825,8 +1835,8 @@ class PortalLeaveRequestCard extends StatelessWidget {
                         item.status == LeaveStatus.approved
                             ? Icons.check_circle_rounded
                             : item.status == LeaveStatus.rejected
-                                ? Icons.cancel_rounded
-                                : Icons.hourglass_top_rounded,
+                            ? Icons.cancel_rounded
+                            : Icons.hourglass_top_rounded,
                         size: 14,
                         color: statusColor,
                       ),
@@ -1891,20 +1901,23 @@ class PortalLeaveRequestCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: item.remarks != null && item.remarks!.isNotEmpty
                     ? (item.status == LeaveStatus.approved
-                        ? Colors.green.withValues(alpha: 0.08)
-                        : item.status == LeaveStatus.rejected
-                            ? Colors.red.withValues(alpha: 0.08)
-                            : colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.4))
-                    : colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                          ? Colors.green.withValues(alpha: 0.08)
+                          : item.status == LeaveStatus.rejected
+                          ? Colors.red.withValues(alpha: 0.08)
+                          : colorScheme.surfaceContainerHighest.withValues(
+                              alpha: 0.4,
+                            ))
+                    : colorScheme.surfaceContainerHighest.withValues(
+                        alpha: 0.25,
+                      ),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: item.remarks != null && item.remarks!.isNotEmpty
                       ? (item.status == LeaveStatus.approved
-                          ? Colors.green.withValues(alpha: 0.3)
-                          : item.status == LeaveStatus.rejected
-                              ? Colors.red.withValues(alpha: 0.3)
-                              : colorScheme.outlineVariant)
+                            ? Colors.green.withValues(alpha: 0.3)
+                            : item.status == LeaveStatus.rejected
+                            ? Colors.red.withValues(alpha: 0.3)
+                            : colorScheme.outlineVariant)
                       : colorScheme.outlineVariant.withValues(alpha: 0.4),
                 ),
               ),
@@ -1934,17 +1947,18 @@ class PortalLeaveRequestCard extends StatelessWidget {
                     item.remarks != null && item.remarks!.trim().isNotEmpty
                         ? item.remarks!
                         : (item.status == LeaveStatus.pending
-                            ? 'Awaiting review and remarks from faculty or administration.'
-                            : 'No remarks recorded.'),
+                              ? 'Awaiting review and remarks from faculty or administration.'
+                              : 'No remarks recorded.'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       fontStyle:
                           item.remarks == null || item.remarks!.trim().isEmpty
-                              ? FontStyle.italic
-                              : FontStyle.normal,
+                          ? FontStyle.italic
+                          : FontStyle.normal,
                       color:
-                          item.remarks != null && item.remarks!.trim().isNotEmpty
-                              ? colorScheme.onSurface
-                              : colorScheme.onSurfaceVariant,
+                          item.remarks != null &&
+                              item.remarks!.trim().isNotEmpty
+                          ? colorScheme.onSurface
+                          : colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -2053,7 +2067,11 @@ String _portalFormatTestDate(String? dateStr) {
 String _portalCountdownLabel(String? dateStr) {
   final d = _portalParseTestDate(dateStr);
   if (d == null) return '';
-  final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+  final today = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+    DateTime.now().day,
+  );
   final testDay = DateTime(d.year, d.month, d.day);
   final diff = testDay.difference(today).inDays;
   if (diff == 0) return 'Today';
@@ -2078,7 +2096,9 @@ bool _portalIsTestUrgent(String? dateStr) {
 String _portalMarksText(ScheduledTest test) {
   final parts = <String>[];
   if (test.totalMarks != null) parts.add('Total: ${test.totalMarks!.toInt()}');
-  if (test.passingMarks != null) parts.add('Passing: ${test.passingMarks!.toInt()}');
+  if (test.passingMarks != null) {
+    parts.add('Passing: ${test.passingMarks!.toInt()}');
+  }
   return parts.join(' • ');
 }
 
@@ -2119,7 +2139,11 @@ Widget? _portalStatusBadge(
         const SizedBox(width: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            fontSize: 11,
+            color: color,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ],
     ),
@@ -2192,7 +2216,9 @@ class UpcomingTestsSummaryCard extends StatelessWidget {
       elevation: 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2201,12 +2227,18 @@ class UpcomingTestsSummaryCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.event_busy_rounded, color: colorScheme.primary, size: 20),
+                Icon(
+                  Icons.event_busy_rounded,
+                  color: colorScheme.primary,
+                  size: 20,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Upcoming Tests & Exams',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 if (onViewAll != null)
@@ -2243,7 +2275,8 @@ class _PortalUpcomingTestItem extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final dateStr = _portalFormatTestDate(test.test.testDate);
-    final timeStr = test.test.startTime != null && test.test.startTime!.isNotEmpty
+    final timeStr =
+        test.test.startTime != null && test.test.startTime!.isNotEmpty
         ? test.test.startTime!
         : null;
     return Padding(
@@ -2273,12 +2306,16 @@ class _PortalUpcomingTestItem extends StatelessWidget {
               children: [
                 Text(
                   test.test.title,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
                   '$dateStr${timeStr != null ? ' • $timeStr' : ''}',
-                  style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -2294,7 +2331,11 @@ class _PortalUpcomingTestItem extends StatelessWidget {
               ),
               child: const Text(
                 'Postponed',
-                style: TextStyle(fontSize: 10, color: Colors.amber, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.amber,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ],
@@ -2337,7 +2378,8 @@ class PortalTestsAndExamsView extends StatefulWidget {
   final bool isParentView;
 
   @override
-  State<PortalTestsAndExamsView> createState() => _PortalTestsAndExamsViewState();
+  State<PortalTestsAndExamsView> createState() =>
+      _PortalTestsAndExamsViewState();
 }
 
 class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
@@ -2435,16 +2477,24 @@ class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
                 subjectId: subId,
                 subjectName: subName,
                 wellPreparedCount: list
-                    .where((a) =>
-                        a.readinessLevel == TopicReadinessLevel.wellPrepared)
+                    .where(
+                      (a) =>
+                          a.readinessLevel == TopicReadinessLevel.wellPrepared,
+                    )
                     .length,
                 partlyPreparedCount: list
-                    .where((a) =>
-                        a.readinessLevel == TopicReadinessLevel.partlyPrepared)
+                    .where(
+                      (a) =>
+                          a.readinessLevel ==
+                          TopicReadinessLevel.partlyPrepared,
+                    )
                     .length,
                 needsAttentionCount: list
-                    .where((a) =>
-                        a.readinessLevel == TopicReadinessLevel.needsAttention)
+                    .where(
+                      (a) =>
+                          a.readinessLevel ==
+                          TopicReadinessLevel.needsAttention,
+                    )
                     .length,
                 totalAssessments: list.length,
               ),
@@ -2484,14 +2534,18 @@ class _PortalTestsAndExamsViewState extends State<PortalTestsAndExamsView>
       children: [
         Text(
           'Tests & Exams',
-          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
         const SizedBox(height: 6),
         Text(
           widget.isParentView
               ? "Track your child's upcoming and past assessments."
               : 'View your scheduled tests and exams.',
-          style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
         ),
         const SizedBox(height: 14),
 
@@ -2588,7 +2642,8 @@ class _PortalTestsTabContent extends StatelessWidget {
           continue;
         }
         final isUpcoming =
-            test.testDate.compareTo(todayIso) >= 0 && test.status != TestStatus.cancelled;
+            test.testDate.compareTo(todayIso) >= 0 &&
+            test.status != TestStatus.cancelled;
         if (upcomingOnly) {
           if (!isUpcoming) {
             continue;
@@ -2606,7 +2661,9 @@ class _PortalTestsTabContent extends StatelessWidget {
         return (a.test.startTime ?? '').compareTo(b.test.startTime ?? '');
       });
     }
-    final emptyIcon = upcomingOnly ? Icons.event_outlined : Icons.history_rounded;
+    final emptyIcon = upcomingOnly
+        ? Icons.event_outlined
+        : Icons.history_rounded;
     final emptyTitle = upcomingOnly ? 'No Upcoming Tests' : 'No Past Tests';
     final emptyMessage = upcomingOnly
         ? 'There are no upcoming tests or exams scheduled for your class.'
@@ -2631,13 +2688,19 @@ class _PortalTestsTabContent extends StatelessWidget {
             final result = upcomingOnly
                 ? null
                 : studentResults
-                    .where((r) => r.scheduledTestId == item.test.id && !r.isDeleted)
-                    .firstOrNull;
+                      .where(
+                        (r) =>
+                            r.scheduledTestId == item.test.id && !r.isDeleted,
+                      )
+                      .firstOrNull;
             final assessments = upcomingOnly
                 ? const <StudentTopicAssessment>[]
                 : studentAssessments
-                    .where((a) => a.scheduledTestId == item.test.id && !a.isDeleted)
-                    .toList();
+                      .where(
+                        (a) =>
+                            a.scheduledTestId == item.test.id && !a.isDeleted,
+                      )
+                      .toList();
             return _PortalTestCard(
               item: item,
               instituteStore: instituteStore,
@@ -2692,7 +2755,9 @@ class _PortalTestCard extends StatelessWidget {
       elevation: 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -2714,8 +2779,9 @@ class _PortalTestCard extends StatelessWidget {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: colorScheme.primaryContainer
-                                  .withValues(alpha: 0.2),
+                              color: colorScheme.primaryContainer.withValues(
+                                alpha: 0.2,
+                              ),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
@@ -2736,14 +2802,16 @@ class _PortalTestCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       Text(
                         subjectLabel,
-                        style: theme.textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       if (subjectCode.isNotEmpty)
                         Text(
                           subjectCode,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                     ],
                   ),
@@ -2803,10 +2871,7 @@ class _PortalTestCard extends StatelessWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        marksText,
-                        style: theme.textTheme.bodyMedium,
-                      ),
+                      Text(marksText, style: theme.textTheme.bodyMedium),
                     ],
                   ),
               ],
@@ -2910,10 +2975,10 @@ class _PortalPublishedResultSection extends StatelessWidget {
     final marksSummary = isAbsent
         ? 'Absent'
         : marks != null
-            ? total != null
-                ? '${formatNum(marks)} / ${formatNum(total)}'
-                : formatNum(marks)
-            : '—';
+        ? total != null
+              ? '${formatNum(marks)} / ${formatNum(total)}'
+              : formatNum(marks)
+        : '—';
 
     final assessmentByTopicId = {
       for (final a in topicAssessments) a.topicId: a.readinessLevel,
@@ -2939,7 +3004,11 @@ class _PortalPublishedResultSection extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.assessment_rounded, size: 17, color: colorScheme.primary),
+                  Icon(
+                    Icons.assessment_rounded,
+                    size: 17,
+                    color: colorScheme.primary,
+                  ),
                   const SizedBox(width: 6),
                   Text(
                     'Published Result',
@@ -2950,10 +3019,7 @@ class _PortalPublishedResultSection extends StatelessWidget {
                 ],
               ),
               if (isAbsent)
-                _ResultStatusChip(
-                  label: 'Absent',
-                  color: Colors.red.shade700,
-                )
+                _ResultStatusChip(label: 'Absent', color: Colors.red.shade700)
               else
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -2969,7 +3035,9 @@ class _PortalPublishedResultSection extends StatelessWidget {
                       const SizedBox(width: 8),
                       _ResultStatusChip(
                         label: isPassed ? 'Passed' : 'Failed',
-                        color: isPassed ? Colors.green.shade700 : Colors.red.shade700,
+                        color: isPassed
+                            ? Colors.green.shade700
+                            : Colors.red.shade700,
                       ),
                     ],
                   ],
@@ -3010,10 +3078,7 @@ class _PortalPublishedResultSection extends StatelessWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        topicTitle,
-                        style: theme.textTheme.bodySmall,
-                      ),
+                      child: Text(topicTitle, style: theme.textTheme.bodySmall),
                     ),
                     const SizedBox(width: 8),
                     Container(
@@ -3049,10 +3114,7 @@ class _PortalPublishedResultSection extends StatelessWidget {
 }
 
 class _ResultStatusChip extends StatelessWidget {
-  const _ResultStatusChip({
-    required this.label,
-    required this.color,
-  });
+  const _ResultStatusChip({required this.label, required this.color});
 
   final String label;
   final Color color;
@@ -3126,7 +3188,11 @@ class _PortalCountdownBadge extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontSize: 11,
+              color: color,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ],
       ),
@@ -3186,10 +3252,12 @@ class _PortalTopicsList extends StatelessWidget {
         }
       }
       sortedChapterKeys.sort((a, b) {
-        final ca = chapters.where((c) =>
-            'Chapter ${c.chapterNumber}: ${c.title}' == a).firstOrNull;
-        final cb = chapters.where((c) =>
-            'Chapter ${c.chapterNumber}: ${c.title}' == b).firstOrNull;
+        final ca = chapters
+            .where((c) => 'Chapter ${c.chapterNumber}: ${c.title}' == a)
+            .firstOrNull;
+        final cb = chapters
+            .where((c) => 'Chapter ${c.chapterNumber}: ${c.title}' == b)
+            .firstOrNull;
         final na = ca != null ? chapterOrder[ca.id] ?? 999 : 999;
         final nb = cb != null ? chapterOrder[cb.id] ?? 999 : 999;
         return na.compareTo(nb);
@@ -3265,7 +3333,6 @@ class _PortalTopicsList extends StatelessWidget {
   }
 }
 
-
 /// Parent-focused callouts shown below a test card.
 class _PortalParentCallouts extends StatelessWidget {
   const _PortalParentCallouts({
@@ -3299,7 +3366,11 @@ class _PortalParentCallouts extends StatelessWidget {
             ),
             child: Row(
               children: [
-                const Icon(Icons.schedule_rounded, size: 16, color: Colors.orange),
+                const Icon(
+                  Icons.schedule_rounded,
+                  size: 16,
+                  color: Colors.orange,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -3342,10 +3413,7 @@ class _PortalParentCallouts extends StatelessWidget {
 
 /// Summary card showing topic strengths & weaknesses across completed tests.
 class TopicStrengthsWeaknessesCard extends StatelessWidget {
-  const TopicStrengthsWeaknessesCard({
-    super.key,
-    required this.aggregates,
-  });
+  const TopicStrengthsWeaknessesCard({super.key, required this.aggregates});
 
   final List<StudentTopicAggregate> aggregates;
 
@@ -3403,7 +3471,9 @@ class TopicStrengthsWeaknessesCard extends StatelessWidget {
                       Icon(
                         Icons.assessment_outlined,
                         size: 40,
-                        color: colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                        color: colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.5,
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Text(

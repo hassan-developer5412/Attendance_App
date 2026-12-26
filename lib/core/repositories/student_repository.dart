@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
@@ -77,6 +79,83 @@ class StudentRepository {
     );
     if (rows.isEmpty) return null;
     return Student.fromMap(rows.first);
+  }
+
+  Future<Student?> getByUserId(String userId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'students',
+      where: 'user_id = ? AND is_deleted = 0',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Student.fromMap(rows.first);
+  }
+
+  Future<List<Student>> unlinkedStudents() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'students',
+      where: 'user_id IS NULL AND is_deleted = 0',
+      orderBy: 'name ASC',
+    );
+    return rows.map(Student.fromMap).toList();
+  }
+
+  Future<void> linkToUser({
+    required String studentId,
+    required String? userId,
+    DatabaseExecutor? executor,
+  }) async {
+    final db = executor ?? await _dbHelper.database;
+    final studentRows = await db.query(
+      'students',
+      columns: ['department_id'],
+      where: 'id = ? AND is_deleted = 0',
+      whereArgs: [studentId],
+      limit: 1,
+    );
+    if (studentRows.isEmpty) {
+      throw ArgumentError('Active student not found: $studentId');
+    }
+    final departmentId = studentRows.single['department_id'] as String?;
+    _requireStudentEdit(departmentId: departmentId);
+
+    if (userId != null) {
+      final otherStudentRows = await db.query(
+        'students',
+        columns: ['id'],
+        where: 'user_id = ? AND is_deleted = 0 AND id != ?',
+        whereArgs: [userId, studentId],
+        limit: 1,
+      );
+      if (otherStudentRows.isNotEmpty) {
+        throw StateError(
+          'User $userId is already linked to active student '
+          '${otherStudentRows.single['id']}.',
+        );
+      }
+    }
+
+    await db.update(
+      'students',
+      {
+        'user_id': userId,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'sync_status': 'PENDING',
+        'is_synced': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [studentId],
+    );
+    if (executor == null) {
+      SyncService.instance.schedulePush(
+        'students',
+        idColumn: 'id',
+        idValue: studentId,
+      );
+    }
   }
 
   /// Look up a student by roll number.

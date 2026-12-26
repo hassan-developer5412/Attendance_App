@@ -405,6 +405,7 @@ class Student {
     this.fatherName = '',
     this.departmentId,
     this.academicSessionId,
+    this.userId,
     String? currentYear,
     this.status = 'ACTIVE',
     DateTime? createdAt,
@@ -430,6 +431,7 @@ class Student {
   String fatherName;
   String? departmentId;
   String? academicSessionId;
+  final String? userId;
 
   /// The student's current academic year, e.g. `3rd Year`.
   String currentYear;
@@ -465,6 +467,7 @@ class Student {
       fatherName: (map['father_name'] as String?) ?? '',
       departmentId: _resolveId(map['department_id'], 'departments'),
       academicSessionId: _resolveId(map['academic_session_id'], 'academic_sessions'),
+      userId: map['user_id'] as String?,
       currentYear: AcademicYears.normalise(map['current_year'] as String?),
       status: (map['status'] as String?) ?? 'ACTIVE',
       createdAt: map['created_at'] != null
@@ -492,6 +495,7 @@ class Student {
       'father_name': fatherName,
       'department_id': departmentId,
       'academic_session_id': academicSessionId,
+      'user_id': userId,
       'current_year': currentYear,
       'status': status,
       'created_at': createdAt.toIso8601String(),
@@ -511,6 +515,7 @@ class Student {
       'father_name': fatherName,
       'department_id': departmentId,
       'academic_session_id': academicSessionId,
+      'user_id': userId,
       'current_year': currentYear,
       'status': status,
       'class_id': classId,
@@ -535,6 +540,7 @@ class Student {
       'father_name': fatherName,
       'department_id': departmentId,
       'academic_session_id': academicSessionId,
+      'user_id': userId,
       'current_year': currentYear,
       'status': status,
       'created_at': createdAt.toIso8601String(),
@@ -553,6 +559,7 @@ class Student {
     String? fatherName,
     String? departmentId,
     String? academicSessionId,
+    String? userId,
     String? currentYear,
     String? status,
     DateTime? createdAt,
@@ -570,6 +577,7 @@ class Student {
       fatherName: fatherName ?? this.fatherName,
       departmentId: departmentId ?? this.departmentId,
       academicSessionId: academicSessionId ?? this.academicSessionId,
+      userId: userId ?? this.userId,
       currentYear: currentYear ?? this.currentYear,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,

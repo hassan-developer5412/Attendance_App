@@ -1,0 +1,233 @@
+import 'package:sqflite/sqflite.dart';
+
+import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/models/parent_link.dart';
+import 'package:attendance_app/core/models/permission.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
+import 'package:attendance_app/core/utils/uuid_utils.dart';
+
+class ParentLinkRepository {
+  ParentLinkRepository({DatabaseHelper? dbHelper})
+    : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+
+  final DatabaseHelper _dbHelper;
+
+  void _requireStudentEdit() {
+    if (!PermissionService.instance.hasPermission(
+      PermissionCodes.studentEdit,
+    )) {
+      throw PermissionDeniedException(
+        PermissionCodes.studentEdit,
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
+  }
+
+  Future<List<ParentLink>> linksForParent(String userId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'parents',
+      where: 'user_id = ? AND is_deleted = 0',
+      whereArgs: [userId],
+      orderBy: 'student_id ASC',
+    );
+    return rows.map(ParentLink.fromMap).toList();
+  }
+
+  Future<List<ParentLink>> getAllActive() async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'parents',
+      where: 'is_deleted = 0',
+      orderBy: 'user_id ASC, student_id ASC',
+    );
+    return rows.map(ParentLink.fromMap).toList();
+  }
+
+  Future<List<String>> studentIdsForParent(String userId) async =>
+      (await linksForParent(userId)).map((link) => link.studentId).toList();
+
+  Future<List<ParentLink>> linksForStudent(String studentId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'parents',
+      where: 'student_id = ? AND is_deleted = 0',
+      whereArgs: [studentId],
+      orderBy: 'user_id ASC',
+    );
+    return rows.map(ParentLink.fromMap).toList();
+  }
+
+  Future<String> upsertLink({
+    required String userId,
+    required String studentId,
+    String relationship = 'Guardian',
+    required String instituteId,
+    DatabaseExecutor? executor,
+  }) async {
+    _requireStudentEdit();
+    final db = executor ?? await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = await db.query(
+      'parents',
+      where: 'user_id = ? AND student_id = ?',
+      whereArgs: [userId, studentId],
+      limit: 1,
+    );
+    final id = existing.isEmpty
+        ? UuidUtils.generate()
+        : existing.single['id']! as String;
+    if (existing.isEmpty) {
+      await db.insert('parents', {
+        'id': id,
+        'user_id': userId,
+        'student_id': studentId,
+        'relationship': relationship,
+        'institute_id': instituteId,
+        'created_at': now,
+        'updated_at': now,
+        'is_deleted': 0,
+        'sync_status': 'PENDING',
+        'is_synced': 0,
+      });
+    } else {
+      await db.update(
+        'parents',
+        {
+          'relationship': relationship,
+          'institute_id': instituteId,
+          'updated_at': now,
+          'is_deleted': 0,
+          'sync_status': 'PENDING',
+          'is_synced': 0,
+        },
+        where: 'user_id = ? AND student_id = ?',
+        whereArgs: [userId, studentId],
+      );
+    }
+    if (executor == null) _schedulePush(id);
+    return id;
+  }
+
+  Future<String?> softDeleteLink({
+    required String userId,
+    required String studentId,
+    DatabaseExecutor? executor,
+  }) async {
+    _requireStudentEdit();
+    final db = executor ?? await _dbHelper.database;
+    final existing = await db.query(
+      'parents',
+      columns: ['id'],
+      where: 'user_id = ? AND student_id = ? AND is_deleted = 0',
+      whereArgs: [userId, studentId],
+      limit: 1,
+    );
+    if (existing.isEmpty) return null;
+    final id = existing.single['id']! as String;
+    await db.update(
+      'parents',
+      {
+        'is_deleted': 1,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        'sync_status': 'PENDING',
+        'is_synced': 0,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    if (executor == null) _schedulePush(id);
+    return id;
+  }
+
+  Future<List<String>> replaceLinksForParent({
+    required String userId,
+    required List<({String studentId, String relationship})> desired,
+    required String instituteId,
+    DatabaseExecutor? executor,
+  }) async {
+    _requireStudentEdit();
+    final db = executor ?? await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existingRows = await db.query(
+      'parents',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final existing = <String, Map<String, Object?>>{
+      for (final row in existingRows)
+        row['student_id']! as String: row.cast<String, Object?>(),
+    };
+    final desiredByStudent = <String, String>{
+      for (final link in desired) link.studentId: link.relationship,
+    };
+    final changedIds = <String>[];
+
+    for (final row in existing.entries) {
+      if (!desiredByStudent.containsKey(row.key) &&
+          row.value['is_deleted'] != 1) {
+        await db.update(
+          'parents',
+          {
+            'is_deleted': 1,
+            'updated_at': now,
+            'sync_status': 'PENDING',
+            'is_synced': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [row.value['id']],
+        );
+        changedIds.add(row.value['id']! as String);
+      }
+    }
+
+    for (final entry in desiredByStudent.entries) {
+      final old = existing[entry.key];
+      if (old == null) {
+        final id = UuidUtils.generate();
+        await db.insert('parents', {
+          'id': id,
+          'user_id': userId,
+          'student_id': entry.key,
+          'relationship': entry.value,
+          'institute_id': instituteId,
+          'created_at': now,
+          'updated_at': now,
+          'is_deleted': 0,
+          'sync_status': 'PENDING',
+          'is_synced': 0,
+        });
+        changedIds.add(id);
+      } else if (old['is_deleted'] == 1 ||
+          old['relationship'] != entry.value ||
+          old['institute_id'] != instituteId) {
+        await db.update(
+          'parents',
+          {
+            'relationship': entry.value,
+            'institute_id': instituteId,
+            'updated_at': now,
+            'is_deleted': 0,
+            'sync_status': 'PENDING',
+            'is_synced': 0,
+          },
+          where: 'id = ?',
+          whereArgs: [old['id']],
+        );
+        changedIds.add(old['id']! as String);
+      }
+    }
+
+    if (executor == null) {
+      for (final id in changedIds) {
+        _schedulePush(id);
+      }
+    }
+    return changedIds;
+  }
+
+  void _schedulePush(String id) {
+    SyncService.instance.schedulePush('parents', idColumn: 'id', idValue: id);
+  }
+}

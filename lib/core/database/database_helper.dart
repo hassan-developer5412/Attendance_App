@@ -10,6 +10,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v11.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v12.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v13.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v14.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -37,7 +38,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 14,
+      version: 15,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -81,6 +82,7 @@ class DatabaseHelper {
   Future _onCreate(Database db, int version) async {
     await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV9.execute(db);
+    await SchemaMigrationV15.execute(db);
   }
 
 
@@ -189,6 +191,9 @@ class DatabaseHelper {
       // absentee flags, and per-topic readiness ratings.
       await SchemaMigrationV14.execute(db);
       await MigrationHelpers.seedRolesAndPermissions(db);
+    }
+    if (oldVersion < 15) {
+      await SchemaMigrationV15.execute(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');
   }

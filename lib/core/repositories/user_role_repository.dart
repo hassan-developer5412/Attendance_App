@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
@@ -13,7 +15,7 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 /// `hasPermission` reflects assignments immediately without a restart.
 class UserRoleRepository {
   UserRoleRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+    : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
   final DatabaseHelper _dbHelper;
 
@@ -74,56 +76,110 @@ class UserRoleRepository {
   }
 
   /// Assigns [roleId] to [userId]. Returns the assignment id.
+  ///
+  /// Because `user_roles` uses `PRIMARY KEY (user_id, role_id)`, re-assigning a
+  /// previously soft-deleted `(user_id, role_id)` reactivates the existing row
+  /// (`is_deleted = 0`, fresh `assigned_at`/`updated_at`/`assigned_by`,
+  /// `sync_status = 'PENDING'`, `is_synced = 0`) instead of performing a bare
+  /// `INSERT` that would throw a constraint error.
   Future<String> assignRoleToUser({
     required String userId,
     required String roleId,
     String? assignedBy,
     String? instituteId,
+    DatabaseExecutor? executor,
   }) async {
     _requireRoleManage();
 
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    final id = UuidUtils.generate();
-    await db.insert(
+    final institute = instituteId ?? 'default_institute';
+
+    final existing = await db.query(
       'user_roles',
-      {
-        'id': id,
+      where: 'user_id = ? AND role_id = ?',
+      whereArgs: [userId, roleId],
+      limit: 1,
+    );
+
+    String assignmentId;
+    if (existing.isNotEmpty) {
+      // Reactivate a previously soft-deleted assignment.
+      assignmentId = existing.first['id']?.toString() ?? UuidUtils.generate();
+      await db.update(
+        'user_roles',
+        {
+          'id': assignmentId,
+          'institute_id': institute,
+          'assigned_at': now,
+          'assigned_by': assignedBy,
+          'updated_at': now,
+          'sync_status': 'PENDING',
+          'is_deleted': 0,
+          'is_synced': 0,
+        },
+        where: 'user_id = ? AND role_id = ?',
+        whereArgs: [userId, roleId],
+      );
+      if (executor == null) {
+        SyncService.instance.schedulePush(
+          'user_roles',
+          idColumn: 'user_id',
+          idValue: userId,
+        );
+      }
+    } else {
+      assignmentId = UuidUtils.generate();
+      await db.insert('user_roles', {
+        'id': assignmentId,
         'user_id': userId,
         'role_id': roleId,
-        'institute_id': instituteId ?? 'default_institute',
+        'institute_id': institute,
         'assigned_at': now,
         'assigned_by': assignedBy,
         'sync_status': 'PENDING',
         'is_deleted': 0,
         'is_synced': 0,
-      },
-    );
-    SyncService.instance.schedulePush(
-      'user_roles',
-      idColumn: 'id',
-      idValue: id,
-    );
-    PermissionService.instance.assignRoleToUser(userId, roleId);
-    return id;
+      });
+      if (executor == null) {
+        SyncService.instance.schedulePush(
+          'user_roles',
+          idColumn: 'user_id',
+          idValue: userId,
+        );
+      }
+    }
+    if (executor == null) {
+      PermissionService.instance.assignRoleToUser(userId, roleId);
+    }
+    return assignmentId;
   }
 
   /// Revokes [roleId] from [userId].
-  Future<void> revokeRoleFromUser(String userId, String roleId) async {
+  ///
+  /// When [executor] is provided (e.g. a [Transaction]), writes run within that
+  /// executor's context instead of opening a new database connection.
+  Future<void> revokeRoleFromUser(
+    String userId,
+    String roleId, {
+    DatabaseExecutor? executor,
+  }) async {
     _requireRoleManage();
 
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     await db.delete(
       'user_roles',
       where: 'user_id = ? AND role_id = ? AND is_deleted = 0',
       whereArgs: [userId, roleId],
     );
-    SyncService.instance.schedulePush(
-      'user_roles',
-      idColumn: 'user_id',
-      idValue: userId,
-    );
-    PermissionService.instance.revokeRoleFromUser(userId, roleId);
+    if (executor == null) {
+      SyncService.instance.schedulePush(
+        'user_roles',
+        idColumn: 'user_id',
+        idValue: userId,
+      );
+      PermissionService.instance.revokeRoleFromUser(userId, roleId);
+    }
   }
 
   /// Revokes every role from [userId].
@@ -161,40 +217,69 @@ class UserRoleRepository {
   }
 
   /// Replaces the departments [userId] is scoped to with [departmentIds].
+  ///
+  /// When [executor] is provided (e.g. a [Transaction]), writes run within that
+  /// executor's context instead of opening a new database connection.
   Future<void> setUserDepartments({
     required String userId,
     required Iterable<String> departmentIds,
+    DatabaseExecutor? executor,
   }) async {
     _requireRoleManage();
 
     final ids = Set<String>.from(departmentIds);
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    final batch = db.batch();
-    batch.delete(
+    final existing = await db.query(
       'user_departments',
       where: 'user_id = ?',
       whereArgs: [userId],
     );
-    for (final deptId in ids) {
-      batch.insert(
-        'user_departments',
-        {
+    final assignments = <String, Map<String, Object?>>{
+      for (final row in existing)
+        row['department_id'] as String: row.cast<String, Object?>(),
+    };
+
+    final batch = db.batch();
+    for (final assignment in assignments.entries) {
+      if (!ids.contains(assignment.key) &&
+          assignment.value['is_deleted'] != 1) {
+        batch.update(
+          'user_departments',
+          {'is_deleted': 1, 'sync_status': 'PENDING'},
+          where: 'user_id = ? AND department_id = ?',
+          whereArgs: [userId, assignment.key],
+        );
+      }
+    }
+    for (final departmentId in ids) {
+      final assignment = assignments[departmentId];
+      if (assignment == null) {
+        batch.insert('user_departments', {
           'id': UuidUtils.generate(),
           'user_id': userId,
-          'department_id': deptId,
+          'department_id': departmentId,
           'created_at': now,
           'sync_status': 'PENDING',
           'is_deleted': 0,
-        },
-      );
+        });
+      } else {
+        batch.update(
+          'user_departments',
+          {'created_at': now, 'sync_status': 'PENDING', 'is_deleted': 0},
+          where: 'user_id = ? AND department_id = ?',
+          whereArgs: [userId, departmentId],
+        );
+      }
     }
     await batch.commit(noResult: true);
-    SyncService.instance.schedulePush(
-      'user_departments',
-      idColumn: 'user_id',
-      idValue: userId,
-    );
-    PermissionService.instance.setUserDepartments(userId, ids);
+    if (executor == null) {
+      SyncService.instance.schedulePush(
+        'user_departments',
+        idColumn: 'user_id',
+        idValue: userId,
+      );
+      PermissionService.instance.setUserDepartments(userId, ids);
+    }
   }
 }

@@ -8,10 +8,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
+import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
 import 'package:attendance_app/core/repositories/notice_repository.dart';
 import 'package:attendance_app/core/repositories/timetable_repository.dart';
@@ -24,6 +26,23 @@ import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/features/parent_view/presentation/parent_view_content.dart';
+import 'package:attendance_app/features/student_view/presentation/widgets/portal_shared_widgets.dart';
+
+class _ParentAuthStore extends AuthStore {
+  _ParentAuthStore(String userId)
+    : _user = User(
+        id: userId,
+        username: 'parent',
+        displayName: 'Parent Account',
+        email: 'parent@example.test',
+        role: UserRole.parent,
+      );
+
+  final User _user;
+
+  @override
+  User? get currentUser => _user;
+}
 
 class _FakeNoticeRepo extends NoticeRepository {
   _FakeNoticeRepo(this.items);
@@ -82,6 +101,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
+    await SchemaMigrationV15.execute(db);
     DatabaseHelper.setTestDatabase(db);
   });
 
@@ -109,6 +129,7 @@ void main() {
       await db.delete('departments');
       await db.delete('subjects');
       await db.delete('teachers');
+      await db.delete('parents');
 
       deptId = 'dept_cs';
       classId = 'class_cs_1';
@@ -209,17 +230,36 @@ void main() {
       instituteStore = InstituteStore();
       await instituteStore.init();
 
-      final parentRole = Role(id: 'role_parent', name: 'Parent', code: 'parent');
+      final parentRole = Role(
+        id: 'role_parent',
+        name: 'Parent',
+        code: 'parent',
+      );
       PermissionService.instance.loadRoles([parentRole]);
       PermissionService.instance.grantPermissionToRole(
-          parentRole.id, PermissionCodes.timetableView);
+        parentRole.id,
+        PermissionCodes.timetableView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          parentRole.id, PermissionCodes.attendanceView);
+        parentRole.id,
+        PermissionCodes.attendanceView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          parentRole.id, PermissionCodes.leaveView);
+        parentRole.id,
+        PermissionCodes.leaveView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          parentRole.id, PermissionCodes.noticeView);
-      PermissionService.instance.assignRoleToUser('user_parent_1', parentRole.id);
+        parentRole.id,
+        PermissionCodes.noticeView,
+      );
+      PermissionService.instance.grantPermissionToRole(
+        parentRole.id,
+        PermissionCodes.testView,
+      );
+      PermissionService.instance.assignRoleToUser(
+        'user_parent_1',
+        parentRole.id,
+      );
       PermissionService.instance.currentUserId = 'user_parent_1';
 
       rbacStore = RBACStore()..isLoaded = true;
@@ -334,16 +374,52 @@ void main() {
 
       attendanceStore = _FakeAttendanceStore([
         // Database Systems: 4/5 = 80% (>= 75%)
-        {'subject_name': 'Database Systems', 'status': 'present', 'session_date': '2026-11-18'},
-        {'subject_name': 'Database Systems', 'status': 'present', 'session_date': '2026-11-19'},
-        {'subject_name': 'Database Systems', 'status': 'present', 'session_date': '2026-11-20'},
-        {'subject_name': 'Database Systems', 'status': 'present', 'session_date': '2026-11-21'},
-        {'subject_name': 'Database Systems', 'status': 'absent', 'session_date': '2026-11-22'},
+        {
+          'subject_name': 'Database Systems',
+          'status': 'present',
+          'session_date': '2026-11-18',
+        },
+        {
+          'subject_name': 'Database Systems',
+          'status': 'present',
+          'session_date': '2026-11-19',
+        },
+        {
+          'subject_name': 'Database Systems',
+          'status': 'present',
+          'session_date': '2026-11-20',
+        },
+        {
+          'subject_name': 'Database Systems',
+          'status': 'present',
+          'session_date': '2026-11-21',
+        },
+        {
+          'subject_name': 'Database Systems',
+          'status': 'absent',
+          'session_date': '2026-11-22',
+        },
         // Database Lab: 2/4 = 50% (< 75%)
-        {'subject_name': 'Database Lab', 'status': 'present', 'session_date': '2026-11-18'},
-        {'subject_name': 'Database Lab', 'status': 'present', 'session_date': '2026-11-19'},
-        {'subject_name': 'Database Lab', 'status': 'absent', 'session_date': '2026-11-20'},
-        {'subject_name': 'Database Lab', 'status': 'absent', 'session_date': '2026-11-21'},
+        {
+          'subject_name': 'Database Lab',
+          'status': 'present',
+          'session_date': '2026-11-18',
+        },
+        {
+          'subject_name': 'Database Lab',
+          'status': 'present',
+          'session_date': '2026-11-19',
+        },
+        {
+          'subject_name': 'Database Lab',
+          'status': 'absent',
+          'session_date': '2026-11-20',
+        },
+        {
+          'subject_name': 'Database Lab',
+          'status': 'absent',
+          'session_date': '2026-11-21',
+        },
       ]);
     });
 
@@ -352,6 +428,7 @@ void main() {
       int initialTab = 0,
       String? overrideStudentId,
       bool omitStudentId = false,
+      String? signedInParentId,
     }) async {
       await tester.runAsync(() async {
         await tester.pumpWidget(
@@ -359,16 +436,28 @@ void main() {
             providers: [
               ChangeNotifierProvider<RBACStore>.value(value: rbacStore),
               ChangeNotifierProvider<NoticeStore>.value(value: noticeStore),
-              ChangeNotifierProvider<TimetableStore>.value(value: timetableStore),
-              ChangeNotifierProvider<InstituteStore>.value(value: instituteStore),
-              ChangeNotifierProvider<AttendanceStore>.value(value: attendanceStore),
+              ChangeNotifierProvider<TimetableStore>.value(
+                value: timetableStore,
+              ),
+              ChangeNotifierProvider<InstituteStore>.value(
+                value: instituteStore,
+              ),
+              ChangeNotifierProvider<AttendanceStore>.value(
+                value: attendanceStore,
+              ),
               ChangeNotifierProvider<LeaveStore>.value(value: leaveStore),
-              ChangeNotifierProvider<AuthStore>(create: (_) => AuthStore()),
+              ChangeNotifierProvider<AuthStore>.value(
+                value: signedInParentId == null
+                    ? AuthStore()
+                    : _ParentAuthStore(signedInParentId),
+              ),
             ],
             child: MaterialApp(
               home: ParentViewContent(
                 initialTab: initialTab,
-                studentId: omitStudentId ? null : (overrideStudentId ?? childId),
+                studentId: omitStudentId
+                    ? null
+                    : (overrideStudentId ?? childId),
               ),
             ),
           ),
@@ -379,81 +468,262 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    testWidgets('renders child weekly timetable filtered by classId with Lab & Theory badges',
-        (tester) async {
-      await pumpParentPortal(tester, initialTab: 0);
+    Future<void> linkChildren(String parentId, List<String> studentIds) async {
+      final now = DateTime.now().toUtc().toIso8601String();
+      for (var index = 0; index < studentIds.length; index++) {
+        await db.insert('parents', {
+          'id': 'parent-link-$parentId-$index',
+          'user_id': parentId,
+          'student_id': studentIds[index],
+          'relationship': index == 0 ? 'Mother' : 'Guardian',
+          'institute_id': AppConstants.defaultInstituteId,
+          'created_at': now,
+          'updated_at': now,
+          'is_deleted': 0,
+          'sync_status': 'SYNCED',
+          'is_synced': 1,
+        });
+      }
+      await instituteStore.init();
+    }
+
+    testWidgets('authoritative parent with zero children sees contact state', (
+      tester,
+    ) async {
+      await pumpParentPortal(
+        tester,
+        omitStudentId: true,
+        signedInParentId: 'parent-empty',
+      );
+
+      expect(
+        find.text(
+          'No student linked to your account yet. Please contact the administration.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('parent-child-switcher-child_1')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('one linked child has no switcher chrome', (tester) async {
+      await tester.runAsync(() => linkChildren('parent-one', [childId]));
+      await pumpParentPortal(
+        tester,
+        omitStudentId: true,
+        signedInParentId: 'parent-one',
+      );
 
       expect(find.text('Parent Portal — Sara Ahmed'), findsOneWidget);
-      expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
-
-      // Expand Full Week to view both Monday and Thursday slots
-      final fullWeekFinder = find.text('Full Week');
-      expect(fullWeekFinder, findsOneWidget);
-      await tester.ensureVisible(fullWeekFinder);
-      await tester.pumpAndSettle();
-      await tester.tap(fullWeekFinder);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Database Systems (CS-301)'), findsWidgets);
-      expect(find.text('Database Lab (CS-301L)'), findsWidgets);
-      expect(find.text('Theory'), findsOneWidget);
-      expect(find.text('Lab'), findsWidgets);
-      expect(find.textContaining('Room 505'), findsNothing);
-
-      // Strictly read-only: no dropdowns or edit/add buttons
-      expect(find.byType(DropdownButton<dynamic>), findsNothing);
-      expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
-      expect(find.byIcon(Icons.add), findsNothing);
-      expect(find.byIcon(Icons.edit), findsNothing);
-      expect(find.byIcon(Icons.edit_outlined), findsNothing);
+      expect(
+        find.byKey(const ValueKey('parent-child-switcher-child_1')),
+        findsNothing,
+      );
     });
 
-    testWidgets('renders child subject-wise attendance with Below 75% warning badge',
-        (tester) async {
-      await pumpParentPortal(tester, initialTab: 1);
+    for (final width in [360.0, 1280.0]) {
+      testWidgets('multiple children switch all portal sections at $width dp', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      expect(find.text('Subject-wise Attendance'), findsOneWidget);
-      expect(find.text('Database Systems'), findsWidgets);
-      expect(find.text('80.0%'), findsOneWidget);
-      expect(find.text('Database Lab'), findsWidgets);
-      expect(find.text('50.0%'), findsOneWidget);
-      // Overall is 6/9 = 66.7% (<75%) and Database Lab is 50.0% (<75%)
-      expect(find.text('Below 75%'), findsNWidgets(2));
-    });
+        await tester.runAsync(() async {
+          await db.insert('students', {
+            'id': 'child_2',
+            'institute_id': AppConstants.defaultInstituteId,
+            'name': 'Mina Ahmed',
+            'roll_number': 'CS-23',
+            'roll_no': 'CS-23',
+            'full_name': 'Mina Ahmed',
+            'class_id': classId,
+            'department_id': deptId,
+            'current_year': '2nd Year',
+            'is_active': 1,
+            'created_at': DateTime.now().toUtc().toIso8601String(),
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+            'sync_status': 'synced',
+            'is_deleted': 0,
+          });
+          await linkChildren('parent-two', [childId, 'child_2']);
+        });
+        await pumpParentPortal(
+          tester,
+          overrideStudentId: childId,
+          signedInParentId: 'parent-two',
+        );
 
-    testWidgets('renders child leaves in read-only mode without Apply button',
-        (tester) async {
+        expect(
+          find.byKey(const ValueKey('parent-child-switcher-child_1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('parent-child-switcher-child_2')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<PortalWeeklyTimetableSection>(
+                find.byType(PortalWeeklyTimetableSection),
+              )
+              .studentId,
+          childId,
+        );
+        expect(
+          tester
+              .widget<PortalStudentInfoCard>(find.byType(PortalStudentInfoCard))
+              .studentId,
+          childId,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('parent-child-switcher-child_2')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PortalWeeklyTimetableSection>(
+                find.byType(PortalWeeklyTimetableSection),
+              )
+              .studentId,
+          'child_2',
+        );
+
+        final attendanceTab = find.text('Attendance').first;
+        await tester.ensureVisible(attendanceTab);
+        await tester.pumpAndSettle();
+        await tester.tap(attendanceTab);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PortalAttendanceView>(find.byType(PortalAttendanceView))
+              .studentId,
+          'child_2',
+        );
+
+        final noticesTab = find.text('Notices').first;
+        await tester.ensureVisible(noticesTab);
+        await tester.pumpAndSettle();
+        await tester.tap(noticesTab);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PortalNoticesView>(find.byType(PortalNoticesView))
+              .studentId,
+          'child_2',
+        );
+
+        final testsTab = find.text('Tests & Exams').first;
+        await tester.ensureVisible(testsTab);
+        await tester.pumpAndSettle();
+        await tester.tap(testsTab);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<PortalTestsAndExamsView>(
+                find.byType(PortalTestsAndExamsView),
+              )
+              .studentId,
+          'child_2',
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'renders child weekly timetable filtered by classId with Lab & Theory badges',
+      (tester) async {
+        await pumpParentPortal(tester, initialTab: 0);
+
+        expect(find.text('Parent Portal — Sara Ahmed'), findsOneWidget);
+        expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
+
+        // Expand Full Week to view both Monday and Thursday slots
+        final fullWeekFinder = find.text('Full Week');
+        expect(fullWeekFinder, findsOneWidget);
+        await tester.ensureVisible(fullWeekFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(fullWeekFinder);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Database Systems (CS-301)'), findsWidgets);
+        expect(find.text('Database Lab (CS-301L)'), findsWidgets);
+        expect(find.text('Theory'), findsOneWidget);
+        expect(find.text('Lab'), findsWidgets);
+        expect(find.textContaining('Room 505'), findsNothing);
+
+        // Strictly read-only: no dropdowns or edit/add buttons
+        expect(find.byType(DropdownButton<dynamic>), findsNothing);
+        expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
+        expect(find.byIcon(Icons.add), findsNothing);
+        expect(find.byIcon(Icons.edit), findsNothing);
+        expect(find.byIcon(Icons.edit_outlined), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'renders child subject-wise attendance with Below 75% warning badge',
+      (tester) async {
+        await pumpParentPortal(tester, initialTab: 1);
+
+        expect(find.text('Subject-wise Attendance'), findsOneWidget);
+        expect(find.text('Database Systems'), findsWidgets);
+        expect(find.text('80.0%'), findsOneWidget);
+        expect(find.text('Database Lab'), findsWidgets);
+        expect(find.text('50.0%'), findsOneWidget);
+        // Overall is 6/9 = 66.7% (<75%) and Database Lab is 50.0% (<75%)
+        expect(find.text('Below 75%'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets('renders child leaves in read-only mode without Apply button', (
+      tester,
+    ) async {
       await pumpParentPortal(tester, initialTab: 2);
 
-      expect(find.text('Child\'s Leave Applications (Read-Only)'), findsOneWidget);
+      expect(
+        find.text('Child\'s Leave Applications (Read-Only)'),
+        findsOneWidget,
+      );
       expect(find.text('High fever'), findsOneWidget);
       expect(find.text('Approved by class advisor.'), findsOneWidget);
       expect(find.text('Apply for Leave'), findsNothing);
     });
 
-    testWidgets('renders institute-wide and child department notices, excluding teacher & other dept notices',
-        (tester) async {
-      await pumpParentPortal(tester, initialTab: 3);
+    testWidgets(
+      'renders institute-wide and child department notices, excluding teacher & other dept notices',
+      (tester) async {
+        await pumpParentPortal(tester, initialTab: 3);
 
-      expect(find.text('Parent-Teacher Meeting'), findsOneWidget);
-      expect(find.text('CS Project Showcase'), findsOneWidget);
-      expect(find.text('Faculty Grading Deadline'), findsNothing);
-      expect(find.text('Mech Lab Inspection'), findsNothing);
-    });
+        expect(find.text('Parent-Teacher Meeting'), findsOneWidget);
+        expect(find.text('CS Project Showcase'), findsOneWidget);
+        expect(find.text('Faculty Grading Deadline'), findsNothing);
+        expect(find.text('Mech Lab Inspection'), findsNothing);
+      },
+    );
 
-    testWidgets('PermissionGuard blocks Attendance tab when attendance.view is revoked',
-        (tester) async {
-      PermissionService.instance.revokePermissionFromRole(
-          'role_parent', PermissionCodes.attendanceView);
+    testWidgets(
+      'PermissionGuard blocks Attendance tab when attendance.view is revoked',
+      (tester) async {
+        PermissionService.instance.revokePermissionFromRole(
+          'role_parent',
+          PermissionCodes.attendanceView,
+        );
 
-      await pumpParentPortal(tester, initialTab: 1);
+        await pumpParentPortal(tester, initialTab: 1);
 
-      expect(find.text('Attendance Restricted'), findsOneWidget);
-      expect(find.text('Subject-wise Attendance'), findsNothing);
-    });
+        expect(find.text('Attendance Restricted'), findsOneWidget);
+        expect(find.text('Subject-wise Attendance'), findsNothing);
+      },
+    );
 
-    testWidgets('shows graceful unlinked state when no child is linked',
-        (tester) async {
+    testWidgets('shows graceful unlinked state when no child is linked', (
+      tester,
+    ) async {
       await pumpParentPortal(tester, initialTab: 0, omitStudentId: true);
 
       expect(find.text('Class Not Linked'), findsOneWidget);

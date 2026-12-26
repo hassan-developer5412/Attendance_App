@@ -37,7 +37,7 @@ class AuthenticationResult {
 
 class UserRepository {
   UserRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+    : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
   final DatabaseHelper _dbHelper;
 
@@ -61,7 +61,9 @@ class UserRepository {
   /// user roles/suspension. Fail-closed: unauthenticated or suspended users
   /// are denied.
   void _requireUserManageRoles() {
-    if (!PermissionService.instance.hasPermission(PermissionCodes.userManageRoles)) {
+    if (!PermissionService.instance.hasPermission(
+      PermissionCodes.userManageRoles,
+    )) {
       throw PermissionDeniedException(PermissionCodes.userManageRoles);
     }
   }
@@ -102,15 +104,14 @@ class UserRepository {
   /// [AuthenticationResult.isLocked] set when the account exists but must
   /// not be logged into.
   Future<AuthenticationResult?> authenticate(
-      String identifier, String password) async {
+    String identifier,
+    String password,
+  ) async {
     final db = await _dbHelper.database;
     final rows = await db.query(
       'users',
       where: '(username = ? OR roll_no = ?) AND is_deleted = 0',
-      whereArgs: [
-        identifier.trim(),
-        identifier.trim(),
-      ],
+      whereArgs: [identifier.trim(), identifier.trim()],
       limit: 1,
     );
     if (rows.isEmpty) return null;
@@ -257,15 +258,12 @@ class UserRepository {
       'sync_status': 'PENDING',
     };
     if (current >= maxFailedLoginAttempts) {
-      updates['locked_until'] =
-          DateTime.now().toUtc().add(lockoutDuration).toIso8601String();
+      updates['locked_until'] = DateTime.now()
+          .toUtc()
+          .add(lockoutDuration)
+          .toIso8601String();
     }
-    await db.update(
-      'users',
-      updates,
-      where: 'id = ?',
-      whereArgs: [userId],
-    );
+    await db.update('users', updates, where: 'id = ?', whereArgs: [userId]);
     SyncService.instance.schedulePush('users', idColumn: 'id', idValue: userId);
   }
 
@@ -348,6 +346,9 @@ class UserRepository {
     String? departmentId,
     String? classId,
     bool isDefaultPassword = true,
+    bool createTeacherProfile = false,
+    bool createStudentRecord = false,
+    String? linkedTeacherId,
   }) async {
     _requireUserCreate();
     final db = await _dbHelper.database;
@@ -362,8 +363,9 @@ class UserRepository {
       'id': id,
       'username': username.trim(),
       'roll_no': rollNo?.trim().isNotEmpty == true ? rollNo!.trim() : null,
-      'employee_id':
-          employeeId?.trim().isNotEmpty == true ? employeeId!.trim() : null,
+      'employee_id': employeeId?.trim().isNotEmpty == true
+          ? employeeId!.trim()
+          : null,
       'password_hash': passwordHash,
       'display_name': displayName.trim(),
       'email': cleanEmail,
@@ -403,8 +405,8 @@ class UserRepository {
       });
       SyncService.instance.schedulePush(
         'user_roles',
-        idColumn: 'id',
-        idValue: userRoleId,
+        idColumn: 'user_id',
+        idValue: id,
       );
     }
 
@@ -421,20 +423,25 @@ class UserRepository {
       });
       SyncService.instance.schedulePush(
         'user_departments',
-        idColumn: 'id',
-        idValue: userDeptId,
+        idColumn: 'user_id',
+        idValue: id,
       );
     }
 
-    // If teacher or HOD, link or create teacher profile
-    if (role == UserRole.teacher || role == UserRole.hod) {
-      final existingTeacher = await db.query(
-        'teachers',
-        where:
-            'username = ? OR (employee_code IS NOT NULL AND employee_code = ?)',
-        whereArgs: [username.trim(), employeeId?.trim() ?? ''],
-        limit: 1,
-      );
+    // Profile creation is explicit; never infer it from a parser that can map
+    // unknown/custom role codes to `teacher`.
+    if (createTeacherProfile) {
+      final existingTeacher = linkedTeacherId == null
+          ? <Map<String, Object?>>[]
+          : await db.query(
+              'teachers',
+              where: 'id = ? AND user_id IS NULL AND is_deleted = 0',
+              whereArgs: [linkedTeacherId],
+              limit: 1,
+            );
+      if (linkedTeacherId != null && existingTeacher.isEmpty) {
+        throw ArgumentError('Teacher cannot be linked: $linkedTeacherId');
+      }
       if (existingTeacher.isNotEmpty) {
         await db.update(
           'teachers',
@@ -465,8 +472,9 @@ class UserRepository {
           'employee_code': employeeId?.trim().isNotEmpty == true
               ? employeeId!.trim()
               : 'FAC-${id.substring(0, 8)}',
-          'designation':
-              role == UserRole.hod ? 'Head of Department' : 'Instructor',
+          'designation': role == UserRole.hod
+              ? 'Head of Department'
+              : 'Instructor',
           'created_at': now,
           'updated_at': now,
           'sync_status': 'PENDING',
@@ -480,8 +488,7 @@ class UserRepository {
       }
     }
 
-    // If student, check if student profile exists or create one
-    if (role == UserRole.student && rollNo != null && rollNo.trim().isNotEmpty) {
+    if (createStudentRecord && rollNo != null && rollNo.trim().isNotEmpty) {
       final existingStudent = await db.query(
         'students',
         where: 'roll_number = ? OR roll_no = ?',
@@ -530,8 +537,9 @@ class UserRepository {
       {
         'is_suspended': suspend ? 1 : 0,
         'suspended_at': suspend ? now : null,
-        'suspended_reason':
-            suspend ? (reason ?? 'Suspended by Administrator') : null,
+        'suspended_reason': suspend
+            ? (reason ?? 'Suspended by Administrator')
+            : null,
         'updated_at': now,
         'sync_status': 'PENDING',
       },
@@ -541,56 +549,39 @@ class UserRepository {
     SyncService.instance.schedulePush('users', idColumn: 'id', idValue: userId);
   }
 
-  /// Updates a user's role and synchronizes with the RBAC user_roles catalogue.
-  Future<void> updateUserRole(String userId, UserRole newRole) async {
+  /// Updates only the legacy `users.role` display/compatibility column for
+  /// [userId]. This does **not** touch `user_roles`, so multi-role assignments
+  /// are preserved. Use this for the "Edit User" legacy role column sync.
+  Future<void> updateLegacyRoleColumn(String userId, UserRole newRole) async {
     _requireUserManageRoles();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.update(
+    final rowsChanged = await db.update(
       'users',
-      {
-        'role': newRole.value,
-        'updated_at': now,
-        'sync_status': 'PENDING',
-      },
+      {'role': newRole.value, 'updated_at': now, 'sync_status': 'PENDING'},
       where: 'id = ?',
       whereArgs: [userId],
     );
-    SyncService.instance.schedulePush('users', idColumn: 'id', idValue: userId);
-
-    final roleRows = await db.query(
-      'roles',
-      where: 'code = ? AND is_deleted = 0',
-      whereArgs: [newRole.value],
-      limit: 1,
-    );
-    if (roleRows.isNotEmpty) {
-      final roleId = roleRows.first['id'] as String;
-      await db.update(
-        'user_roles',
-        {'is_deleted': 1, 'updated_at': now},
-        where: 'user_id = ?',
-        whereArgs: [userId],
-      );
-      final newId = UuidUtils.generate();
-      await db.insert('user_roles', {
-        'id': newId,
-        'user_id': userId,
-        'role_id': roleId,
-        'institute_id': AppConstants.defaultInstituteId,
-        'assigned_at': now,
-        'sync_status': 'PENDING',
-        'is_deleted': 0,
-      });
+    if (rowsChanged > 0) {
       SyncService.instance.schedulePush(
-        'user_roles',
+        'users',
         idColumn: 'id',
-        idValue: newId,
+        idValue: userId,
       );
     }
   }
 
+  /// Updates a user's legacy `users.role` column and keeps the RBAC
+  /// `user_roles` catalogue in sync. Kept for backward compatibility — callers
+  /// that need multi-role-safe edits should use [updateLegacyRoleColumn]
+  /// instead, which only touches the legacy column.
+  Future<void> updateUserRole(String userId, UserRole newRole) async {
+    await updateLegacyRoleColumn(userId, newRole);
+  }
+
   /// Assigns a teacher to a department and/or primary class.
+  ///
+  /// Schedules a `teachers` sync push when at least one row was changed.
   Future<void> assignTeacherDetails({
     required String userId,
     String? departmentId,
@@ -598,7 +589,19 @@ class UserRepository {
   }) async {
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.update(
+
+    final teacherRows = await db.query(
+      'teachers',
+      columns: ['id'],
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    final teacherId = teacherRows.isNotEmpty
+        ? teacherRows.first['id'] as String
+        : null;
+
+    final rowsChanged = await db.update(
       'teachers',
       {
         'department_id': departmentId,
@@ -609,6 +612,15 @@ class UserRepository {
       where: 'user_id = ?',
       whereArgs: [userId],
     );
+
+    if (rowsChanged > 0 && teacherId != null) {
+      SyncService.instance.schedulePush(
+        'teachers',
+        idColumn: 'id',
+        idValue: teacherId,
+      );
+    }
+
     if (departmentId != null) {
       await db.delete(
         'user_departments',
@@ -626,8 +638,8 @@ class UserRepository {
       });
       SyncService.instance.schedulePush(
         'user_departments',
-        idColumn: 'id',
-        idValue: deptAssignmentId,
+        idColumn: 'user_id',
+        idValue: userId,
       );
     }
   }

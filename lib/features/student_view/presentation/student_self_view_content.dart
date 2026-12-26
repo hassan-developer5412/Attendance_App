@@ -131,7 +131,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       Student? student;
       if (widget.studentId != null && widget.studentId!.isNotEmpty) {
         try {
-          student = await studentRepo.getById(widget.studentId!).timeout(
+          student = await studentRepo
+              .getById(widget.studentId!)
+              .timeout(
                 const Duration(milliseconds: 500),
                 onTimeout: () => null,
               );
@@ -144,10 +146,27 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       }
 
       if (student == null && user != null) {
-        final lookupRoll = user.rollNo ?? user.username;
-        if (lookupRoll.isNotEmpty) {
+        student = instituteStore?.studentForUser(
+          user.id,
+          legacyRollNo: user.rollNo,
+        );
+        if (student == null) {
           try {
-            student = await studentRepo.getByRollNumber(lookupRoll).timeout(
+            student = await studentRepo
+                .getByUserId(user.id)
+                .timeout(
+                  const Duration(milliseconds: 500),
+                  onTimeout: () => null,
+                );
+          } catch (_) {}
+        }
+
+        final lookupRoll = user.rollNo ?? user.username;
+        if (student == null && lookupRoll.isNotEmpty) {
+          try {
+            student = await studentRepo
+                .getByRollNumber(lookupRoll)
+                .timeout(
                   const Duration(milliseconds: 500),
                   onTimeout: () => null,
                 );
@@ -155,16 +174,20 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
         }
         if (student == null) {
           try {
-            student = await studentRepo.getById(user.id).timeout(
+            student = await studentRepo
+                .getById(user.id)
+                .timeout(
                   const Duration(milliseconds: 500),
                   onTimeout: () => null,
                 );
           } catch (_) {}
         }
         if (student == null && instituteStore != null) {
-          final matches = instituteStore.students.where((s) =>
-              s.rollNumber.toLowerCase() == lookupRoll.toLowerCase() ||
-              s.name.toLowerCase() == user.displayName.toLowerCase());
+          final matches = instituteStore.students.where(
+            (s) =>
+                s.rollNumber.toLowerCase() == lookupRoll.toLowerCase() ||
+                s.name.toLowerCase() == user.displayName.toLowerCase(),
+          );
           if (matches.isNotEmpty) {
             student = matches.first;
           }
@@ -196,28 +219,29 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       if (timetableStore != null && timetableStore.slots.isEmpty) {
         try {
           await timetableStore.init().timeout(
-                const Duration(milliseconds: 500),
-                onTimeout: () {},
-              );
+            const Duration(milliseconds: 500),
+            onTimeout: () {},
+          );
         } catch (_) {}
       }
       if (noticeStore != null && noticeStore.notices.isEmpty) {
         try {
           await noticeStore.init().timeout(
-                const Duration(milliseconds: 500),
-                onTimeout: () {},
-              );
+            const Duration(milliseconds: 500),
+            onTimeout: () {},
+          );
         } catch (_) {}
       }
 
       // 3. Resolve Attendance Logs
       if (attendanceStore != null && _resolvedStudentId.isNotEmpty) {
         try {
-          _detailedAttendanceLogs =
-              await attendanceStore.getDetailedAttendanceForStudent(_resolvedStudentId).timeout(
-                    const Duration(milliseconds: 500),
-                    onTimeout: () => const [],
-                  );
+          _detailedAttendanceLogs = await attendanceStore
+              .getDetailedAttendanceForStudent(_resolvedStudentId)
+              .timeout(
+                const Duration(milliseconds: 500),
+                onTimeout: () => const [],
+              );
         } catch (_) {
           // Fallback to AttendanceRepository if AttendanceStore fails
           try {
@@ -235,10 +259,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       final leaveStore = _getLeaveStore();
       if (leaveStore != null) {
         try {
-          await leaveStore.loadAll(studentId: _resolvedStudentId).timeout(
-                const Duration(milliseconds: 500),
-                onTimeout: () {},
-              );
+          await leaveStore
+              .loadAll(studentId: _resolvedStudentId)
+              .timeout(const Duration(milliseconds: 500), onTimeout: () {});
         } catch (_) {}
       }
     } finally {
@@ -312,7 +335,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Logout'),
-        content: const Text('Are you sure you want to log out of your account?'),
+        content: const Text(
+          'Are you sure you want to log out of your account?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -377,7 +402,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       appBar: AppBar(
         title: Text(
           'Student Portal — ${_resolvedStudentName.isNotEmpty ? _resolvedStudentName : "Self Service"}',
-          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
@@ -431,7 +458,8 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                   sectionName: 'Attendance',
                   child: PortalAttendanceView(
                     logs: _detailedAttendanceLogs,
-                    isLinked: _student != null || _detailedAttendanceLogs.isNotEmpty,
+                    isLinked:
+                        _student != null || _detailedAttendanceLogs.isNotEmpty,
                     unlinkedMessage:
                         'Your account is not linked to a student record yet. '
                         'Attendance records will appear once linked or synced.',
@@ -449,8 +477,10 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                   permission: PermissionCodes.noticeView,
                   sectionName: 'Notices',
                   child: PortalNoticesView(
-                    audienceRole: PermissionService.instance
-                            .hasPermission(PermissionCodes.noticeManage)
+                    audienceRole:
+                        PermissionService.instance.hasPermission(
+                          PermissionCodes.noticeManage,
+                        )
                         ? null
                         : 'student',
                     departmentId: _department?.id ?? _student?.departmentId,
@@ -500,11 +530,15 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
             const SizedBox(height: 20),
             Text(
               'Weekly Class & Lab Timetable',
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 12),
             PortalWeeklyTimetableSection(
+              key: ValueKey('student-timetable-$_resolvedStudentId'),
               classId: _student?.classId,
+              studentId: _resolvedStudentId,
               isLinked: _student != null,
               unlinkedMessage:
                   'Your account is not linked to a class yet. '
@@ -513,7 +547,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
             const SizedBox(height: 20),
             Text(
               'Enrolled Subjects & Classes',
-              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 12),
             if (_enrolledSubjects.isEmpty)
@@ -579,12 +615,19 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
 
     final filtered = studentLeaves.where((r) {
       if (_leaveFilterStatus == 'All') return true;
-      return r.status.displayName.toLowerCase() == _leaveFilterStatus.toLowerCase();
+      return r.status.displayName.toLowerCase() ==
+          _leaveFilterStatus.toLowerCase();
     }).toList();
 
-    final pendingCount = studentLeaves.where((r) => r.status == LeaveStatus.pending).length;
-    final approvedCount = studentLeaves.where((r) => r.status == LeaveStatus.approved).length;
-    final rejectedCount = studentLeaves.where((r) => r.status == LeaveStatus.rejected).length;
+    final pendingCount = studentLeaves
+        .where((r) => r.status == LeaveStatus.pending)
+        .length;
+    final approvedCount = studentLeaves
+        .where((r) => r.status == LeaveStatus.approved)
+        .length;
+    final rejectedCount = studentLeaves
+        .where((r) => r.status == LeaveStatus.rejected)
+        .length;
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -638,7 +681,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                children: ['All', 'Pending', 'Approved', 'Rejected'].map((status) {
+                children: ['All', 'Pending', 'Approved', 'Rejected'].map((
+                  status,
+                ) {
                   final isSelected = _leaveFilterStatus == status;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -646,7 +691,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                       label: Text(status),
                       selected: isSelected,
                       onSelected: (selected) {
-                        setState(() => _leaveFilterStatus = selected ? status : 'All');
+                        setState(
+                          () => _leaveFilterStatus = selected ? status : 'All',
+                        );
                       },
                     ),
                   );
@@ -660,8 +707,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
               const PortalEmptyStateCard(
                 icon: Icons.event_available_rounded,
                 title: 'No leave requests found',
-                message:
-                    'Need time off? Click "Apply for Leave" above to submit an application.',
+                message: 'Need time off? Click "Apply for Leave" above to submit an application.',
               )
             else
               ListView.separated(
@@ -785,9 +831,10 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
 
     final name = picked.name;
     final dotIndex = name.lastIndexOf('.');
-    final ext = (picked.extension ??
-            (dotIndex >= 0 ? name.substring(dotIndex + 1) : ''))
-        .toLowerCase();
+    final ext =
+        (picked.extension ??
+                (dotIndex >= 0 ? name.substring(dotIndex + 1) : ''))
+            .toLowerCase();
     if (!_allowedImageExtensions.contains(ext)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -840,7 +887,8 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
         );
       } catch (e) {
         // Fallback to queue via sync service if unexpected exception occurs
-        final storagePath = 'leaves/${DateTime.now().millisecondsSinceEpoch}_$_attachedFileName';
+        final storagePath =
+            'leaves/${DateTime.now().millisecondsSinceEpoch}_$_attachedFileName';
         await SyncService.instance.queueStorageUpload(
           bucket: 'leave-attachments',
           fileName: _attachedFileName!,
@@ -873,9 +921,7 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
     final mediaQuery = MediaQuery.of(context);
 
     return Container(
-      constraints: BoxConstraints(
-        maxHeight: mediaQuery.size.height * 0.85,
-      ),
+      constraints: BoxConstraints(maxHeight: mediaQuery.size.height * 0.85),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -927,7 +973,8 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
                   labelText: 'Student Name',
                   prefixIcon: Icon(Icons.person_outline_rounded),
                 ),
-                validator: (val) => val == null || val.trim().isEmpty ? 'Required' : null,
+                validator: (val) =>
+                    val == null || val.trim().isEmpty ? 'Required' : null,
               ),
               const SizedBox(height: 14),
 
@@ -981,15 +1028,18 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
                   alignLabelWithHint: true,
                   hintText: 'e.g. Fever and flu, advised complete bed rest by doctor...',
                 ),
-                validator: (val) =>
-                    val == null || val.trim().isEmpty ? 'Please enter a reason' : null,
+                validator: (val) => val == null || val.trim().isEmpty
+                    ? 'Please enter a reason'
+                    : null,
               ),
               const SizedBox(height: 16),
 
               // Supporting Document / Attachment
               Text(
                 'Supporting Document (Optional)',
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1003,12 +1053,18 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
               if (_attachedFileName == null) ...[
                 OutlinedButton.icon(
                   onPressed: _pickImageAttachment,
-                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                  icon: const Icon(
+                    Icons.add_photo_alternate_outlined,
+                    size: 18,
+                  ),
                   label: const Text('Attach Image (JPG, PNG, WEBP)'),
                 ),
               ] else ...[
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: colorScheme.primaryContainer.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(10),
@@ -1039,7 +1095,10 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
                           children: [
                             Text(
                               _attachedFileName!,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                             Text(
@@ -1079,7 +1138,11 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
                     icon: _isUploadingAttachment
                         ? const Icon(Icons.hourglass_top_rounded, size: 18)
                         : const Icon(Icons.send_rounded, size: 18),
-                    label: Text(_isUploadingAttachment ? 'Submitting...' : 'Submit Leave Request'),
+                    label: Text(
+                      _isUploadingAttachment
+                          ? 'Submitting...'
+                          : 'Submit Leave Request',
+                    ),
                   ),
                 ],
               ),

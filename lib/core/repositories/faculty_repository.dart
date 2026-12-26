@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
@@ -95,8 +97,7 @@ class FacultyRepository {
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     final id = UuidUtils.generate();
-    final resolvedEmployeeCode =
-        employeeCode ?? 'FAC-${id.substring(0, 8)}';
+    final resolvedEmployeeCode = employeeCode ?? 'FAC-${id.substring(0, 8)}';
     final rowMap = {
       'id': id,
       'name': name.trim(),
@@ -130,10 +131,10 @@ class FacultyRepository {
     );
   }
 
-  Future<void> update(Teacher teacher) async {
+  Future<void> update(Teacher teacher, {DatabaseExecutor? executor}) async {
     _requireTeacherEdit(departmentId: teacher.departmentId);
 
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'teachers',
@@ -154,18 +155,20 @@ class FacultyRepository {
       where: 'id = ?',
       whereArgs: [teacher.id],
     );
+    if (executor == null) {
     SyncService.instance.schedulePush(
       'teachers',
       idColumn: 'id',
       idValue: teacher.id,
     );
   }
+  }
 
-  Future<void> softDelete(String id) async {
+  Future<void> softDelete(String id, {DatabaseExecutor? executor}) async {
     final teacher = await getById(id);
     _requireTeacherDelete(departmentId: teacher?.departmentId);
 
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'teachers',
@@ -173,15 +176,18 @@ class FacultyRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
-    SyncService.instance.schedulePush('teachers', idColumn: 'id', idValue: id);
+    if (executor == null) {
+      SyncService.instance.schedulePush(
+        'teachers',
+        idColumn: 'id',
+        idValue: id,
+      );
+    }
   }
 
   Future<List<Teacher>> getPendingSync() async {
     final db = await _dbHelper.database;
-    final rows = await db.query(
-      'teachers',
-      where: "sync_status = 'PENDING'",
-    );
+    final rows = await db.query('teachers', where: "sync_status = 'PENDING'");
     return rows.map(Teacher.fromMap).toList();
   }
 }

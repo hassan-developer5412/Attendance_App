@@ -41,11 +41,11 @@ class AppDropdownButtonFormField<T> extends StatefulWidget {
     this.dropdownMenuItemMouseCursor,
     this.validator,
   }) : assert(
-          items == null ||
-              items.isEmpty ||
-              initialValue == null ||
-              items.where((item) => item.value == initialValue).length <= 1,
-        );
+         items == null ||
+             items.isEmpty ||
+             initialValue == null ||
+             items.where((item) => item.value == initialValue).length <= 1,
+       );
 
   final List<DropdownMenuItem<T>>? items;
   final ValueChanged<T?>? onChanged;
@@ -92,7 +92,9 @@ class _AppDropdownButtonFormFieldState<T>
     super.initState();
     _controller = TextEditingController(
       text: _extractLabel(
-        widget.items?.where((e) => e.value == widget.initialValue).firstOrNull
+        widget.items
+            ?.where((e) => e.value == widget.initialValue)
+            .firstOrNull
             ?.child,
       ),
     );
@@ -103,8 +105,9 @@ class _AppDropdownButtonFormFieldState<T>
     super.didUpdateWidget(oldWidget);
     if (widget.initialValue != oldWidget.initialValue ||
         widget.items != oldWidget.items) {
-      final selectedItem =
-          widget.items?.where((e) => e.value == widget.initialValue).firstOrNull;
+      final selectedItem = widget.items
+          ?.where((e) => e.value == widget.initialValue)
+          .firstOrNull;
       _controller.text = _extractLabel(selectedItem?.child) ?? '';
     }
   }
@@ -150,8 +153,9 @@ class _AppDropdownButtonFormFieldState<T>
     final decoration = _effectiveDecoration(context);
 
     // Resolve selected label safely without throwing
-    final selectedItem =
-        widget.items?.where((e) => e.value == widget.initialValue).firstOrNull;
+    final selectedItem = widget.items
+        ?.where((e) => e.value == widget.initialValue)
+        .firstOrNull;
     final selectedLabel = _extractLabel(selectedItem?.child);
     final hintText = hasItems
         ? decoration.hintText
@@ -175,7 +179,7 @@ class _AppDropdownButtonFormFieldState<T>
               color: isEnabled
                   ? (widget.iconEnabledColor ?? colorScheme.primary)
                   : (widget.iconDisabledColor ??
-                      colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
+                        colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
               size: widget.iconSize,
             ),
           ),
@@ -187,10 +191,7 @@ class _AppDropdownButtonFormFieldState<T>
                         ? colorScheme.onSurface
                         : colorScheme.onSurface.withValues(alpha: 0.5),
                   ),
-                  child: Text(
-                    selectedLabel,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: Text(selectedLabel, overflow: TextOverflow.ellipsis),
                 )
               : null,
         ),
@@ -216,10 +217,7 @@ class _AppDropdownButtonFormFieldState<T>
     return buildTrigger();
   }
 
-  void _showBottomSheet(
-    BuildContext context, {
-    ValueChanged<T?>? onSelected,
-  }) {
+  void _showBottomSheet(BuildContext context, {ValueChanged<T?>? onSelected}) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final decoration = _effectiveDecoration(context);
@@ -253,7 +251,9 @@ class _AppDropdownButtonFormFieldState<T>
                     width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+                      color: colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.3,
+                      ),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -289,40 +289,45 @@ class _AppDropdownButtonFormFieldState<T>
                       itemBuilder: (context, index) {
                         final item = widget.items![index];
                         final isSelected = item.value == widget.initialValue;
-                        return ListTile(
-                          title: DefaultTextStyle.merge(
-                            style: textTheme.bodyLarge
-                                ?.copyWith(color: colorScheme.onSurface),
-                            child: item.child,
-                          ),
-                          trailing: isSelected
-                              ? Icon(
-                                  Icons.check_rounded,
-                                  color: colorScheme.primary,
-                                  size: 20,
-                                )
-                              : null,
-                          selected: isSelected,
-                          selectedColor: colorScheme.primary,
-                          selectedTileColor:
-                              colorScheme.primary.withValues(alpha: 0.08),
-                          onTap: () {
-                            if (item.enabled) {
-                              if (onSelected != null) {
-                                onSelected(item.value);
-                              } else {
-                                widget.onChanged?.call(item.value);
+                        return Material(
+                          type: MaterialType.transparency,
+                          child: ListTile(
+                            title: DefaultTextStyle.merge(
+                              style: textTheme.bodyLarge?.copyWith(
+                                color: colorScheme.onSurface,
+                              ),
+                              child: item.child,
+                            ),
+                            trailing: isSelected
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    color: colorScheme.primary,
+                                    size: 20,
+                                  )
+                                : null,
+                            selected: isSelected,
+                            selectedColor: colorScheme.primary,
+                            selectedTileColor: colorScheme.primary.withValues(
+                              alpha: 0.08,
+                            ),
+                            onTap: () {
+                              if (item.enabled) {
+                                if (onSelected != null) {
+                                  onSelected(item.value);
+                                } else {
+                                  widget.onChanged?.call(item.value);
+                                }
+                                Navigator.of(context).pop();
                               }
-                              Navigator.of(context).pop();
-                            }
-                          },
-                          enabled: item.enabled,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 4,
+                            },
+                            enabled: item.enabled,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 4,
+                            ),
                           ),
                         );
                       },
@@ -343,18 +348,20 @@ class _AppDropdownButtonFormFieldState<T>
     final hasItems = widget.items != null && widget.items!.isNotEmpty;
     final isEnabled = hasItems && widget.onChanged != null;
     final decoration = _effectiveDecoration(context);
-    final labelWidget = decoration.label ??
+    final labelWidget =
+        decoration.label ??
         (decoration.labelText != null ? Text(decoration.labelText!) : null);
     final hintText = hasItems
         ? decoration.hintText
         : (decoration.hintText ?? 'No options available');
 
-    final baseInputDecorationTheme =
-        Theme.of(context).dropdownMenuTheme.inputDecorationTheme;
+    final baseInputDecorationTheme = Theme.of(context)
+        .dropdownMenuTheme
+        .inputDecorationTheme;
     final effectiveInputDecorationTheme =
         (baseInputDecorationTheme ?? const InputDecorationThemeData()).copyWith(
-      floatingLabelBehavior: FloatingLabelBehavior.always,
-    );
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+        );
 
     // Build DropdownMenuEntry list from DropdownMenuItem list
     final dropdownMenuEntries = (widget.items ?? const []).map((item) {
@@ -392,7 +399,7 @@ class _AppDropdownButtonFormFieldState<T>
               color: isEnabled
                   ? (widget.iconEnabledColor ?? colorScheme.primary)
                   : (widget.iconDisabledColor ??
-                      colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
+                        colorScheme.onSurfaceVariant.withValues(alpha: 0.5)),
               size: widget.iconSize,
             ),
             controller: _controller,

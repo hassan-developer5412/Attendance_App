@@ -67,14 +67,85 @@ void main() {
       final assignments = await repo.getAssignmentsForUser('u2');
       expect(assignments, isEmpty);
     });
+
+    test(
+      'reassigning a soft-deleted role reactivates its composite key',
+      () async {
+        final assignmentId = await repo.assignRoleToUser(
+          userId: 'u_reactivate',
+          roleId: 'r_reactivate',
+        );
+        await db.update(
+          'user_roles',
+          {
+            'is_deleted': 1,
+            'assigned_at': '2000-01-01T00:00:00.000Z',
+            'sync_status': 'SYNCED',
+            'is_synced': 1,
+          },
+          where: 'user_id = ? AND role_id = ?',
+          whereArgs: ['u_reactivate', 'r_reactivate'],
+        );
+
+        final reassignedId = await repo.assignRoleToUser(
+          userId: 'u_reactivate',
+          roleId: 'r_reactivate',
+          assignedBy: 'u_admin',
+        );
+
+        final assignment = (await db.query(
+          'user_roles',
+          where: 'user_id = ? AND role_id = ?',
+          whereArgs: ['u_reactivate', 'r_reactivate'],
+        )).single;
+        expect(reassignedId, assignmentId);
+        expect(assignment['is_deleted'], 0);
+        expect(assignment['assigned_by'], 'u_admin');
+        expect(assignment['sync_status'], 'PENDING');
+        expect(assignment['is_synced'], 0);
+        expect(assignment['assigned_at'], isNot('2000-01-01T00:00:00.000Z'));
+      },
+    );
   });
 
   group('department scopes', () {
     test('setUserDepartments persists and mirrors cache', () async {
-      await repo.setUserDepartments(userId: 'u3', departmentIds: <String>{'d1', 'd2'});
+      await repo.setUserDepartments(
+        userId: 'u3',
+        departmentIds: <String>{'d1', 'd2'},
+      );
 
       final depts = await repo.getDepartmentsForUser('u3');
       expect(depts, containsAll(<String>['d1', 'd2']));
+
+      await repo.setUserDepartments(
+        userId: 'u3',
+        departmentIds: <String>{'d2', 'd3'},
+      );
+      final allRows = await db.query(
+        'user_departments',
+        where: 'user_id = ?',
+        whereArgs: ['u3'],
+      );
+      expect(
+        allRows.singleWhere(
+          (row) => row['department_id'] == 'd1',
+        )['is_deleted'],
+        1,
+      );
+      expect(await repo.getDepartmentsForUser('u3'), {'d2', 'd3'});
+
+      await repo.setUserDepartments(
+        userId: 'u3',
+        departmentIds: <String>{'d1', 'd2', 'd3'},
+      );
+      expect(await repo.getDepartmentsForUser('u3'), {'d1', 'd2', 'd3'});
+      final reactivatedRows = await db.query(
+        'user_departments',
+        where: 'user_id = ? AND department_id = ?',
+        whereArgs: ['u3', 'd1'],
+      );
+      expect(reactivatedRows, hasLength(1));
     });
   });
 }

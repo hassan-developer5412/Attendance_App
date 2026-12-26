@@ -9,6 +9,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/database_platform.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
+import 'package:attendance_app/core/services/user_provisioning_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -106,6 +107,13 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
 
     // Initialize UserStore for managing users and staff.
     final userStore = UserStore();
+    UserProvisioningService.refreshStoresAfterProvisioning = () async {
+      await Future.wait([
+        userStore.loadUsers(),
+        instituteStore.init(),
+        rbacStore.refresh(),
+      ]);
+    };
     final themeNotifier = ThemeNotifier();
 
     // When Supabase pulls remote changes into SQLite (via pullAll), reload

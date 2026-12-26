@@ -8,6 +8,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
@@ -62,6 +63,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
+    await SchemaMigrationV15.execute(db);
     DatabaseHelper.setTestDatabase(db);
   });
 
@@ -189,16 +191,28 @@ void main() {
       await instituteStore.init();
 
       // Configure RBAC for student
-      final studentRole = Role(id: 'role_student', name: 'Student', code: 'student');
+      final studentRole = Role(
+        id: 'role_student',
+        name: 'Student',
+        code: 'student',
+      );
       PermissionService.instance.loadRoles([studentRole]);
       PermissionService.instance.grantPermissionToRole(
-          studentRole.id, PermissionCodes.timetableView);
+        studentRole.id,
+        PermissionCodes.timetableView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          studentRole.id, PermissionCodes.attendanceView);
+        studentRole.id,
+        PermissionCodes.attendanceView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          studentRole.id, PermissionCodes.leaveView);
+        studentRole.id,
+        PermissionCodes.leaveView,
+      );
       PermissionService.instance.grantPermissionToRole(
-          studentRole.id, PermissionCodes.noticeView);
+        studentRole.id,
+        PermissionCodes.noticeView,
+      );
       PermissionService.instance.assignRoleToUser('user_stu_1', studentRole.id);
       PermissionService.instance.currentUserId = 'user_stu_1';
 
@@ -288,15 +302,47 @@ void main() {
 
       attendanceStore = _FakeAttendanceStore([
         // Algorithms: 4/4 = 100%
-        {'subject_name': 'Algorithms', 'status': 'present', 'session_date': '2026-11-20'},
-        {'subject_name': 'Algorithms', 'status': 'present', 'session_date': '2026-11-21'},
-        {'subject_name': 'Algorithms', 'status': 'present', 'session_date': '2026-11-22'},
-        {'subject_name': 'Algorithms', 'status': 'late', 'session_date': '2026-11-23'},
+        {
+          'subject_name': 'Algorithms',
+          'status': 'present',
+          'session_date': '2026-11-20',
+        },
+        {
+          'subject_name': 'Algorithms',
+          'status': 'present',
+          'session_date': '2026-11-21',
+        },
+        {
+          'subject_name': 'Algorithms',
+          'status': 'present',
+          'session_date': '2026-11-22',
+        },
+        {
+          'subject_name': 'Algorithms',
+          'status': 'late',
+          'session_date': '2026-11-23',
+        },
         // Algorithms Lab: 1/4 = 25% (<75%)
-        {'subject_name': 'Algorithms Lab', 'status': 'present', 'session_date': '2026-11-20'},
-        {'subject_name': 'Algorithms Lab', 'status': 'absent', 'session_date': '2026-11-21'},
-        {'subject_name': 'Algorithms Lab', 'status': 'absent', 'session_date': '2026-11-22'},
-        {'subject_name': 'Algorithms Lab', 'status': 'absent', 'session_date': '2026-11-23'},
+        {
+          'subject_name': 'Algorithms Lab',
+          'status': 'present',
+          'session_date': '2026-11-20',
+        },
+        {
+          'subject_name': 'Algorithms Lab',
+          'status': 'absent',
+          'session_date': '2026-11-21',
+        },
+        {
+          'subject_name': 'Algorithms Lab',
+          'status': 'absent',
+          'session_date': '2026-11-22',
+        },
+        {
+          'subject_name': 'Algorithms Lab',
+          'status': 'absent',
+          'session_date': '2026-11-23',
+        },
       ]);
     });
 
@@ -311,9 +357,15 @@ void main() {
             providers: [
               ChangeNotifierProvider<RBACStore>.value(value: rbacStore),
               ChangeNotifierProvider<NoticeStore>.value(value: noticeStore),
-              ChangeNotifierProvider<TimetableStore>.value(value: timetableStore),
-              ChangeNotifierProvider<InstituteStore>.value(value: instituteStore),
-              ChangeNotifierProvider<AttendanceStore>.value(value: attendanceStore),
+              ChangeNotifierProvider<TimetableStore>.value(
+                value: timetableStore,
+              ),
+              ChangeNotifierProvider<InstituteStore>.value(
+                value: instituteStore,
+              ),
+              ChangeNotifierProvider<AttendanceStore>.value(
+                value: attendanceStore,
+              ),
               ChangeNotifierProvider<LeaveStore>(create: (_) => LeaveStore()),
               ChangeNotifierProvider<AuthStore>(create: (_) => AuthStore()),
             ],
@@ -331,47 +383,84 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    testWidgets('renders student weekly timetable filtered by classId with Lab/Theory badges',
-        (tester) async {
-      await pumpPortal(tester, initialTab: 0);
+    testWidgets(
+      'renders student weekly timetable filtered by classId with Lab/Theory badges',
+      (tester) async {
+        await pumpPortal(tester, initialTab: 0);
 
-      expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
+        expect(find.text('Weekly Class & Lab Timetable'), findsOneWidget);
 
-      // Expand Full Week to view both Monday and Tuesday slots
-      final fullWeekFinder = find.text('Full Week');
-      expect(fullWeekFinder, findsOneWidget);
-      await tester.ensureVisible(fullWeekFinder);
-      await tester.pumpAndSettle();
-      await tester.tap(fullWeekFinder);
-      await tester.pumpAndSettle();
+        // Expand Full Week to view both Monday and Tuesday slots
+        final fullWeekFinder = find.text('Full Week');
+        expect(fullWeekFinder, findsOneWidget);
+        await tester.ensureVisible(fullWeekFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(fullWeekFinder);
+        await tester.pumpAndSettle();
 
-      expect(find.text('Algorithms (CS-201)'), findsWidgets);
-      expect(find.text('Algorithms Lab (CS-201L)'), findsWidgets);
-      expect(find.text('Theory'), findsOneWidget);
-      expect(find.text('Lab'), findsWidgets);
-      expect(find.textContaining('Room 999'), findsNothing);
+        expect(find.text('Algorithms (CS-201)'), findsWidgets);
+        expect(find.text('Algorithms Lab (CS-201L)'), findsWidgets);
+        expect(find.text('Theory'), findsOneWidget);
+        expect(find.text('Lab'), findsWidgets);
+        expect(find.textContaining('Room 999'), findsNothing);
 
-      // Strictly read-only: no dropdowns or edit/add buttons
-      expect(find.byType(DropdownButton<dynamic>), findsNothing);
-      expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
-      expect(find.byIcon(Icons.add), findsNothing);
-      expect(find.byIcon(Icons.edit), findsNothing);
-      expect(find.byIcon(Icons.edit_outlined), findsNothing);
-    });
+        // Strictly read-only: no dropdowns or edit/add buttons
+        expect(find.byType(DropdownButton<dynamic>), findsNothing);
+        expect(find.byType(DropdownButtonFormField<dynamic>), findsNothing);
+        expect(find.byIcon(Icons.add), findsNothing);
+        expect(find.byIcon(Icons.edit), findsNothing);
+        expect(find.byIcon(Icons.edit_outlined), findsNothing);
+      },
+    );
 
-    testWidgets('renders subject-wise attendance percentages and Below 75% warning badge',
-        (tester) async {
-      await pumpPortal(tester, initialTab: 1);
+    test(
+      'prioritizes the user_id link over a colliding legacy roll number',
+      () async {
+        const linkedStudentId = 'stu_user_linked';
+        await db.insert('students', {
+          'id': linkedStudentId,
+          'institute_id': AppConstants.defaultInstituteId,
+          'name': 'Authoritative Student',
+          'roll_number': 'CS-02',
+          'roll_no': 'CS-02',
+          'full_name': 'Authoritative Student',
+          'class_id': classId,
+          'department_id': deptId,
+          'current_year': '1st Year',
+          'user_id': 'user_stu_1',
+          'is_active': 1,
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'sync_status': 'synced',
+          'is_deleted': 0,
+        });
+        await instituteStore.init();
 
-      expect(find.text('Subject-wise Attendance'), findsOneWidget);
-      expect(find.text('100.0%'), findsOneWidget);
-      expect(find.text('25.0%'), findsOneWidget);
-      // Overall is 5/8 = 62.5% (<75%) and Algorithms Lab is 25.0% (<75%)
-      expect(find.text('Below 75%'), findsNWidgets(2));
-    });
+        expect(
+          instituteStore
+              .studentForUser('user_stu_1', legacyRollNo: 'CS-01')
+              ?.id,
+          linkedStudentId,
+        );
+      },
+    );
 
-    testWidgets('filters notices to institute-wide and student department',
-        (tester) async {
+    testWidgets(
+      'renders subject-wise attendance percentages and Below 75% warning badge',
+      (tester) async {
+        await pumpPortal(tester, initialTab: 1);
+
+        expect(find.text('Subject-wise Attendance'), findsOneWidget);
+        expect(find.text('100.0%'), findsOneWidget);
+        expect(find.text('25.0%'), findsOneWidget);
+        // Overall is 5/8 = 62.5% (<75%) and Algorithms Lab is 25.0% (<75%)
+        expect(find.text('Below 75%'), findsNWidgets(2));
+      },
+    );
+
+    testWidgets('filters notices to institute-wide and student department', (
+      tester,
+    ) async {
       await pumpPortal(tester, initialTab: 3);
 
       expect(find.text('Institute Holiday'), findsOneWidget);
@@ -379,10 +468,13 @@ void main() {
       expect(find.text('EE Workshop'), findsNothing);
     });
 
-    testWidgets('PermissionGuard restricts tab when permission is revoked',
-        (tester) async {
+    testWidgets('PermissionGuard restricts tab when permission is revoked', (
+      tester,
+    ) async {
       PermissionService.instance.revokePermissionFromRole(
-          'role_student', PermissionCodes.timetableView);
+        'role_student',
+        PermissionCodes.timetableView,
+      );
 
       await pumpPortal(tester, initialTab: 0);
 
@@ -390,11 +482,13 @@ void main() {
       expect(find.text('Algorithms (CS-201)'), findsNothing);
     });
 
-    testWidgets('shows graceful unlinked empty state when student is not linked',
-        (tester) async {
-      await pumpPortal(tester, initialTab: 0, overrideStudentId: '');
+    testWidgets(
+      'shows graceful unlinked empty state when student is not linked',
+      (tester) async {
+        await pumpPortal(tester, initialTab: 0, overrideStudentId: '');
 
-      expect(find.text('Class Not Linked'), findsOneWidget);
-    });
+        expect(find.text('Class Not Linked'), findsOneWidget);
+      },
+    );
   });
 }

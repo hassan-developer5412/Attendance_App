@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/repositories/parent_link_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
+import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
@@ -14,6 +17,8 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
+import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
+import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 
 /// Screen for managing system users, staff allocations, and account security.
 /// Accessible by users with role management or user permissions.
@@ -27,7 +32,8 @@ class UserManagementContent extends StatefulWidget {
 class _UserManagementContentState extends State<UserManagementContent> {
   String _searchQuery = '';
   UserRole? _selectedRoleFilter;
-  bool? _selectedSuspensionFilter; // null = all, false = active, true = suspended
+  bool?
+  _selectedSuspensionFilter; // null = all, false = active, true = suspended
 
   late final TextEditingController _searchController;
 
@@ -94,6 +100,36 @@ class _UserManagementContentState extends State<UserManagementContent> {
     required bool canManageRoles,
   }) async {
     final instituteStore = context.read<InstituteStore>();
+    final created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => UnifiedUserDialog(
+        mode: UnifiedUserEntryMode.createUser,
+        classes: instituteStore.classes,
+        departments: instituteStore.activeDepartments,
+        subjects: instituteStore.subjectsSortedByAssignment,
+        store: instituteStore,
+      ),
+    );
+    if (created == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('User account created successfully!'),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  // Kept temporarily for backwards-compatible widget tests; no entry point
+  // opens this legacy dialog after the unified flow was introduced.
+  // ignore: unused_element
+  Future<void> _showLegacyCreateUserDialog(
+    BuildContext context, {
+    required bool canManageRoles,
+  }) async {
+    final instituteStore = context.read<InstituteStore>();
     final userStore = context.read<UserStore>();
     final rbacStore = context.read<RBACStore>();
     final authStore = context.read<AuthStore>();
@@ -145,8 +181,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final passwordController = TextEditingController(text: 'Welcome@123');
     final emailController = TextEditingController();
 
-    final preferredCode =
-        canManageRoles ? UserRole.teacher.code : UserRole.student.code;
+    final preferredCode = canManageRoles
+        ? UserRole.teacher.code
+        : UserRole.student.code;
     Role selectedRole = availableRoles.firstWhere(
       (r) => r.code == preferredCode,
       orElse: () => availableRoles.first,
@@ -213,9 +250,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           // Role selection
                           Text(
                             'Account Role',
-                            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 6),
                           AppDropdownButtonFormField<String>(
@@ -230,7 +266,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                   (r) => DropdownMenuItem<String>(
                                     value: r.id,
                                     child: Text(
-                                      r.isCustom ? '${r.name} (Custom)' : r.name,
+                                      r.isCustom
+                                          ? '${r.name} (Custom)'
+                                          : r.name,
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -256,9 +294,12 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 decoration: const InputDecoration(
                                   labelText: 'Username *',
                                   hintText: 'e.g. cit_teacher1 or 24cit01',
-                                  prefixIcon: Icon(Icons.alternate_email_rounded),
+                                  prefixIcon: Icon(
+                                    Icons.alternate_email_rounded,
+                                  ),
                                 ),
-                                validator: (v) => (v == null || v.trim().isEmpty)
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
                                     ? 'Username is required'
                                     : null,
                               ),
@@ -267,9 +308,12 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 decoration: const InputDecoration(
                                   labelText: 'Full Name *',
                                   hintText: 'e.g. Engr. Ahmad Khan',
-                                  prefixIcon: Icon(Icons.person_outline_rounded),
+                                  prefixIcon: Icon(
+                                    Icons.person_outline_rounded,
+                                  ),
                                 ),
-                                validator: (v) => (v == null || v.trim().isEmpty)
+                                validator: (v) =>
+                                    (v == null || v.trim().isEmpty)
                                     ? 'Full name is required'
                                     : null,
                               ),
@@ -353,7 +397,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 initialValue: selectedClassId,
                                 isExpanded: true,
                                 decoration: const InputDecoration(
-                                  labelText: 'Primary Class Assignment (Optional)',
+                                  labelText:
+                                      'Primary Class Assignment (Optional)',
                                   prefixIcon: Icon(Icons.class_outlined),
                                 ),
                                 items: [
@@ -393,7 +438,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             obscureText: obscurePassword,
                             decoration: InputDecoration(
                               labelText: 'Initial Password *',
-                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              prefixIcon: const Icon(
+                                Icons.lock_outline_rounded,
+                              ),
                               suffixIcon: IconButton(
                                 icon: Icon(
                                   obscurePassword
@@ -402,7 +449,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 ),
                                 onPressed: () {
                                   setDialogState(
-                                      () => obscurePassword = !obscurePassword);
+                                    () => obscurePassword = !obscurePassword,
+                                  );
                                 },
                               ),
                             ),
@@ -422,8 +470,11 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             ),
                             child: Row(
                               children: [
-                                Icon(Icons.info_outline_rounded,
-                                    color: Colors.blue.shade800, size: 20),
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  color: Colors.blue.shade800,
+                                  size: 20,
+                                ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Text(
@@ -452,8 +503,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   onPressed: () async {
                     if (!formKey.currentState!.validate()) return;
                     try {
-                      final effectiveRole =
-                          UserRole.fromString(selectedRole.code);
+                      final effectiveRole = UserRole.fromString(
+                        selectedRole.code,
+                      );
                       final createdUser = await userStore.createUser(
                         username: usernameController.text.trim(),
                         displayName: displayNameController.text.trim(),
@@ -496,7 +548,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                       if (ctx.mounted) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
-                            content: Text('Permission denied: ${e.permissionCode}'),
+                            content: Text(
+                              'Permission denied: ${e.permissionCode}',
+                            ),
                             backgroundColor: Colors.red.shade700,
                             behavior: SnackBarBehavior.floating,
                           ),
@@ -551,8 +605,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
         : instituteStore.departments;
 
     // Load user's current role assignments (excluding deleted/unavailable roles)
-    final currentAssignments =
-        await userRoleRepo.getAssignmentsForUser(user.id);
+    final currentAssignments = await userRoleRepo.getAssignmentsForUser(
+      user.id,
+    );
     final selectedRoleIds = currentAssignments
         .where((a) => !a.isDeleted && availableRoleIds.contains(a.roleId))
         .map((a) => a.roleId)
@@ -571,6 +626,17 @@ class _UserManagementContentState extends State<UserManagementContent> {
     // Load user's current departments from user_departments
     final currentDeptIds = await userRoleRepo.getDepartmentsForUser(user.id);
     final selectedDeptIds = Set<String>.from(currentDeptIds);
+    final parentLinkRepo = ParentLinkRepository();
+    final studentRepo = StudentRepository();
+    final initialParentLinks = await parentLinkRepo.linksForParent(user.id);
+    final instituteStudents = await studentRepo.getAll();
+    final linkedStudent = instituteStudents
+        .where((student) => student.userId == user.id)
+        .firstOrNull;
+    final parentChildLinks = <String, String>{
+      for (final link in initialParentLinks) link.studentId: link.relationship,
+    };
+    String? selectedStudentId = linkedStudent?.id;
 
     if (!context.mounted) return;
 
@@ -583,6 +649,29 @@ class _UserManagementContentState extends State<UserManagementContent> {
           builder: (ctx, setDialogState) {
             final theme = Theme.of(ctx);
             final colorScheme = theme.colorScheme;
+            final selectedRoleCodes = availableRoles
+                .where((role) => selectedRoleIds.contains(role.id))
+                .map((role) => role.code)
+                .toSet();
+            final unlinkedStudents = instituteStudents
+                .where(
+                  (student) =>
+                      student.isActive &&
+                      !student.isDeleted &&
+                      (student.userId == null || student.userId == user.id),
+                )
+                .fold(<String, Student>{}, (items, student) {
+                  items.putIfAbsent(student.id, () => student);
+                  return items;
+                })
+                .values
+                .toList();
+            final safeSelectedStudentId =
+                unlinkedStudents.any(
+                  (student) => student.id == selectedStudentId,
+                )
+                ? selectedStudentId
+                : null;
 
             return AlertDialog(
               title: Row(
@@ -626,131 +715,217 @@ class _UserManagementContentState extends State<UserManagementContent> {
                 child: SizedBox(
                   width: double.maxFinite,
                   child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Role Multi-Selector Chips backed by RBACStore.roles & UserRoleRepository
-                      Row(
-                        children: [
-                          Icon(Icons.shield_outlined,
-                              size: 18, color: colorScheme.primary),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Assigned Roles',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Role Multi-Selector Chips backed by RBACStore.roles & UserRoleRepository
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.shield_outlined,
+                              size: 18,
+                              color: colorScheme.primary,
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Select one or more roles for this account:',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                            const SizedBox(width: 6),
+                            Text(
+                              'Assigned Roles',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      if (availableRoles.isEmpty)
+                        const SizedBox(height: 4),
                         Text(
-                          'No roles defined in catalogue.',
-                          style: TextStyle(color: colorScheme.error),
-                        )
-                      else
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: availableRoles.map((role) {
-                            final isSelected =
-                                selectedRoleIds.contains(role.id);
-                            return FilterChip(
-                              key: ValueKey('role_chip_${role.code}'),
-                              label: Text(role.name),
-                              selected: isSelected,
-                              tooltip: role.description.isNotEmpty
-                                  ? role.description
-                                  : null,
-                              onSelected: isSaving
-                                  ? null
-                                  : (selected) {
-                                      setDialogState(() {
-                                        if (selected) {
-                                          selectedRoleIds.add(role.id);
-                                        } else {
-                                          selectedRoleIds.remove(role.id);
-                                        }
-                                      });
-                                    },
-                            );
-                          }).toList(),
+                          'Select one or more roles for this account:',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      const SizedBox(height: 20),
-                      const Divider(),
-                      const SizedBox(height: 12),
+                        const SizedBox(height: 10),
+                        if (availableRoles.isEmpty)
+                          Text(
+                            'No roles defined in catalogue.',
+                            style: TextStyle(color: colorScheme.error),
+                          )
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: availableRoles.map((role) {
+                              final isSelected = selectedRoleIds.contains(
+                                role.id,
+                              );
+                              return FilterChip(
+                                key: ValueKey('role_chip_${role.code}'),
+                                label: Text(role.name),
+                                selected: isSelected,
+                                tooltip: role.description.isNotEmpty
+                                    ? role.description
+                                    : null,
+                                onSelected: isSaving
+                                    ? null
+                                    : (selected) {
+                                        setDialogState(() {
+                                          if (selected) {
+                                            selectedRoleIds.add(role.id);
+                                          } else {
+                                            selectedRoleIds.remove(role.id);
+                                          }
+                                        });
+                                      },
+                              );
+                            }).toList(),
+                          ),
+                        const SizedBox(height: 20),
+                        const Divider(),
+                        const SizedBox(height: 12),
 
-                      // Department Multi-Selector (user_departments)
-                      Row(
-                        children: [
-                          Icon(Icons.apartment_rounded,
-                              size: 18, color: colorScheme.primary),
-                          const SizedBox(width: 6),
+                        // Department Multi-Selector (user_departments)
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.apartment_rounded,
+                              size: 18,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Assigned Departments',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Assign staff to one or more departments (user_departments scope):',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (availableDepartments.isEmpty)
                           Text(
-                            'Assigned Departments',
+                            'No active departments found.',
+                            style: TextStyle(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          )
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: availableDepartments.map((dept) {
+                              final isSelected = selectedDeptIds.contains(
+                                dept.id,
+                              );
+                              return FilterChip(
+                                key: ValueKey('dept_chip_${dept.id}'),
+                                label: Text('${dept.code} — ${dept.name}'),
+                                selected: isSelected,
+                                onSelected: isSaving
+                                    ? null
+                                    : (selected) {
+                                        setDialogState(() {
+                                          if (selected) {
+                                            selectedDeptIds.add(dept.id);
+                                          } else {
+                                            selectedDeptIds.remove(dept.id);
+                                          }
+                                        });
+                                      },
+                              );
+                            }).toList(),
+                          ),
+                        if (selectedRoleCodes.contains('parent')) ...[
+                          const SizedBox(height: 16),
+                          ParentChildrenSection(
+                            key: const ValueKey('edit-parent-children-section'),
+                            students: instituteStudents,
+                            initialLinks: initialParentLinks,
+                            store: instituteStore,
+                            onChanged: (links) {
+                              setDialogState(() {
+                                parentChildLinks
+                                  ..clear()
+                                  ..addEntries(
+                                    links.map(
+                                      (link) => MapEntry(
+                                        link.studentId,
+                                        link.relationship,
+                                      ),
+                                    ),
+                                  );
+                              });
+                            },
+                          ),
+                        ],
+                        if (selectedRoleCodes.contains('student')) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            'Student Login Link',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
+                          if (linkedStudent != null) ...[
+                            const SizedBox(height: 8),
+                            Chip(
+                              avatar: const Icon(Icons.link_rounded, size: 18),
+                              label: Text(
+                                'Linked: ${linkedStudent.name} • ${linkedStudent.rollNumber}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          AppDropdownButtonFormField<String?>(
+                            key: ValueKey(
+                              'edit-student-link-${safeSelectedStudentId ?? 'none'}',
+                            ),
+                            initialValue: safeSelectedStudentId,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: 'Linked student record',
+                              prefixIcon: const Icon(Icons.school_outlined),
+                              helperText:
+                                  'Choose an unlinked student or No link.',
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text('No linked student'),
+                              ),
+                              ...unlinkedStudents.map(
+                                (student) => DropdownMenuItem<String?>(
+                                  key: ValueKey(
+                                    'edit-link-option-${student.id}',
+                                  ),
+                                  value: student.id,
+                                  child: Text(
+                                    '${student.name} • ${student.rollNumber}',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) =>
+                                setDialogState(() => selectedStudentId = value),
+                          ),
                         ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Assign staff to one or more departments (user_departments scope):',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      if (availableDepartments.isEmpty)
-                        Text(
-                          'No active departments found.',
-                          style:
-                              TextStyle(color: colorScheme.onSurfaceVariant),
-                        )
-                      else
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: availableDepartments.map((dept) {
-                            final isSelected =
-                                selectedDeptIds.contains(dept.id);
-                            return FilterChip(
-                              key: ValueKey('dept_chip_${dept.id}'),
-                              label: Text('${dept.code} — ${dept.name}'),
-                              selected: isSelected,
-                              onSelected: isSaving
-                                  ? null
-                                  : (selected) {
-                                      setDialogState(() {
-                                        if (selected) {
-                                          selectedDeptIds.add(dept.id);
-                                        } else {
-                                          selectedDeptIds.remove(dept.id);
-                                        }
-                                      });
-                                    },
-                            );
-                          }).toList(),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-              ),
               actions: [
                 TextButton(
-                  onPressed:
-                      isSaving ? null : () => Navigator.of(ctx).pop(false),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(ctx).pop(false),
                   child: const Text('Cancel'),
                 ),
                 FilledButton.icon(
@@ -760,8 +935,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           if (selectedRoleIds.isEmpty) {
                             ScaffoldMessenger.of(ctx).showSnackBar(
                               const SnackBar(
-                                content:
-                                    Text('Please select at least one role.'),
+                                content: Text(
+                                  'Please select at least one role.',
+                                ),
                                 backgroundColor: Colors.orange,
                               ),
                             );
@@ -820,10 +996,40 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             }
                             if (primaryRole != null &&
                                 primaryRole != user.role) {
-                              await userStore.updateUserRole(
+                              await userStore.updateLegacyRoleColumn(
                                 user.id,
                                 primaryRole,
                               );
+                            }
+
+                            if (selectedRoleCodes.contains('parent')) {
+                              await parentLinkRepo.replaceLinksForParent(
+                                userId: user.id,
+                                desired: [
+                                  for (final entry in parentChildLinks.entries)
+                                    (
+                                      studentId: entry.key,
+                                      relationship: entry.value,
+                                    ),
+                                ],
+                                instituteId: AppConstants.defaultInstituteId,
+                              );
+                            }
+
+                            if (selectedRoleCodes.contains('student') &&
+                                selectedStudentId != linkedStudent?.id) {
+                              if (linkedStudent != null) {
+                                await studentRepo.linkToUser(
+                                  studentId: linkedStudent.id,
+                                  userId: null,
+                                );
+                              }
+                              if (selectedStudentId != null) {
+                                await studentRepo.linkToUser(
+                                  studentId: selectedStudentId!,
+                                  userId: user.id,
+                                );
+                              }
                             }
 
                             // If this was the signed-in user, refresh RBACStore
@@ -831,6 +1037,10 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               await rbacStore.loadForUser(user.id);
                             }
 
+                            if (selectedRoleCodes.contains('parent') ||
+                                selectedRoleCodes.contains('student')) {
+                              await instituteStore.init();
+                            }
                             await userStore.loadUsers();
 
                             if (ctx.mounted) Navigator.of(ctx).pop(true);
@@ -840,7 +1050,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               ScaffoldMessenger.of(ctx).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                      'Permission denied: ${e.permissionCode}'),
+                                    'Permission denied: ${e.permissionCode}',
+                                  ),
                                   backgroundColor: Colors.red.shade700,
                                   behavior: SnackBarBehavior.floating,
                                 ),
@@ -852,7 +1063,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               ScaffoldMessenger.of(ctx).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                      'Error updating user assignments: $e'),
+                                    'Error updating user assignments: $e',
+                                  ),
                                   backgroundColor: Colors.red.shade700,
                                 ),
                               );
@@ -904,8 +1116,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
     // Load existing user_departments
     final existingDepts = await userRoleRepo.getDepartmentsForUser(user.id);
     final selectedDeptIds = Set<String>.from(existingDepts);
-    String? selectedDeptId =
-        selectedDeptIds.isNotEmpty ? selectedDeptIds.first : null;
+    String? selectedDeptId = selectedDeptIds.isNotEmpty
+        ? selectedDeptIds.first
+        : null;
     String? selectedClassId;
 
     if (!context.mounted) return;
@@ -922,89 +1135,87 @@ class _UserManagementContentState extends State<UserManagementContent> {
                 child: SizedBox(
                   width: double.maxFinite,
                   child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Assign departments and primary class for @${user.username}:',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 16),
-                      // Department Multi-Selector (user_departments)
-                      Text(
-                        'Assigned Departments (user_departments):',
-                        style:
-                            Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (departments.isEmpty)
-                        const Text('No departments available.')
-                      else
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: departments.map((d) {
-                            final isSelected = selectedDeptIds.contains(d.id);
-                            return FilterChip(
-                              label: Text('${d.code} — ${d.name}'),
-                              selected: isSelected,
-                              onSelected: (selected) {
-                                setDialogState(() {
-                                  if (selected) {
-                                    selectedDeptIds.add(d.id);
-                                  } else {
-                                    selectedDeptIds.remove(d.id);
-                                  }
-                                  if (selectedDeptIds.isNotEmpty) {
-                                    selectedDeptId = selectedDeptIds.first;
-                                  } else {
-                                    selectedDeptId = null;
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Assign departments and primary class for @${user.username}:',
+                          style: Theme.of(context).textTheme.bodyMedium,
                         ),
-                      const SizedBox(height: 16),
-                      AppDropdownButtonFormField<String?>(
-                        initialValue: selectedClassId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Primary Class',
-                          prefixIcon: Icon(Icons.class_outlined),
+                        const SizedBox(height: 16),
+                        // Department Multi-Selector (user_departments)
+                        Text(
+                          'Assigned Departments (user_departments):',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(fontWeight: FontWeight.bold),
                         ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: null,
-                            child: Text('None (General Faculty)'),
+                        const SizedBox(height: 8),
+                        if (departments.isEmpty)
+                          const Text('No departments available.')
+                        else
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: departments.map((d) {
+                              final isSelected = selectedDeptIds.contains(d.id);
+                              return FilterChip(
+                                label: Text('${d.code} — ${d.name}'),
+                                selected: isSelected,
+                                onSelected: (selected) {
+                                  setDialogState(() {
+                                    if (selected) {
+                                      selectedDeptIds.add(d.id);
+                                    } else {
+                                      selectedDeptIds.remove(d.id);
+                                    }
+                                    if (selectedDeptIds.isNotEmpty) {
+                                      selectedDeptId = selectedDeptIds.first;
+                                    } else {
+                                      selectedDeptId = null;
+                                    }
+                                  });
+                                },
+                              );
+                            }).toList(),
                           ),
-                          ...classes.map(
-                            (c) => DropdownMenuItem(
-                              value: c.id,
-                              child: Text(c.displayName),
+                        const SizedBox(height: 16),
+                        AppDropdownButtonFormField<String?>(
+                          initialValue: selectedClassId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Primary Class',
+                            prefixIcon: Icon(Icons.class_outlined),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: null,
+                              child: Text('None (General Faculty)'),
                             ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          setDialogState(() {
-                            selectedClassId = val;
-                            if (val != null) {
-                              final cls = instituteStore.classById(val);
-                              if (cls?.departmentId != null) {
-                                selectedDeptId = cls!.departmentId;
-                                selectedDeptIds.add(cls.departmentId!);
+                            ...classes.map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text(c.displayName),
+                              ),
+                            ),
+                          ],
+                          onChanged: (val) {
+                            setDialogState(() {
+                              selectedClassId = val;
+                              if (val != null) {
+                                final cls = instituteStore.classById(val);
+                                if (cls?.departmentId != null) {
+                                  selectedDeptId = cls!.departmentId;
+                                  selectedDeptIds.add(cls.departmentId!);
+                                }
                               }
-                            }
-                          });
-                        },
-                      ),
-                    ],
+                            });
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
               ),
               actions: [
                 TextButton(
@@ -1030,7 +1241,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                       if (ctx.mounted) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
                           SnackBar(
-                            content: Text('Permission denied: ${e.permissionCode}'),
+                            content: Text(
+                              'Permission denied: ${e.permissionCode}',
+                            ),
                             backgroundColor: Colors.red.shade700,
                             behavior: SnackBarBehavior.floating,
                           ),
@@ -1039,8 +1252,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                     } catch (e) {
                       if (ctx.mounted) {
                         ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(
-                              content: Text('Error assigning staff: $e')),
+                          SnackBar(content: Text('Error assigning staff: $e')),
                         );
                       }
                     }
@@ -1106,7 +1318,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: isSuspending ? Colors.red.shade700 : Colors.green.shade700,
+              backgroundColor: isSuspending
+                  ? Colors.red.shade700
+                  : Colors.green.shade700,
             ),
             child: Text(isSuspending ? 'Suspend' : 'Activate'),
           ),
@@ -1129,7 +1343,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   ? 'Account @${user.username} suspended.'
                   : 'Account @${user.username} reactivated.',
             ),
-            backgroundColor: isSuspending ? Colors.orange.shade800 : Colors.green.shade700,
+            backgroundColor: isSuspending
+                ? Colors.orange.shade800
+                : Colors.green.shade700,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1254,8 +1470,14 @@ class _UserManagementContentState extends State<UserManagementContent> {
               DropdownMenuItem(value: null, child: Text('All Roles')),
               DropdownMenuItem(value: UserRole.admin, child: Text('Admins')),
               DropdownMenuItem(value: UserRole.hod, child: Text('HODs')),
-              DropdownMenuItem(value: UserRole.teacher, child: Text('Teachers')),
-              DropdownMenuItem(value: UserRole.student, child: Text('Students')),
+              DropdownMenuItem(
+                value: UserRole.teacher,
+                child: Text('Teachers'),
+              ),
+              DropdownMenuItem(
+                value: UserRole.student,
+                child: Text('Students'),
+              ),
             ],
             onChanged: (val) => setState(() => _selectedRoleFilter = val),
           );
@@ -1325,14 +1547,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   actions: [
                     PermissionGuard(
                       permission: PermissionCodes.userCreate,
-                      fallback: FilledButton.icon(
-                        onPressed: () => _showCreateUserDialog(
-                          context,
-                          canManageRoles: canManageRoles,
-                        ),
-                        icon: const Icon(Icons.person_add_rounded),
-                        label: const Text('Create User'),
-                      ),
+                      fallback: const SizedBox.shrink(),
                       child: FilledButton.icon(
                         onPressed: () => _showCreateUserDialog(
                           context,
@@ -1403,265 +1618,262 @@ class _UserManagementContentState extends State<UserManagementContent> {
                   child: userStore.isLoading
                       ? const Center(child: CircularProgressIndicator())
                       : users.isEmpty
-                          ? Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.person_search_rounded,
-                                      size: 48,
-                                      color: colorScheme.onSurfaceVariant),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'No matching users found.',
-                                    style: theme.textTheme.titleMedium?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.person_search_rounded,
+                                size: 48,
+                                color: colorScheme.onSurfaceVariant,
                               ),
-                            )
-                          : ListView.separated(
-                              itemCount: users.length,
-                              separatorBuilder: (context, index) =>
-                                  const SizedBox(height: 6),
-                              itemBuilder: (context, index) {
-                                final user = users[index];
-                                final roleColor = _roleColor(user.role);
+                              const SizedBox(height: 8),
+                              Text(
+                                'No matching users found.',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.separated(
+                          itemCount: users.length,
+                          separatorBuilder: (context, index) =>
+                              const SizedBox(height: 6),
+                          itemBuilder: (context, index) {
+                            final user = users[index];
+                            final roleColor = _roleColor(user.role);
 
-                                final actionButtons = canManageRoles
-                                    ? <Widget>[
-                                        IconButton(
-                                          icon:
-                                              const Icon(Icons.security_rounded),
-                                          tooltip: 'Edit Roles & Departments',
-                                          onPressed: () =>
-                                              _showAssignRoleDialog(
-                                            context,
-                                            user,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: const Icon(
-                                              Icons.assignment_ind_rounded),
-                                          tooltip:
-                                              'Assign Department & Primary Class',
-                                          onPressed: () =>
-                                              _showAssignTeacherDialog(
-                                            context,
-                                            user,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: Icon(
-                                            user.isSuspended
-                                                ? Icons.lock_open_rounded
-                                                : Icons.block_rounded,
-                                            color: user.isSuspended
-                                                ? Colors.green
-                                                : Colors.red,
-                                          ),
-                                          tooltip: user.isSuspended
-                                              ? 'Reactivate Account'
-                                              : 'Suspend Account',
-                                          onPressed: () =>
-                                              _confirmToggleSuspension(
-                                            context,
-                                            user,
-                                          ),
-                                        ),
-                                      ]
-                                    : const <Widget>[];
+                            final actionButtons = canManageRoles
+                                ? <Widget>[
+                                    IconButton(
+                                      icon: const Icon(Icons.security_rounded),
+                                      tooltip: 'Edit Roles & Departments',
+                                      onPressed: () =>
+                                          _showAssignRoleDialog(context, user),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.assignment_ind_rounded,
+                                      ),
+                                      tooltip:
+                                          'Assign Department & Primary Class',
+                                      onPressed: () => _showAssignTeacherDialog(
+                                        context,
+                                        user,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: Icon(
+                                        user.isSuspended
+                                            ? Icons.lock_open_rounded
+                                            : Icons.block_rounded,
+                                        color: user.isSuspended
+                                            ? Colors.green
+                                            : Colors.red,
+                                      ),
+                                      tooltip: user.isSuspended
+                                          ? 'Reactivate Account'
+                                          : 'Suspend Account',
+                                      onPressed: () => _confirmToggleSuspension(
+                                        context,
+                                        user,
+                                      ),
+                                    ),
+                                  ]
+                                : const <Widget>[];
 
-                                final detailsColumn = Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                            final detailsColumn = Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(
-                                          user.displayName.isNotEmpty
-                                              ? user.displayName
-                                              : user.username,
-                                          style: theme.textTheme.titleSmall
-                                              ?.copyWith(
+                                    Text(
+                                      user.displayName.isNotEmpty
+                                          ? user.displayName
+                                          : user.username,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
                                             fontWeight: FontWeight.bold,
                                           ),
-                                          overflow: TextOverflow.ellipsis,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      '@${user.username}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: roleColor.withValues(
+                                          alpha: 0.15,
                                         ),
-                                        Text(
-                                          '@${user.username}',
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        user.role.value.toUpperCase(),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: roleColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Wrap(
+                                  spacing: 12,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (user.rollNo != null &&
+                                        user.rollNo!.isNotEmpty)
+                                      Text(
+                                        'Roll: ${user.rollNo}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    if (user.email.isNotEmpty)
+                                      Text(
+                                        user.email,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    if (user.isDefaultPassword)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.amber.shade100,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Default Password',
                                           style: TextStyle(
-                                            fontSize: 12,
-                                            color: colorScheme.onSurfaceVariant,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.amber.shade900,
                                           ),
-                                          overflow: TextOverflow.ellipsis,
                                         ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
+                                      ),
+                                    if (user.isSuspended)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.red.shade100,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
                                           ),
-                                          decoration: BoxDecoration(
-                                            color: roleColor
-                                                .withValues(alpha: 0.15),
-                                            borderRadius:
-                                                BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          'Suspended${user.suspendedReason != null ? ': ${user.suspendedReason}' : ''}',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red.shade900,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+
+                            return Card(
+                              elevation: 0,
+                              margin: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                  color: user.isSuspended
+                                      ? Colors.red.withValues(alpha: 0.4)
+                                      : colorScheme.outlineVariant,
+                                ),
+                              ),
+                              color: user.isSuspended
+                                  ? Colors.red.withValues(alpha: 0.04)
+                                  : null,
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: isMobile ? 12 : 14,
+                                  vertical: 10,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: isMobile
+                                          ? CrossAxisAlignment.start
+                                          : CrossAxisAlignment.center,
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 20,
+                                          backgroundColor: roleColor.withValues(
+                                            alpha: 0.2,
                                           ),
                                           child: Text(
-                                            user.role.value.toUpperCase(),
+                                            user.displayName.isNotEmpty
+                                                ? user.displayName[0]
+                                                      .toUpperCase()
+                                                : user.username[0]
+                                                      .toUpperCase(),
                                             style: TextStyle(
-                                              fontSize: 10,
                                               fontWeight: FontWeight.bold,
                                               color: roleColor,
                                             ),
                                           ),
                                         ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Wrap(
-                                      spacing: 12,
-                                      runSpacing: 4,
-                                      children: [
-                                        if (user.rollNo != null &&
-                                            user.rollNo!.isNotEmpty)
-                                          Text(
-                                            'Roll: ${user.rollNo}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        if (user.email.isNotEmpty)
-                                          Text(
-                                            user.email,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color:
-                                                  colorScheme.onSurfaceVariant,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        if (user.isDefaultPassword)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.amber.shade100,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              'Default Password',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.amber.shade900,
-                                              ),
-                                            ),
-                                          ),
-                                        if (user.isSuspended)
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 6,
-                                              vertical: 1,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: Colors.red.shade100,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              'Suspended${user.suspendedReason != null ? ': ${user.suspendedReason}' : ''}',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.red.shade900,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                );
-
-                                return Card(
-                                  elevation: 0,
-                                  margin: EdgeInsets.zero,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    side: BorderSide(
-                                      color: user.isSuspended
-                                          ? Colors.red.withValues(alpha: 0.4)
-                                          : colorScheme.outlineVariant,
-                                    ),
-                                  ),
-                                  color: user.isSuspended
-                                      ? Colors.red.withValues(alpha: 0.04)
-                                      : null,
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: isMobile ? 12 : 14,
-                                      vertical: 10,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          crossAxisAlignment: isMobile
-                                              ? CrossAxisAlignment.start
-                                              : CrossAxisAlignment.center,
-                                          children: [
-                                            CircleAvatar(
-                                              radius: 20,
-                                              backgroundColor: roleColor
-                                                  .withValues(alpha: 0.2),
-                                              child: Text(
-                                                user.displayName.isNotEmpty
-                                                    ? user.displayName[0]
-                                                        .toUpperCase()
-                                                    : user.username[0]
-                                                        .toUpperCase(),
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  color: roleColor,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(child: detailsColumn),
-                                            if (!isMobile &&
-                                                actionButtons.isNotEmpty) ...[
-                                              const SizedBox(width: 8),
-                                              ...actionButtons,
-                                            ],
-                                          ],
-                                        ),
-                                        if (isMobile &&
+                                        const SizedBox(width: 12),
+                                        Expanded(child: detailsColumn),
+                                        if (!isMobile &&
                                             actionButtons.isNotEmpty) ...[
-                                          const SizedBox(height: 8),
-                                          const Divider(height: 1),
-                                          const SizedBox(height: 2),
-                                          Align(
-                                            alignment: Alignment.centerRight,
-                                            child: Wrap(
-                                              spacing: 4,
-                                              children: actionButtons,
-                                            ),
-                                          ),
+                                          const SizedBox(width: 8),
+                                          ...actionButtons,
                                         ],
                                       ],
                                     ),
-                                  ),
-                                );
-                              },
-                            ),
+                                    if (isMobile &&
+                                        actionButtons.isNotEmpty) ...[
+                                      const SizedBox(height: 8),
+                                      const Divider(height: 1),
+                                      const SizedBox(height: 2),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        child: Wrap(
+                                          spacing: 4,
+                                          children: actionButtons,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),

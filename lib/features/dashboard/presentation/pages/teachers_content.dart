@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
@@ -93,41 +94,18 @@ class _TeachersContentState extends State<TeachersContent> {
   }
 
   Future<void> _showAddDialog(InstituteStore store) async {
-    final result = await showDialog<AddTeacherResult>(
+    final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AddTeacherDialog(
+      builder: (ctx) => UnifiedUserDialog(
+        mode: UnifiedUserEntryMode.addTeacher,
         subjects: store.subjectsSortedByAssignment,
         departments: store.activeDepartments,
         classes: store.classes,
+        store: store,
       ),
     );
 
-    if (result == null || !mounted) return;
-
-    try {
-      await store.addTeacher(
-        name: result.name,
-        email: result.email,
-        username: result.username,
-        password: result.password,
-        subjectIds: result.subjectIds,
-        departmentId: result.departmentId,
-        employeeCode: result.employeeCode,
-        designation: result.designation,
-        classId: result.classId,
-      );
-    } on PermissionDeniedException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Permission denied: ${e.permissionCode}'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
+    if (created != true || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Teacher added'),
@@ -139,7 +117,9 @@ class _TeachersContentState extends State<TeachersContent> {
   /// Returns the IDs of subjects currently assigned to a given teacher.
   Set<String> _assignedSubjectIds(InstituteStore store, Teacher teacher) {
     return store.subjects
-        .where((s) => s.teacherId == teacher.id || s.teacherName == teacher.name)
+        .where(
+          (s) => s.teacherId == teacher.id || s.teacherName == teacher.name,
+        )
         .map((s) => s.id)
         .toSet();
   }
@@ -152,6 +132,8 @@ class _TeachersContentState extends State<TeachersContent> {
         subjects: store.subjectsSortedByAssignment,
         assignedSubjectIds: _assignedSubjectIds(store, teacher),
         departments: store.activeDepartments,
+        classes: store.classes,
+        store: store,
       ),
     );
 
@@ -165,6 +147,7 @@ class _TeachersContentState extends State<TeachersContent> {
         username: result.username,
         password: result.password,
         subjectIds: result.subjectIds,
+        departmentIds: result.departmentIds,
         departmentId: result.departmentId,
         employeeCode: result.employeeCode,
         designation: result.designation,
@@ -241,7 +224,9 @@ class _TeachersContentState extends State<TeachersContent> {
                           const SizedBox(height: 4),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: colorScheme.secondaryContainer,
                               borderRadius: BorderRadius.circular(6),
@@ -266,10 +251,16 @@ class _TeachersContentState extends State<TeachersContent> {
                   // Contact / Account Info
                   _infoRow(Icons.email_outlined, 'Email', teacher.email),
                   _infoRow(
-                      Icons.alternate_email_rounded, 'Username', teacher.username),
+                    Icons.alternate_email_rounded,
+                    'Username',
+                    teacher.username,
+                  ),
                   if (dept != null)
-                    _infoRow(Icons.apartment_rounded, 'Department',
-                        '${dept.code} — ${dept.name}'),
+                    _infoRow(
+                      Icons.apartment_rounded,
+                      'Department',
+                      '${dept.code} — ${dept.name}',
+                    ),
 
                   const SizedBox(height: 16),
                   Text(
@@ -298,11 +289,16 @@ class _TeachersContentState extends State<TeachersContent> {
                         ),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 8),
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           child: Row(
                             children: [
-                              Icon(Icons.book_outlined,
-                                  size: 18, color: colorScheme.primary),
+                              Icon(
+                                Icons.book_outlined,
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(
@@ -312,7 +308,8 @@ class _TeachersContentState extends State<TeachersContent> {
                                       '${sub.name} (${sub.code})',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.w600,
-                                          fontSize: 13),
+                                        fontSize: 13,
+                                      ),
                                     ),
                                     Text(
                                       '${cls?.displayName ?? 'Class'} • ${sub.subjectType.label}${sub.contactHoursPerWeek > 0 ? ' • ${sub.contactHoursPerWeek.toStringAsFixed(1)} hrs/wk' : ''}',
@@ -337,8 +334,10 @@ class _TeachersContentState extends State<TeachersContent> {
                     departmentId: teacher.departmentId,
                     fallback: const SizedBox.shrink(),
                     child: ListTile(
-                      leading:
-                          Icon(Icons.edit_outlined, color: colorScheme.primary),
+                      leading: Icon(
+                        Icons.edit_outlined,
+                        color: colorScheme.primary,
+                      ),
                       title: const Text('Edit teacher profile'),
                       onTap: () {
                         Navigator.of(ctx).pop();
@@ -351,8 +350,10 @@ class _TeachersContentState extends State<TeachersContent> {
                     departmentId: teacher.departmentId,
                     fallback: const SizedBox.shrink(),
                     child: ListTile(
-                      leading: Icon(Icons.delete_outline_rounded,
-                          color: colorScheme.error),
+                      leading: Icon(
+                        Icons.delete_outline_rounded,
+                        color: colorScheme.error,
+                      ),
                       title: const Text('Delete teacher'),
                       onTap: () {
                         Navigator.of(ctx).pop();
@@ -478,10 +479,12 @@ class _TeachersContentState extends State<TeachersContent> {
                           padding: const EdgeInsets.only(bottom: 24),
                           itemBuilder: (context, index) {
                             final teacher = teachers[index];
-                            final dept =
-                                store.departmentById(teacher.departmentId);
-                            final assignedSubs =
-                                store.subjectsForTeacher(teacher.id);
+                            final dept = store.departmentById(
+                              teacher.departmentId,
+                            );
+                            final assignedSubs = store.subjectsForTeacher(
+                              teacher.id,
+                            );
 
                             final actionButtons = <Widget>[
                               IconButton(
@@ -505,8 +508,7 @@ class _TeachersContentState extends State<TeachersContent> {
                                   Icons.delete_outline_rounded,
                                   color: colorScheme.error,
                                 ),
-                                onPressed: () =>
-                                    _confirmDelete(store, teacher),
+                                onPressed: () => _confirmDelete(store, teacher),
                               ),
                             ];
 
@@ -515,12 +517,16 @@ class _TeachersContentState extends State<TeachersContent> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 side: BorderSide(
-                                    color: colorScheme.outlineVariant),
+                                  color: colorScheme.outlineVariant,
+                                ),
                               ),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(12),
                                 onTap: () => _showTeacherDetails(
-                                    context, store, teacher),
+                                  context,
+                                  store,
+                                  teacher,
+                                ),
                                 child: Padding(
                                   padding: const EdgeInsets.all(12),
                                   child: Column(
@@ -561,7 +567,8 @@ class _TeachersContentState extends State<TeachersContent> {
                                                     Text(
                                                       teacher.name,
                                                       style: theme
-                                                          .textTheme.titleMedium
+                                                          .textTheme
+                                                          .titleMedium
                                                           ?.copyWith(
                                                         fontWeight:
                                                             FontWeight.bold,
@@ -572,17 +579,17 @@ class _TeachersContentState extends State<TeachersContent> {
                                                     if (dept != null)
                                                       Container(
                                                         padding:
-                                                            const EdgeInsets
-                                                                .symmetric(
+                                                            const EdgeInsets.symmetric(
                                                                 horizontal: 6,
-                                                                vertical: 1),
-                                                        decoration:
-                                                            BoxDecoration(
+                                                              vertical: 1,
+                                                            ),
+                                                        decoration: BoxDecoration(
                                                           color: colorScheme
                                                               .secondaryContainer,
                                                           borderRadius:
-                                                              BorderRadius
-                                                                  .circular(4),
+                                                              BorderRadius.circular(
+                                                                4,
+                                                              ),
                                                         ),
                                                         child: Text(
                                                           dept.code,
@@ -612,13 +619,17 @@ class _TeachersContentState extends State<TeachersContent> {
                                                   assignedSubs.isEmpty
                                                       ? 'No subjects assigned'
                                                       : assignedSubs
-                                                          .map((s) =>
-                                                              '${s.name} (${store.classLabel(s.classId)})')
+                                                            .map(
+                                                              (s) =>
+                                                                  '${s.name} (${store.classLabel(s.classId)})',
+                                                            )
                                                           .join(', '),
                                                   style: theme
-                                                      .textTheme.bodySmall
+                                                      .textTheme
+                                                      .bodySmall
                                                       ?.copyWith(
-                                                    color: colorScheme.primary,
+                                                        color:
+                                                            colorScheme.primary,
                                                     fontSize: 11,
                                                   ),
                                                   maxLines: 2,

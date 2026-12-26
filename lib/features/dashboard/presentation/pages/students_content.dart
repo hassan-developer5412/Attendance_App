@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -108,50 +110,62 @@ class _StudentsContentState extends State<StudentsContent> {
     if (store.classes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please add a class first, then enroll students in it.'),
+          content: Text(
+            'Please add a class first, then enroll students in it.',
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
       return;
     }
 
-    final result = await showDialog<AddStudentResult>(
+    final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AddStudentDialog(classes: store.classes),
+      builder: (ctx) => UnifiedUserDialog(
+        mode: UnifiedUserEntryMode.addStudent,
+        classes: store.classes,
+        departments: store.activeDepartments,
+        subjects: store.subjectsSortedByAssignment,
+        store: store,
+      ),
     );
 
-    if (result == null || !mounted) return;
-
-    try {
-      await store.addStudent(
-        name: result.name,
-        rollNumber: result.rollNumber,
-        classId: result.classId,
-        registrationNo: result.registrationNo,
-        fatherName: result.fatherName,
-        departmentId: result.departmentId,
-        academicSessionId: result.academicSessionId,
-        currentYear: result.currentYear,
-        status: result.status,
-      );
-    } on PermissionDeniedException catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Permission denied: ${e.permissionCode}'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-    if (!mounted) return;
+    if (created != true || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Student added'),
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  Future<void> _showEditDialog(
+    InstituteStore store,
+    Student student, {
+    String? loginUsername,
+  }) async {
+    final updated = await showDialog<Student>(
+      context: context,
+      builder: (ctx) => EditStudentDialog(
+        student: student,
+        classes: store.classes,
+        loginUsername: loginUsername,
+      ),
+    );
+    if (updated == null || !mounted) return;
+
+    try {
+      await store.updateStudent(updated);
+    } on PermissionDeniedException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Permission denied: ${error.permissionCode}'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _showPromoteDialog(InstituteStore store, Student student) async {
@@ -202,6 +216,7 @@ class _StudentsContentState extends State<StudentsContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final store = context.watch<InstituteStore>();
+    final users = context.watch<UserStore>().users;
     final students = _filtered(store);
 
     return SafeArea(
@@ -316,12 +331,41 @@ class _StudentsContentState extends State<StudentsContent> {
                             final student = students[index];
                             final cls = store.classById(student.classId);
                             final dept = store.departmentById(
-                                student.departmentId ?? cls?.departmentId);
+                              student.departmentId ?? cls?.departmentId,
+                            );
                             final session = store.academicSessionById(
-                                student.academicSessionId ??
-                                    cls?.academicSessionId);
+                              student.academicSessionId ??
+                                  cls?.academicSessionId,
+                            );
+                            final linkedUser = student.userId == null
+                                ? null
+                                : users
+                                      .where(
+                                        (user) => user.id == student.userId,
+                                      )
+                                      .firstOrNull;
 
                             final actionButtons = <Widget>[
+                              PermissionGuard(
+                                permission: PermissionCodes.studentEdit,
+                                departmentId: student.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Edit student',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.edit_outlined,
+                                    color: colorScheme.primary,
+                                  ),
+                                  onPressed: () => _showEditDialog(
+                                    store,
+                                    student,
+                                    loginUsername: linkedUser?.username,
+                                  ),
+                                ),
+                              ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,
                                 departmentId: student.departmentId,
@@ -363,11 +407,14 @@ class _StudentsContentState extends State<StudentsContent> {
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                                 side: BorderSide(
-                                    color: colorScheme.outlineVariant),
+                                  color: colorScheme.outlineVariant,
+                                ),
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -413,16 +460,18 @@ class _StudentsContentState extends State<StudentsContent> {
                                                   ),
                                                   if (dept != null)
                                                     Container(
-                                                      padding: const EdgeInsets
-                                                          .symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 1),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 6,
+                                                            vertical: 1,
+                                                          ),
                                                       decoration: BoxDecoration(
                                                         color: colorScheme
                                                             .secondaryContainer,
                                                         borderRadius:
-                                                            BorderRadius
-                                                                .circular(4),
+                                                            BorderRadius.circular(
+                                                              4,
+                                                            ),
                                                       ),
                                                       child: Text(
                                                         dept.code,
@@ -442,9 +491,9 @@ class _StudentsContentState extends State<StudentsContent> {
                                                 'Roll: ${student.rollNumber}',
                                                 style: theme.textTheme.bodySmall
                                                     ?.copyWith(
-                                                  color: colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
+                                                      color: colorScheme
+                                                          .onSurfaceVariant,
+                                                    ),
                                               ),
                                               const SizedBox(height: 2),
                                               Wrap(
@@ -453,7 +502,8 @@ class _StudentsContentState extends State<StudentsContent> {
                                                   Text(
                                                     cls?.displayName ??
                                                         store.classLabel(
-                                                            student.classId),
+                                                          student.classId,
+                                                        ),
                                                     style: TextStyle(
                                                       fontSize: 11,
                                                       fontWeight:
@@ -472,6 +522,30 @@ class _StudentsContentState extends State<StudentsContent> {
                                                       ),
                                                     ),
                                                 ],
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Chip(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  avatar: Icon(
+                                                    student.userId == null
+                                                        ? Icons.link_off_rounded
+                                                        : Icons.link_rounded,
+                                                    size: 15,
+                                                  ),
+                                                  label: Text(
+                                                    linkedUser != null
+                                                        ? 'Linked to @${linkedUser.username}'
+                                                        : student.userId == null
+                                                        ? 'No login account'
+                                                        : 'Linked to login account',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                               ),
                                             ],
                                           ),

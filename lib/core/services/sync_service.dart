@@ -32,13 +32,20 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 enum SyncState {
   /// No cycle running and nothing outstanding.
   idle,
+
   /// A push/pull cycle is in progress.
   syncing,
+
   /// Supabase is not configured or not initialized (offline-only mode).
   offline,
+
   /// The last cycle failed; see [SyncService.lastError].
   error,
 }
+
+typedef _SyncRowConverter = FutureOr<Map<String, dynamic>> Function(
+  Map<String, dynamic> row,
+);
 
 /// Pushes local SQLite writes to Supabase and pulls remote changes down.
 /// Supabase is the source of truth; SQLite is the offline cache.
@@ -66,8 +73,9 @@ class SyncService with ChangeNotifier {
 
   /// Lifecycle state of the sync engine, exposed reactively so the UI can
   /// render a live badge without polling the database.
-  SyncState _state =
-      SupabaseConfig.isReady ? SyncState.idle : SyncState.offline;
+  SyncState _state = SupabaseConfig.isReady
+      ? SyncState.idle
+      : SyncState.offline;
 
   /// Queue rows awaiting push (PENDING, including items in backoff).
   int _pendingCount = 0;
@@ -103,6 +111,7 @@ class SyncService with ChangeNotifier {
     'classes',
     'teachers',
     'students',
+    'parents',
     'subjects',
     'attendance_sessions',
     'attendance_records',
@@ -170,18 +179,20 @@ class SyncService with ChangeNotifier {
   /// database so the UI reflects the canonical (Supabase-synced) data.
   Future<void> Function()? onPullCompleted;
 
-  /// Local column used to compare-and-set a row as synced, per table.
-  /// Legacy INTEGER-PK tables sync via their `uuid` column; the rest via `id`.
+  /// Local primary-key column used to compare-and-set a row as synced.
   static const Map<String, String> _idColumns = <String, String>{
     'departments': 'id',
     'academic_sessions': 'id',
-    'users': 'uuid',
-    'classes': 'uuid',
-    'teachers': 'uuid',
-    'students': 'uuid',
-    'subjects': 'uuid',
+    'roles': 'id',
+    'permissions': 'id',
+    'users': 'id',
+    'classes': 'id',
+    'teachers': 'id',
+    'students': 'id',
+    'parents': 'id',
+    'subjects': 'id',
     'attendance_sessions': 'id',
-    'attendance_records': 'uuid',
+    'attendance_records': 'id',
     'leave_requests': 'id',
     'lab_inventory': 'id',
     'notices': 'id',
@@ -194,39 +205,219 @@ class SyncService with ChangeNotifier {
     'student_test_topic_assessments': 'id',
   };
 
+  static const Map<String, List<String>> _compositeKeyColumns =
+      <String, List<String>>{
+        'role_permissions': <String>['role_id', 'permission_id'],
+        'user_roles': <String>['user_id', 'role_id'],
+        'user_departments': <String>['user_id', 'department_id'],
+        'parents': <String>['user_id', 'student_id'],
+      };
+
+  static const Map<String, String> _upsertConflictColumns = <String, String>{
+    'role_permissions': 'role_id,permission_id',
+    'user_roles': 'user_id,role_id',
+    'user_departments': 'user_id,department_id',
+    'parents': 'user_id,student_id',
+  };
+
   /// Row → Supabase payload converters. Keys double as the list of tables
   /// scanned for unsynced rows (keep in sync with SchemaMigrationV5).
-  static final Map<String, Map<String, dynamic> Function(Map<String, dynamic>)>
-      _converters =
-      <String, Map<String, dynamic> Function(Map<String, dynamic>)>{
-    'departments': (row) => Department.fromMap(row).toSupabaseJson(),
-    'academic_sessions': (row) => AcademicSession.fromMap(row).toSupabaseJson(),
-    'users': (row) => User.fromMap(row).toSupabaseJson(),
-    'classes': (row) => SchoolClass.fromMap(row).toSupabaseJson(),
-    'teachers': (row) => Teacher.fromMap(row).toSupabaseJson(),
-    'students': (row) => Student.fromMap(row).toSupabaseJson(),
-    'subjects': (row) => Subject.fromMap(row).toSupabaseJson(),
-    'attendance_sessions': (row) =>
-        AttendanceSession.fromMap(row).toSupabaseJson(),
-    'attendance_records': (row) =>
-        AttendanceRecord.fromMap(row).toSupabaseJson(),
-    'leave_requests': (row) => LeaveRequest.fromMap(row).toSupabaseJson(),
-    'lab_inventory': (row) => LabInventory.fromMap(row).toSupabaseJson(),
-    'notices': (row) => Notice.fromMap(row).toSupabaseJson(),
-    'timetable_slots': (row) => TimetableSlot.fromMap(row).toSupabaseJson(),
-    'subject_chapters': (row) => SubjectChapter.fromMap(row).toSupabaseJson(),
-    'subject_topics': (row) => SubjectTopic.fromMap(row).toSupabaseJson(),
-    'scheduled_tests': (row) => ScheduledTest.fromMap(row).toSupabaseJson(),
-    'scheduled_test_topics': (row) => {
-      'id': row['id'],
-      'scheduled_test_id': row['scheduled_test_id'],
-      'topic_id': row['topic_id'],
-      'created_at': row['created_at'],
-    },
-    'test_results': (row) => TestResult.fromMap(row).toSupabaseJson(),
-    'student_test_topic_assessments': (row) =>
-        StudentTopicAssessment.fromMap(row).toSupabaseJson(),
-  };
+  static final Map<String, _SyncRowConverter> _converters =
+      <String, _SyncRowConverter>{
+        'departments': (row) => Department.fromMap(row).toSupabaseJson(),
+        'academic_sessions': (row) =>
+            AcademicSession.fromMap(row).toSupabaseJson(),
+        'roles': _rolePayload,
+        'permissions': _permissionPayload,
+        'role_permissions': _rolePermissionPayload,
+        'users': _userPayload,
+        'user_roles': _userRolePayload,
+        'user_departments': _userDepartmentPayload,
+        'classes': _classPayload,
+        'teachers': _teacherPayload,
+        'students': _studentPayload,
+        'parents': _parentPayload,
+        'subjects': (row) => Subject.fromMap(row).toSupabaseJson(),
+        'attendance_sessions': (row) =>
+            AttendanceSession.fromMap(row).toSupabaseJson(),
+        'attendance_records': (row) =>
+            AttendanceRecord.fromMap(row).toSupabaseJson(),
+        'leave_requests': (row) => LeaveRequest.fromMap(row).toSupabaseJson(),
+        'lab_inventory': (row) => LabInventory.fromMap(row).toSupabaseJson(),
+        'notices': (row) => Notice.fromMap(row).toSupabaseJson(),
+        'timetable_slots': (row) => TimetableSlot.fromMap(row).toSupabaseJson(),
+        'subject_chapters': (row) =>
+            SubjectChapter.fromMap(row).toSupabaseJson(),
+        'subject_topics': (row) => SubjectTopic.fromMap(row).toSupabaseJson(),
+        'scheduled_tests': (row) => ScheduledTest.fromMap(row).toSupabaseJson(),
+        'scheduled_test_topics': (row) => {
+          'id': row['id'],
+          'scheduled_test_id': row['scheduled_test_id'],
+          'topic_id': row['topic_id'],
+          'created_at': row['created_at'],
+        },
+        'test_results': (row) => TestResult.fromMap(row).toSupabaseJson(),
+        'student_test_topic_assessments': (row) =>
+            StudentTopicAssessment.fromMap(row).toSupabaseJson(),
+      };
+
+  static bool _asBool(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) return value == '1' || value.toLowerCase() == 'true';
+    return false;
+  }
+
+  static Map<String, dynamic> _userPayload(Map<String, dynamic> row) {
+    final user = User.fromMap(row);
+    return <String, dynamic>{
+      ...user.toSupabaseJson(),
+      'roll_no': row['roll_no'],
+      'institute_id': row['institute_id'],
+      'is_deleted': _asBool(row['is_deleted']),
+      'is_suspended': _asBool(row['is_suspended']),
+    };
+  }
+
+  static Map<String, dynamic> _rolePayload(Map<String, dynamic> row) =>
+      <String, dynamic>{
+        'id': row['id'],
+        'name': row['name'],
+        'description': row['description'],
+        'is_custom': _asBool(row['is_custom']),
+        'is_institute_wide': _asBool(row['is_institute_wide']),
+        'code': row['code'],
+        'institute_id': row['institute_id'],
+        'created_at': row['created_at'],
+        'updated_at': row['updated_at'],
+        'is_deleted': _asBool(row['is_deleted']),
+      };
+
+  static Map<String, dynamic> _permissionPayload(Map<String, dynamic> row) =>
+      <String, dynamic>{
+        'id': row['id'],
+        'code': row['code'],
+        'description': row['description'],
+        'module': row['module'],
+        'institute_id': row['institute_id'],
+        'created_at': row['created_at'],
+        'updated_at': row['updated_at'],
+        'is_deleted': _asBool(row['is_deleted']),
+      };
+
+  static Future<Map<String, dynamic>> _rolePermissionPayload(
+    Map<String, dynamic> row,
+  ) async {
+    var permissionId = row['permission_id'];
+    if (permissionId == null) {
+      final db = await DatabaseHelper.instance.database;
+      final rows = await db.query(
+        'permissions',
+        columns: <String>['id'],
+        where: 'code = ?',
+        whereArgs: <Object?>[row['permission_code']],
+        limit: 1,
+      );
+      permissionId = rows.isEmpty ? null : rows.first['id'];
+    }
+    if (permissionId == null) {
+      throw StateError(
+        'Cannot sync role_permissions row: no permission id for '
+        '${row['permission_code']}.',
+      );
+    }
+    final createdAt = row['created_at'];
+    return <String, dynamic>{
+      'role_id': row['role_id'],
+      'permission_id': permissionId,
+      'institute_id': row['institute_id'] ?? AppConstants.defaultInstituteId,
+      'created_at': createdAt,
+      'updated_at': row['updated_at'] ?? createdAt,
+      'is_deleted': _asBool(row['is_deleted']),
+    };
+  }
+
+  static Map<String, dynamic> _userRolePayload(Map<String, dynamic> row) {
+    final updatedAt = row['updated_at'] ?? row['assigned_at'];
+    return <String, dynamic>{
+      'user_id': row['user_id'],
+      'role_id': row['role_id'],
+      'institute_id': row['institute_id'] ?? AppConstants.defaultInstituteId,
+      'is_deleted': _asBool(row['is_deleted']),
+      'updated_at': updatedAt ?? DateTime.now().toUtc().toIso8601String(),
+    };
+  }
+
+  static Map<String, dynamic> _userDepartmentPayload(Map<String, dynamic> row) {
+    final updatedAt = row['updated_at'] ?? row['created_at'];
+    return <String, dynamic>{
+      'user_id': row['user_id'],
+      'department_id': row['department_id'],
+      'institute_id': row['institute_id'] ?? AppConstants.defaultInstituteId,
+      'is_deleted': _asBool(row['is_deleted']),
+      'updated_at': updatedAt ?? DateTime.now().toUtc().toIso8601String(),
+    };
+  }
+
+  static Map<String, dynamic> _teacherPayload(Map<String, dynamic> row) {
+    final payload = Teacher.fromMap(row).toSupabaseJson();
+    payload['employee_code'] = row['employee_code'] ?? '';
+    payload['designation'] = row['designation'] ?? 'Instructor';
+    payload['is_active'] = _asBool(row['is_active']);
+    payload['is_deleted'] = _asBool(row['is_deleted']);
+    return payload;
+  }
+
+  static Map<String, dynamic> _parentPayload(Map<String, dynamic> row) =>
+      <String, dynamic>{
+        'id': row['id'],
+        'user_id': row['user_id'],
+        'student_id': row['student_id'],
+        'relationship': row['relationship'] ?? 'Guardian',
+        'institute_id': row['institute_id'],
+        'created_at': row['created_at'],
+        'updated_at': row['updated_at'],
+        'is_deleted': _asBool(row['is_deleted']),
+      };
+
+  static Map<String, dynamic> _studentPayload(Map<String, dynamic> row) {
+    final payload = Student.fromMap(row).toSupabaseJson();
+    payload['name'] = row['name'] ?? row['full_name'] ?? '';
+    payload['roll_number'] = row['roll_number'] ?? row['roll_no'] ?? '';
+    payload['class_id'] = row['class_id'] ?? '';
+    payload['registration_no'] = row['registration_no'] ?? '';
+    payload['father_name'] = row['father_name'] ?? '';
+    payload['is_active'] = _asBool(row['is_active']);
+    payload['is_deleted'] = _asBool(row['is_deleted']);
+    return payload;
+  }
+
+  static Map<String, dynamic> _classPayload(Map<String, dynamic> row) {
+    final payload = SchoolClass.fromMap(row).toSupabaseJson();
+    payload['section'] = row['section'] ?? '';
+    payload['room'] = row['room'] ?? '';
+    payload['class_name'] = row['class_name'] ?? '';
+    payload['current_year'] = row['current_year'] ?? '';
+    payload['is_deleted'] = _asBool(row['is_deleted']);
+    return payload;
+  }
+
+  @visibleForTesting
+  static String? idColumnForTesting(String table) => _idColumns[table];
+
+  @visibleForTesting
+  static String? conflictColumnsForTesting(String table) =>
+      _upsertConflictColumns[table];
+
+  @visibleForTesting
+  static Future<Map<String, dynamic>> convertRowForTesting(
+    String table,
+    Map<String, dynamic> row,
+  ) async {
+    final converter = _converters[table];
+    if (converter == null) throw ArgumentError.value(table, 'table');
+    return await converter(row);
+  }
 
   // ===========================================================================
   // VERBOSE LOGGING HELPERS
@@ -268,7 +459,9 @@ class SyncService with ChangeNotifier {
     required Object? idValue,
   }) {
     if (!_enabled) {
-      _log('schedulePush SKIPPED ($table/$idValue): SupabaseConfig.isReady is FALSE');
+      _log(
+        'schedulePush SKIPPED ($table/$idValue): SupabaseConfig.isReady is FALSE',
+      );
       return;
     }
     if (idValue == null) {
@@ -303,8 +496,7 @@ class SyncService with ChangeNotifier {
     String bucket = 'leave-attachments',
     String? contentType,
   }) async {
-    final sanitizedName =
-        fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final storagePath =
         'leaves/${DateTime.now().millisecondsSinceEpoch}_$sanitizedName';
 
@@ -312,7 +504,9 @@ class SyncService with ChangeNotifier {
       try {
         final client = Supabase.instance.client;
         _log('Uploading attachment to Supabase Storage: $bucket/$storagePath');
-        await client.storage.from(bucket).uploadBinary(
+        await client.storage
+            .from(bucket)
+            .uploadBinary(
               storagePath,
               Uint8List.fromList(bytes),
               fileOptions: FileOptions(
@@ -324,10 +518,16 @@ class SyncService with ChangeNotifier {
         _log('Attachment uploaded successfully: $publicUrl');
         return publicUrl;
       } catch (e, s) {
-        _logError('Supabase Storage upload failed, queuing for offline retry', e, s);
+        _logError(
+          'Supabase Storage upload failed, queuing for offline retry',
+          e,
+          s,
+        );
       }
     } else {
-      _log('No authenticated Supabase session. Queuing storage upload offline.');
+      _log(
+        'No authenticated Supabase session. Queuing storage upload offline.',
+      );
     }
 
     // Offline or upload failed: queue in sync_queue
@@ -381,7 +581,9 @@ class SyncService with ChangeNotifier {
       _log('start() SKIPPED: Periodic timer is already running');
       return;
     }
-    _log('Starting periodic background sync timer (Interval: ${flushInterval.inSeconds}s)');
+    _log(
+      'Starting periodic background sync timer (Interval: ${flushInterval.inSeconds}s)',
+    );
     _setState(SyncState.syncing);
     try {
       await _drainQueue();
@@ -534,7 +736,8 @@ class SyncService with ChangeNotifier {
       return;
     }
     _flushing = true;
-    _cachedTenantContext = null; // re-resolve tenant from the authenticated profile each cycle
+    _cachedTenantContext =
+        null; // re-resolve tenant from the authenticated profile each cycle
     _setState(SyncState.syncing);
     _setError(null);
     final stopwatch = Stopwatch()..start();
@@ -542,7 +745,9 @@ class SyncService with ChangeNotifier {
     try {
       await _enqueueUnsyncedRows();
       await _drainQueue();
-      _log('<<< FLUSH SYNC QUEUE CYCLE COMPLETED in ${stopwatch.elapsedMilliseconds}ms >>>');
+      _log(
+        '<<< FLUSH SYNC QUEUE CYCLE COMPLETED in ${stopwatch.elapsedMilliseconds}ms >>>',
+      );
     } catch (e, s) {
       _logError('Flush cycle encountered an unhandled error', e, s);
       _setError(e);
@@ -564,17 +769,17 @@ class SyncService with ChangeNotifier {
     Object idValue,
   ) async {
     if (!_authenticated) {
-      _log('_pushLocalRow ($table/$idValue) SKIPPED: no authenticated Supabase session');
+      _log(
+        '_pushLocalRow ($table/$idValue) SKIPPED: no authenticated Supabase session',
+      );
       return;
     }
-    Map<String, dynamic>? payload;
     try {
       final db = await DatabaseHelper.instance.database;
       final rows = await db.query(
         table,
         where: '$idColumn = ?',
         whereArgs: [idValue],
-        limit: 1,
       );
       if (rows.isEmpty) {
         _log('_pushLocalRow ($table/$idValue): Local SQLite row not found');
@@ -582,22 +787,64 @@ class SyncService with ChangeNotifier {
       }
       final converter = _converters[table];
       if (converter == null) {
-        _log('_pushLocalRow ($table/$idValue): No converter found for table$table');
+        _log(
+          '_pushLocalRow ($table/$idValue): No converter found for table$table',
+        );
         return;
       }
-      payload = converter(rows.first);
-      _log('_pushLocalRow ($table/${payload['id']}): Payload generated with${payload.length} keys');
       final context = await _tenantContext();
-      await _upsert(table, payload, context);
-      await _markSynced(table, payload);
-      _log('_pushLocalRow SUCCESS ($table/${payload['id']})');
-    } catch (e, s) {
-      _logError('Direct push failed for $table/$idValue (queuing for background retry)', e, s);
-      if (payload != null) {
-        await _enqueueQuietly(table, payload);
+      for (final row in rows) {
+        Map<String, dynamic>? payload;
+        try {
+          payload = await converter(Map<String, dynamic>.from(row));
+          _log(
+            '_pushLocalRow ($table/${_queueEntityId(table, payload)}): '
+            'Payload generated with ${payload.length} keys',
+          );
+          await _upsert(table, payload, context);
+          await _markSynced(table, payload);
+          _log(
+            '_pushLocalRow SUCCESS ($table/${_queueEntityId(table, payload)})',
+          );
+        } catch (e, s) {
+          _logPushError(table, e, s);
+          if (payload != null) {
+            await _enqueueQuietly(table, payload);
+          }
+        }
       }
+    } catch (e, s) {
+      _logError(
+        'Direct push failed for $table/$idValue (queuing for background retry)',
+        e,
+        s,
+      );
       unawaited(_refreshCounts());
     }
+  }
+
+  void _logPushError(String table, Object error, StackTrace stackTrace) {
+    if (error is PostgrestException && error.code == '23503') {
+      if (table == 'parents') {
+        _log(
+          'WARNING: parents push references a missing user or student '
+          '(Postgres 23503). The queued row will retry after its dependencies sync.',
+        );
+      } else {
+        _log(
+          'WARNING: $table push references a user missing from auth.users '
+          '(Postgres 23503). Create/link the Supabase Auth user, then retry.',
+        );
+      }
+    } else if (table == 'roles' &&
+        error is PostgrestException &&
+        error.code == '23505') {
+      _log(
+        'WARNING: roles push conflicts with an existing unique role name/code '
+        '(Postgres 23505). Resolve the duplicate role name or code before retrying.',
+      );
+    }
+    _logError('Push failed for $table', error, stackTrace);
   }
 
   /// Resolves (and caches per cycle) the tenant context for the authenticated
@@ -648,38 +895,81 @@ class SyncService with ChangeNotifier {
     };
     _log(
       'Sending Supabase UPSERT to table "$table" '
-      '(ID: ${finalPayload['id']}, Tenant:${context.instituteId}, User:${context.userId})',
+      '(Key: ${_queueEntityId(table, finalPayload)}, '
+      'Tenant:${context.instituteId}, User:${context.userId})',
     );
-    await client.from(table).upsert(finalPayload);
+    await client
+        .from(table)
+        .upsert(finalPayload, onConflict: _upsertConflictColumns[table]);
   }
 
   Future<void> _markSynced(String table, Map<String, dynamic> payload) async {
-    final idColumn = _idColumns[table];
-    if (idColumn == null) {
-      _log('_markSynced WARNING: No idColumn configured for table "$table"');
+    final keyColumns =
+        _compositeKeyColumns[table] ?? <String>[_idColumns[table] ?? ''];
+    if (keyColumns.any((column) => column.isEmpty)) {
+      _log('_markSynced WARNING: No key columns configured for table "$table"');
       return;
     }
     final db = await DatabaseHelper.instance.database;
     final localColumns = await _getLocalColumnNames(db, table);
-    if (!localColumns.contains('is_synced') ||
-        !localColumns.contains('sync_status')) {
+    final whereParts = <String>[];
+    final whereArgs = <Object?>[];
+    for (final column in keyColumns) {
+      if (table == 'role_permissions' && column == 'permission_id') {
+        final permissionRows = await db.query(
+          'permissions',
+          columns: <String>['code'],
+          where: 'id = ?',
+          whereArgs: <Object?>[payload[column]],
+          limit: 1,
+        );
+        if (permissionRows.isEmpty) {
+          _log(
+            '_markSynced WARNING: permission ${payload[column]} not found locally',
+          );
+          return;
+        }
+        whereParts.add('permission_code = ?');
+        whereArgs.add(permissionRows.first['code']);
+      } else {
+        whereParts.add('$column = ?');
+        whereArgs.add(payload[column]);
+      }
+    }
+    if (!localColumns.contains('sync_status')) {
       return;
     }
     final hasUpdatedAt = localColumns.contains('updated_at');
+    if (hasUpdatedAt && payload['updated_at'] != null) {
+      whereParts.add('updated_at = ?');
+      whereArgs.add(payload['updated_at']);
+    }
+    final syncUpdate = <String, Object?>{'sync_status': 'SYNCED'};
+    if (localColumns.contains('is_synced')) {
+      syncUpdate['is_synced'] = 1;
+    }
     final rowsUpdated = await db.update(
       table,
-      {'is_synced': 1, 'sync_status': 'SYNCED'},
-      where: hasUpdatedAt ? '$idColumn = ? AND updated_at = ?' : '$idColumn = ?',
-      whereArgs: hasUpdatedAt
-          ? [payload['id'], payload['updated_at']]
-          : [payload['id']],
+      syncUpdate,
+      where: whereParts.join(' AND '),
+      whereArgs: whereArgs,
     );
     if (rowsUpdated > 0) {
-      _log('Marked local row as SYNCED in "$table" (id: ${payload['id']})');
+      _log(
+        'Marked local row as SYNCED in "$table" (key: ${_queueEntityId(table, payload)})',
+      );
     } else {
-      _log('_markSynced CAS MISMATCH in "$table" (id: ${payload['id']}): Row was modified locally during push attempt');
+      _log(
+        '_markSynced CAS MISMATCH in "$table" (key: ${_queueEntityId(table, payload)}): Row was modified locally during push attempt',
+      );
     }
   }
+
+  @visibleForTesting
+  Future<void> markSyncedForTesting(
+    String table,
+    Map<String, dynamic> payload,
+  ) => _markSynced(table, payload);
 
   /// Exposes [_enqueueUnsyncedRows] for unit testing.
   @visibleForTesting
@@ -693,28 +983,34 @@ class SyncService with ChangeNotifier {
       alreadyQueued.add('${item.entityType}:${item.entityId}');
     }
 
-    _log('Scanning local tables for unsynced rows (${alreadyQueued.length} items currently in retry queue)...');
+    _log(
+      'Scanning local tables for unsynced rows (${alreadyQueued.length} items currently in retry queue)...',
+    );
     int newlyEnqueued = 0;
 
     for (final table in _converters.keys) {
       final localColumns = await _getLocalColumnNames(db, table);
-      if (!localColumns.contains('is_synced') ||
-          !localColumns.contains('sync_status')) {
+      if (!localColumns.contains('sync_status')) {
         continue;
       }
+      final pendingWhere = localColumns.contains('is_synced')
+          ? "is_synced = 0 OR sync_status = 'PENDING'"
+          : "sync_status = 'PENDING'";
       final rows = await db.query(
         table,
-        where: "is_synced = 0 OR sync_status = 'PENDING'",
+        where: pendingWhere,
         limit: _scanBatchPerTable,
       );
       if (rows.isNotEmpty) {
         _log('Found ${rows.length} unsynced rows in "$table"');
       }
       for (final row in rows) {
-        final payload = _converters[table]!(row);
-        final entityId = payload['id']?.toString();
-        if (entityId == null || entityId.isEmpty) {
-          _log('WARNING: Row in "$table" missing UUID payload id. Skipping.');
+        final payload = await _converters[table]!(row);
+        final entityId = _queueEntityId(table, payload);
+        if (entityId.isEmpty) {
+          _log(
+            'WARNING: Row in "$table" missing primary-key values. Skipping.',
+          );
           continue;
         }
         final key = '$table:$entityId';
@@ -739,38 +1035,63 @@ class SyncService with ChangeNotifier {
       _log('Queue is empty. Nothing to drain.');
       return;
     }
+    final tableOrder = _converters.keys.toList(growable: false);
+    items.sort((a, b) {
+      final aIndex = tableOrder.indexOf(a.entityType);
+      final bIndex = tableOrder.indexOf(b.entityType);
+      final normalizedA = aIndex < 0 ? tableOrder.length : aIndex;
+      final normalizedB = bIndex < 0 ? tableOrder.length : bIndex;
+      return normalizedA.compareTo(normalizedB);
+    });
     _log('Draining queue: Processing ${items.length} pending items...');
+    await _drainItems(items, (item) async {
+      if (item.entityType.startsWith('storage:')) {
+        await _uploadQueuedStorageItem(item);
+      } else {
+        await _upsert(item.entityType, item.payload, context);
+      }
+    });
+  }
+
+  @visibleForTesting
+  Future<void> drainQueueForTesting(
+    Future<void> Function(SyncQueueItem item) send,
+  ) async {
+    final items = await _queue.getPendingItems(limit: _drainBatch);
+    await _drainItems(items, send);
+  }
+
+  Future<void> _drainItems(
+    List<SyncQueueItem> items,
+    Future<void> Function(SyncQueueItem item) send,
+  ) async {
     int successCount = 0;
     int failCount = 0;
 
     for (final item in items) {
       try {
-        _log('Processing queued item ${item.entityType}/${item.entityId} (Attempt:${item.retryCount})');
-        if (item.entityType.startsWith('storage:')) {
-          await _uploadQueuedStorageItem(item);
-          await _queue.delete(item.id);
-          _log('Queue storage upload SUCCESS for ${item.entityType}/${item.entityId}');
-        } else {
-          await _upsert(item.entityType, item.payload, context);
-          await _queue.delete(item.id);
+        _log(
+          'Processing queued item ${item.entityType}/${item.entityId} (Attempt:${item.retryCount})',
+        );
+        await send(item);
+        await _queue.delete(item.id);
+        if (!item.entityType.startsWith('storage:')) {
           await _markSynced(item.entityType, item.payload);
-          _log('Queue push SUCCESS for ${item.entityType}/${item.entityId}');
         }
+        _log('Queue push SUCCESS for ${item.entityType}/${item.entityId}');
         successCount++;
       } catch (e, s) {
         failCount++;
-        _logError('Queue push FAILED for ${item.entityType}/${item.entityId}', e, s);
+        _logPushError(item.entityType, e, s);
         try {
           // Permanent auth/RLS/payload failures (401/403/400, RLS denial,
           // missing columns, unique/not-null violations) are quarantined
           // immediately; transient errors (offline, timeouts, 5xx) back off
           // and are quarantined only after the retry cap.
-          final permanent = SyncQueueRepository.isPermanentError(e);
-          await _queue.markFailed(
-            item.id,
-            e.toString(),
-            permanent: permanent,
-          );
+          final foreignKeyRetry = e is PostgrestException && e.code == '23503';
+          final permanent =
+              !foreignKeyRetry && SyncQueueRepository.isPermanentError(e);
+          await _queue.markFailed(item.id, e.toString(), permanent: permanent);
           // On a permanent rejection (4xx / RLS / payload error), the local
           // row can never win against Supabase. Re-fetch the canonical row
           // from Supabase so SQLite reflects the source of truth, then notify
@@ -779,7 +1100,10 @@ class SyncService with ChangeNotifier {
             await _reconcileRejectedRow(item.entityType, item.payload);
           }
         } catch (markError) {
-          _logError('Failed to record failure state in sync_queue DB', markError);
+          _logError(
+            'Failed to record failure state in sync_queue DB',
+            markError,
+          );
         }
       }
     }
@@ -791,7 +1115,10 @@ class SyncService with ChangeNotifier {
   /// error), re-fetches the canonical row from Supabase and overwrites the
   /// rejected local row so SQLite reflects the source of truth. Then fires
   /// [onPullCompleted] so stores reload from the local database.
-  Future<void> _reconcileRejectedRow(String table, Map<String, dynamic> payload) async {
+  Future<void> _reconcileRejectedRow(
+    String table,
+    Map<String, dynamic> payload,
+  ) async {
     if (!_enabled) {
       _log('_reconcileRejectedRow SKIPPED: SupabaseConfig.isReady is FALSE');
       return;
@@ -801,7 +1128,11 @@ class SyncService with ChangeNotifier {
       if (id == null) return;
 
       final client = Supabase.instance.client;
-      final remoteRow = await client.from(table).select('*').eq('id', id).single();
+      final remoteRow = await client
+          .from(table)
+          .select('*')
+          .eq('id', id)
+          .single();
 
       final db = await DatabaseHelper.instance.database;
       final normalized = await normalizeRemoteRowForSqlite(
@@ -811,11 +1142,32 @@ class SyncService with ChangeNotifier {
       );
       if (normalized == null) return;
 
-      await db.insert(
-        table,
-        normalized,
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      if (table == 'parents') {
+        final existing = await db.query(
+          table,
+          columns: ['id'],
+          where: 'user_id = ? AND student_id = ?',
+          whereArgs: [normalized['user_id'], normalized['student_id']],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          await db.insert(table, normalized);
+        } else {
+          normalized['id'] = existing.single['id'];
+          await db.update(
+            table,
+            normalized,
+            where: 'user_id = ? AND student_id = ?',
+            whereArgs: [normalized['user_id'], normalized['student_id']],
+          );
+        }
+      } else {
+        await db.insert(
+          table,
+          normalized,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       _log('Reconciled rejected row $table/$id from Supabase into SQLite');
 
       // Notify stores so they reload from SQLite now that the canonical row
@@ -836,11 +1188,12 @@ class SyncService with ChangeNotifier {
     final base64Data = (payload['base64Data'] as String?) ?? '';
     final contentType = payload['contentType'] as String?;
     final bytes = base64Decode(base64Data);
-    final sanitizedName =
-        fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final storagePath =
         'leaves/${DateTime.now().millisecondsSinceEpoch}_$sanitizedName';
-    await client.storage.from(bucket).uploadBinary(
+    await client.storage
+        .from(bucket)
+        .uploadBinary(
           storagePath,
           bytes,
           fileOptions: FileOptions(
@@ -856,11 +1209,10 @@ class SyncService with ChangeNotifier {
     bool knownAbsent = false,
   }) async {
     try {
-      final entityId = payload['id']?.toString();
-      if (entityId == null || entityId.isEmpty) return;
+      final entityId = _queueEntityId(table, payload);
+      if (entityId.isEmpty) return;
       if (!knownAbsent) {
-        final pending =
-            await _queue.getPendingItems(limit: _queueLookupsLimit);
+        final pending = await _queue.getPendingItems(limit: _queueLookupsLimit);
         final exists = pending.any(
           (item) => item.entityType == table && item.entityId == entityId,
         );
@@ -881,6 +1233,16 @@ class SyncService with ChangeNotifier {
     } catch (e, s) {
       _logError('Failed to enqueue sync item for table $table', e, s);
     }
+  }
+
+  String _queueEntityId(String table, Map<String, dynamic> payload) {
+    final keyColumns = _compositeKeyColumns[table];
+    if (keyColumns != null) {
+      final keyValues = keyColumns.map((column) => payload[column]);
+      if (keyValues.any((value) => value == null)) return '';
+      return keyValues.join(':');
+    }
+    return payload['id']?.toString() ?? '';
   }
 
   // ===========================================================================
@@ -939,6 +1301,8 @@ class SyncService with ChangeNotifier {
     'attendance_sessions',
     'timetable_slots',
   ];
+
+  static final List<String> _pullTier5 = <String>['parents'];
 
   /// Tables pulled during login bootstrap — only the data needed to verify a
   /// user and hydrate RBAC grants. Tier 1 (independent) then Tier 2 (depends
@@ -1001,8 +1365,8 @@ class SyncService with ChangeNotifier {
     }
     // Single-flight guard: concurrent callers (e.g. login + dashboard refresh)
     // await the same pull cycle instead of firing duplicate HTTP requests.
-    return _inFlightPull ??=
-        _runPullAll(forceFull: forceFull).whenComplete(() => _inFlightPull = null);
+    return _inFlightPull ??= _runPullAll(forceFull: forceFull)
+        .whenComplete(() => _inFlightPull = null);
   }
 
   /// Pulls only the auth-bootstrap tables needed to verify a user on login:
@@ -1017,8 +1381,9 @@ class SyncService with ChangeNotifier {
       return Future<void>.value();
     }
     // Single-flight guard: concurrent callers await the same bootstrap cycle.
-    return _inFlightPull ??=
-        _runPullAuthBootstrap().whenComplete(() => _inFlightPull = null);
+    return _inFlightPull ??= _runPullAuthBootstrap().whenComplete(
+      () => _inFlightPull = null,
+    );
   }
 
   Future<void> _runPullAuthBootstrap() async {
@@ -1035,28 +1400,28 @@ class SyncService with ChangeNotifier {
       final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
       var builder = Supabase.instance.client.from(table).select('*');
       if (lastSynced != null && lastSynced.isNotEmpty) {
-        final watermarkColumn =
-            table == 'scheduled_test_topics' ? 'created_at' : 'updated_at';
+        final watermarkColumn = table == 'scheduled_test_topics'
+            ? 'created_at'
+            : 'updated_at';
         builder = builder.gt(watermarkColumn, lastSynced);
       }
       if (hasUpdatedAt && _lastSyncedAt != null) {
-        final cursorIso =
-            (_lastSyncedAt!.subtract(_safetyOverlap)).toUtc().toIso8601String();
+        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap))
+            .toUtc()
+            .toIso8601String();
         builder = builder.gte('updated_at', cursorIso);
       }
 
       final fetchSw = Stopwatch()..start();
       final rows = await builder;
-      _log('pullAuthBootstrap: fetched ${rows.length} row(s) from "$table" '
-          '(last_synced_at=$lastSynced)');
+      _log(
+        'pullAuthBootstrap: fetched ${rows.length} row(s) from "$table" '
+        '(last_synced_at=$lastSynced)',
+      );
       fetchSw.stop();
 
       for (final remoteRow in rows) {
-        await applyRemoteRow(
-          db,
-          table,
-          Map<String, dynamic>.from(remoteRow),
-        );
+        await applyRemoteRow(db, table, Map<String, dynamic>.from(remoteRow));
       }
       final applySw = Stopwatch()..start();
       if (rows.isNotEmpty) {
@@ -1074,25 +1439,31 @@ class SyncService with ChangeNotifier {
 
       // Advance the watermark only after this table's rows are applied.
       await prefs.setString('last_synced_at_$table', now);
-      _log('[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
-          'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}');
+      _log(
+        '[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
+        'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}',
+      );
     }
 
     /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
     /// whole tier before returning so the next (dependent) tier starts after
     /// all parents in this tier are applied.
     Future<void> pullTier(List<String> tier) async {
-      await Future.wait(tier.map((table) async {
-        try {
-          if (_rbacTables.contains(table)) {
-            await PermissionService.instance.withSyncBypass(() => pullTable(table));
-          } else {
-            await pullTable(table);
+      await Future.wait(
+        tier.map((table) async {
+          try {
+            if (_rbacTables.contains(table)) {
+              await PermissionService.instance.withSyncBypass(
+                () => pullTable(table),
+              );
+            } else {
+              await pullTable(table);
+            }
+          } catch (e, s) {
+            _logError('pullAuthBootstrap failed for table "$table"', e, s);
           }
-        } catch (e, s) {
-          _logError('pullAuthBootstrap failed for table "$table"', e, s);
-        }
-      }));
+        }),
+      );
     }
 
     // Tier 1 (independent) — no FK dependency on other pulled tables.
@@ -1102,8 +1473,10 @@ class SyncService with ChangeNotifier {
 
     _log('pullAuthBootstrap: bootstrap pull complete (watermark=$now)');
     totalSw.stop();
-    _log('pullAuthBootstrap: bootstrap pull complete in '
-        '${totalSw.elapsedMilliseconds}ms (watermark=$_lastSyncedAt)');
+    _log(
+      'pullAuthBootstrap: bootstrap pull complete in '
+      '${totalSw.elapsedMilliseconds}ms (watermark=$_lastSyncedAt)',
+    );
   }
 
   Future<void> _runPullAll({bool forceFull = false}) async {
@@ -1124,22 +1497,22 @@ class SyncService with ChangeNotifier {
       var builder = Supabase.instance.client.from(table).select('*');
 
       if (!forceFull && hasUpdatedAt && _lastSyncedAt != null) {
-        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap)).toUtc().toIso8601String();
+        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap))
+            .toUtc()
+            .toIso8601String();
         builder = builder.gte('updated_at', cursorIso);
       }
 
       final fetchSw = Stopwatch()..start();
       final rows = await builder;
-      _log('pullAll: fetched ${rows.length} row(s) from "$table" '
-          '(forceFull=$forceFull, hasUpdatedAt=$hasUpdatedAt)');
+      _log(
+        'pullAll: fetched ${rows.length} row(s) from "$table" '
+        '(forceFull=$forceFull, hasUpdatedAt=$hasUpdatedAt)',
+      );
       fetchSw.stop();
 
       for (final remoteRow in rows) {
-        await applyRemoteRow(
-          db,
-          table,
-          Map<String, dynamic>.from(remoteRow),
-        );
+        await applyRemoteRow(db, table, Map<String, dynamic>.from(remoteRow));
       }
       final applySw = Stopwatch()..start();
       if (rows.isNotEmpty) {
@@ -1155,31 +1528,37 @@ class SyncService with ChangeNotifier {
       }
       applySw.stop();
 
-      _log('[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
-          'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}');
+      _log(
+        '[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
+        'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}',
+      );
     }
 
     /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
     /// whole tier before returning so the next (dependent) tier starts after
     /// all parents in this tier are applied.
     Future<void> pullTier(List<String> tier) async {
-      await Future.wait(tier.map((table) async {
-        try {
-          if (_rbacTables.contains(table)) {
-            // RBAC data is written with the sync bypass held: Supabase is the
-            // source of truth, so remotely-pulled role/permission/assignment
-            // rows are persisted even when the logged-in device user is a
-            // teacher or student without admin write permissions. The bypass
-            // flag is always reset in a `finally` block, so normal app writes
-            // remain strictly fail-closed.
-            await PermissionService.instance.withSyncBypass(() => pullTable(table));
-          } else {
-            await pullTable(table);
+      await Future.wait(
+        tier.map((table) async {
+          try {
+            if (_rbacTables.contains(table)) {
+              // RBAC data is written with the sync bypass held: Supabase is the
+              // source of truth, so remotely-pulled role/permission/assignment
+              // rows are persisted even when the logged-in device user is a
+              // teacher or student without admin write permissions. The bypass
+              // flag is always reset in a `finally` block, so normal app writes
+              // remain strictly fail-closed.
+              await PermissionService.instance.withSyncBypass(
+                () => pullTable(table),
+              );
+            } else {
+              await pullTable(table);
+            }
+          } catch (e, s) {
+            _logError('pullAll failed for table "$table"', e, s);
           }
-        } catch (e, s) {
-          _logError('pullAll failed for table "$table"', e, s);
-        }
-      }));
+        }),
+      );
     }
 
     // Tier 1 (independent) — no FK dependency on other pulled tables.
@@ -1190,11 +1569,15 @@ class SyncService with ChangeNotifier {
     await pullTier(_pullTier3);
     // Tier 4 — Tier 3 tables that depend on another Tier 3 table.
     await pullTier(_pullTier4);
+    // Tier 5 — parent links depend on both pulled users and students.
+    await pullTier(_pullTier5);
 
     _log('pullAll: pull cycle complete (watermark=$now)');
     totalSw.stop();
-    _log('pullAll: pull cycle complete in ${totalSw.elapsedMilliseconds}ms '
-        '(watermark=$now)');
+    _log(
+      'pullAll: pull cycle complete in ${totalSw.elapsedMilliseconds}ms '
+      '(watermark=$now)',
+    );
 
     // Only advance and persist lastSyncedAt if the pull cycle succeeds without
     // throwing. Individual table errors are caught inside pullTier, so reaching
@@ -1244,19 +1627,19 @@ class SyncService with ChangeNotifier {
       return;
     }
 
-    final normalized = await normalizeRemoteRowForSqlite(
-      db,
-      table,
-      remoteRow,
-    );
+    final normalized = await normalizeRemoteRowForSqlite(db, table, remoteRow);
 
     // normalizeRemoteRowForSqlite returns null when a required NOT NULL
     // column (e.g. role_permissions.permission_code) cannot be resolved.
     if (normalized == null) {
       final id = remoteRow['id']?.toString() ?? '<no-id>';
-      _log('pullAll SKIP $table/$id: normalized row is null (missing required column)');
+      _log(
+        'pullAll SKIP $table/$id: normalized row is null (missing required column)',
+      );
       return;
     }
+
+    await _preserveLocalOnlyValues(db, table, remoteRow, normalized);
 
     // Never clobber a locally-modified row that is still pending push.
     if (await localRowIsPending(db, table, normalized)) {
@@ -1265,16 +1648,104 @@ class SyncService with ChangeNotifier {
       return;
     }
 
-    await db.insert(
+    if (table == 'parents') {
+      final existing = await db.query(
+        table,
+        columns: ['id'],
+        where: 'user_id = ? AND student_id = ?',
+        whereArgs: [normalized['user_id'], normalized['student_id']],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        await db.insert(table, normalized);
+      } else {
+        normalized['id'] = existing.single['id'];
+        await db.update(
+          table,
+          normalized,
+          where: 'user_id = ? AND student_id = ?',
+          whereArgs: [normalized['user_id'], normalized['student_id']],
+        );
+      }
+    } else {
+      await db.insert(
+        table,
+        normalized,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<void> _preserveLocalOnlyValues(
+    DatabaseExecutor db,
+    String table,
+    Map<String, dynamic> remoteRow,
+    Map<String, dynamic> normalized,
+  ) async {
+    final localColumns = await _getLocalColumnNames(db, table);
+    String where;
+    List<Object?> whereArgs;
+    if (_compositeKeyColumns.containsKey(table)) {
+      final keys = _compositeKeyColumns[table]!;
+      if (keys.any((column) => remoteRow[column] == null)) return;
+      if (table == 'role_permissions') {
+        final permissionRows = await db.query(
+          'permissions',
+          columns: <String>['code'],
+          where: 'id = ?',
+          whereArgs: <Object?>[remoteRow['permission_id']],
+          limit: 1,
+        );
+        if (permissionRows.isEmpty) return;
+        where = 'role_id = ? AND permission_code = ?';
+        whereArgs = <Object?>[
+          remoteRow['role_id'],
+          permissionRows.first['code'],
+        ];
+      } else {
+        where = keys.map((column) => '$column = ?').join(' AND ');
+        whereArgs = keys.map((column) => remoteRow[column]).toList();
+      }
+    } else if (remoteRow['id'] != null) {
+      where = 'id = ?';
+      whereArgs = <Object?>[remoteRow['id']];
+    } else {
+      return;
+    }
+
+    final existingRows = await db.query(
       table,
-      normalized,
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      where: where,
+      whereArgs: whereArgs,
+      limit: 1,
     );
+    final existing = existingRows.isEmpty ? null : existingRows.first;
+
+    if (table == 'users') {
+      normalized['password_hash'] = existing?['password_hash'] ?? '';
+      normalized['is_default_password'] = existing?['is_default_password'] ?? 0;
+    } else if (table == 'user_roles' && existing != null) {
+      for (final column in <String>['assigned_at', 'assigned_by']) {
+        if (localColumns.contains(column) &&
+            !remoteRow.containsKey(column) &&
+            existing[column] != null) {
+          normalized[column] = existing[column];
+        }
+      }
+    } else if (table == 'user_departments' &&
+        localColumns.contains('created_at') &&
+        existing != null &&
+        existing['created_at'] != null) {
+      normalized['created_at'] = existing['created_at'];
+    } else if (table == 'parents' && existing != null) {
+      normalized['id'] = existing['id'];
+    }
   }
 
   /// Boolean flag columns that map to SQLite `INTEGER NOT NULL DEFAULT 0`.
   static const Set<String> boolDefaultZeroColumns = <String>{
     'is_deleted',
+    'is_custom',
     'is_pinned',
     'is_lab',
     'is_covered',
@@ -1285,68 +1756,58 @@ class SyncService with ChangeNotifier {
   };
 
   /// Boolean flag columns that map to SQLite `INTEGER NOT NULL DEFAULT 1`.
-  static const Set<String> boolDefaultOneColumns = <String>{
-    'is_active',
-  };
+  static const Set<String> boolDefaultOneColumns = <String>{'is_active'};
 
   /// Per-table fallback defaults for local `NOT NULL` columns when a remote
   /// payload omits them or supplies `null` (e.g. `attendance_sessions`
   /// nullable FKs in Supabase vs `NOT NULL DEFAULT ''` in SQLite).
   static const Map<String, Map<String, Object>> tableDefaults =
       <String, Map<String, Object>>{
-    'notices': <String, Object>{
-      'title': '',
-      'body': '',
-      'published_by': '',
-    },
-    'timetable_slots': <String, Object>{
-      'room_name': '',
-      'start_time': '',
-      'end_time': '',
-    },
-    'subject_chapters': <String, Object>{
-      'title': '',
-      'chapter_number': 0,
-    },
-    'subject_topics': <String, Object>{
-      'title': '',
-      'topic_order': 0,
-    },
-    'scheduled_tests': <String, Object>{
-      'title': '',
-      'test_type': 'class_test',
-      'test_date': '',
-      'status': 'scheduled',
-    },
-    'test_results': <String, Object>{
-      'is_absent': 0,
-    },
-    'student_test_topic_assessments': <String, Object>{
-      'readiness_level': 'needs_attention',
-    },
-    'attendance_sessions': <String, Object>{
-      'subject_code': '',
-      'department_id': '',
-      'faculty_id': '',
-      'academic_session_id': '',
-      'year': '',
-      'remarks': '',
-    },
-    'leave_requests': <String, Object>{
-      'requester_name': '',
-      'leave_type': '',
-      'reason': '',
-      'status': 'pending',
-    },
-    'lab_inventory': <String, Object>{
-      'item_name': '',
-      'department_id': '',
-      'category': 'HARDWARE_EQUIPMENT',
-      'current_stock': 0.0,
-      'unit': 'pcs',
-      'reorder_level': 0.0,
-    },
-  };
+        'notices': <String, Object>{
+          'title': '',
+          'body': '',
+          'published_by': '',
+        },
+        'timetable_slots': <String, Object>{
+          'room_name': '',
+          'start_time': '',
+          'end_time': '',
+        },
+        'subject_chapters': <String, Object>{'title': '', 'chapter_number': 0},
+        'subject_topics': <String, Object>{'title': '', 'topic_order': 0},
+        'scheduled_tests': <String, Object>{
+          'title': '',
+          'test_type': 'class_test',
+          'test_date': '',
+          'status': 'scheduled',
+        },
+        'test_results': <String, Object>{'is_absent': 0},
+        'student_test_topic_assessments': <String, Object>{
+          'readiness_level': 'needs_attention',
+        },
+        'attendance_sessions': <String, Object>{
+          'subject_code': '',
+          'department_id': '',
+          'faculty_id': '',
+          'academic_session_id': '',
+          'year': '',
+          'remarks': '',
+        },
+        'leave_requests': <String, Object>{
+          'requester_name': '',
+          'leave_type': '',
+          'reason': '',
+          'status': 'pending',
+        },
+        'lab_inventory': <String, Object>{
+          'item_name': '',
+          'department_id': '',
+          'category': 'HARDWARE_EQUIPMENT',
+          'current_stock': 0.0,
+          'unit': 'pcs',
+          'reorder_level': 0.0,
+        },
+      };
 
   /// Strips Supabase-only columns, coerces PostgreSQL bools to SQLite ints,
   /// applies safe defaults for missing/null NOT NULL columns, injects sync
@@ -1417,10 +1878,12 @@ class SyncService with ChangeNotifier {
 
     // Ensure required timestamps are populated when omitted or null remotely.
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    if (localColumns.contains('created_at') && normalized['created_at'] == null) {
+    if (localColumns.contains('created_at') &&
+        normalized['created_at'] == null) {
       normalized['created_at'] = normalized['updated_at'] ?? nowIso;
     }
-    if (localColumns.contains('updated_at') && normalized['updated_at'] == null) {
+    if (localColumns.contains('updated_at') &&
+        normalized['updated_at'] == null) {
       normalized['updated_at'] = normalized['created_at'] ?? nowIso;
     }
 
@@ -1447,8 +1910,10 @@ class SyncService with ChangeNotifier {
       final userId = remoteRow['user_id'];
       final roleId = remoteRow['role_id'];
       if (userId != null && roleId != null) {
-        normalized['id'] =
-            UuidUtils.deterministic('user_roles', '${userId}_$roleId');
+        normalized['id'] = UuidUtils.deterministic(
+          'user_roles',
+          '${userId}_$roleId',
+        );
       }
     } else if (table == 'user_departments' && localColumns.contains('id')) {
       final userId = remoteRow['user_id'];
@@ -1532,20 +1997,23 @@ class SyncService with ChangeNotifier {
       final roleId = remoteRow['role_id'];
       final permissionId = remoteRow['permission_id'];
       if (roleId == null || permissionId == null) {
-        _log('pullAll DELETE $table: cannot identify row (missing role_id/permission_id)');
+        _log(
+          'pullAll DELETE $table: cannot identify row (missing role_id/permission_id)',
+        );
         return 0;
       }
       deleted = await db.delete(
         table,
-        where:
-            'role_id = ? AND permission_code IN (SELECT code FROM permissions WHERE id = ?)',
+        where: 'role_id = ? AND permission_code IN (SELECT code FROM permissions WHERE id = ?)',
         whereArgs: <Object?>[roleId, permissionId],
       );
     } else if (table == 'user_roles') {
       final userId = remoteRow['user_id'];
       final roleId = remoteRow['role_id'];
       if (userId == null || roleId == null) {
-        _log('pullAll DELETE $table: cannot identify row (missing user_id/role_id)');
+        _log(
+          'pullAll DELETE $table: cannot identify row (missing user_id/role_id)',
+        );
         return 0;
       }
       deleted = await db.delete(
@@ -1557,7 +2025,9 @@ class SyncService with ChangeNotifier {
       final userId = remoteRow['user_id'];
       final departmentId = remoteRow['department_id'];
       if (userId == null || departmentId == null) {
-        _log('pullAll DELETE $table: cannot identify row (missing user_id/department_id)');
+        _log(
+          'pullAll DELETE $table: cannot identify row (missing user_id/department_id)',
+        );
         return 0;
       }
       deleted = await db.delete(
@@ -1565,16 +2035,36 @@ class SyncService with ChangeNotifier {
         where: 'user_id = ? AND department_id = ?',
         whereArgs: <Object?>[userId, departmentId],
       );
+    } else if (table == 'parents') {
+      final userId = remoteRow['user_id'];
+      final studentId = remoteRow['student_id'];
+      if (userId == null || studentId == null) {
+        _log(
+          'pullAll DELETE $table: cannot identify row (missing user_id/student_id)',
+        );
+        return 0;
+      }
+      deleted = await db.delete(
+        table,
+        where: 'user_id = ? AND student_id = ?',
+        whereArgs: <Object?>[userId, studentId],
+      );
     } else {
       final id = remoteRow['id'];
       if (id == null) {
         _log('pullAll DELETE $table: cannot identify row (missing id)');
         return 0;
       }
-      deleted = await db.delete(table, where: 'id = ?', whereArgs: <Object?>[id]);
+      deleted = await db.delete(
+        table,
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+      );
     }
     if (deleted > 0) {
-      _log('pullAll: replicated soft-delete locally for $table ($deleted row(s) removed)');
+      _log(
+        'pullAll: replicated soft-delete locally for $table ($deleted row(s) removed)',
+      );
     }
     return deleted;
   }

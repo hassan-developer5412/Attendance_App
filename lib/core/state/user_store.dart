@@ -7,7 +7,7 @@ import 'package:attendance_app/core/repositories/user_repository.dart';
 /// State store managing user accounts, staff allocations, and suspension states.
 class UserStore extends ChangeNotifier {
   UserStore({UserRepository? userRepository})
-      : _userRepository = userRepository ?? UserRepository();
+    : _userRepository = userRepository ?? UserRepository();
 
   final UserRepository _userRepository;
 
@@ -47,6 +47,8 @@ class UserStore extends ChangeNotifier {
     String? departmentId,
     String? classId,
     bool isDefaultPassword = true,
+    bool createTeacherProfile = false,
+    bool createStudentRecord = false,
   }) async {
     _errorMessage = null;
     try {
@@ -61,6 +63,8 @@ class UserStore extends ChangeNotifier {
         departmentId: departmentId,
         classId: classId,
         isDefaultPassword: isDefaultPassword,
+        createTeacherProfile: createTeacherProfile,
+        createStudentRecord: createStudentRecord,
       );
       await loadUsers();
       return user;
@@ -97,6 +101,20 @@ class UserStore extends ChangeNotifier {
     _errorMessage = null;
     try {
       await _userRepository.updateUserRole(userId, newRole);
+      await loadUsers();
+    } catch (e) {
+      _errorMessage = 'Failed to update user role: $e';
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Updates only the legacy `users.role` display/compatibility column for
+  /// [userId] without touching `user_roles`, preserving multi-role assignments.
+  Future<void> updateLegacyRoleColumn(String userId, UserRole newRole) async {
+    _errorMessage = null;
+    try {
+      await _userRepository.updateLegacyRoleColumn(userId, newRole);
       await loadUsers();
     } catch (e) {
       _errorMessage = 'Failed to update user role: $e';

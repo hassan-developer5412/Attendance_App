@@ -4,8 +4,11 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
+import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
+import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
+import 'package:attendance_app/features/users/presentation/widgets/teacher_subjects_section.dart';
 
 class AddClassResult {
   const AddClassResult({
@@ -58,6 +61,7 @@ class EditTeacherResult {
     required this.username,
     required this.password,
     required this.subjectIds,
+    this.departmentIds = const [],
     this.departmentId,
     this.employeeCode,
     this.designation = 'Instructor',
@@ -69,6 +73,7 @@ class EditTeacherResult {
   final String username;
   final String password;
   final List<String> subjectIds;
+  final List<String> departmentIds;
   final String? departmentId;
   final String? employeeCode;
   final String designation;
@@ -213,7 +218,8 @@ class _AddClassDialogState extends State<AddClassDialog> {
     }
     if (widget.sessions.isNotEmpty) {
       final current =
-          widget.sessions.where((s) => s.isCurrent).firstOrNull ?? widget.sessions.first;
+          widget.sessions.where((s) => s.isCurrent).firstOrNull ??
+          widget.sessions.first;
       _selectedSessionId = current.id;
     }
     _syncDisplayName();
@@ -236,9 +242,10 @@ class _AddClassDialogState extends State<AddClassDialog> {
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final prog = _programController.text.trim();
-    final finalName =
-        _nameController.text.trim().isNotEmpty ? _nameController.text.trim() : '$prog-$_selectedYear';
-    
+    final finalName = _nameController.text.trim().isNotEmpty
+        ? _nameController.text.trim()
+        : '$prog-$_selectedYear';
+
     String effectiveClassName = prog;
     String effectiveYear = _selectedYear;
 
@@ -256,7 +263,9 @@ class _AddClassDialogState extends State<AddClassDialog> {
     Navigator.of(context).pop(
       AddClassResult(
         name: finalName,
-        className: effectiveClassName.isNotEmpty ? effectiveClassName : finalName,
+        className: effectiveClassName.isNotEmpty
+            ? effectiveClassName
+            : finalName,
         currentYear: effectiveYear,
         departmentId: _selectedDepartmentId,
         academicSessionId: _selectedSessionId,
@@ -307,10 +316,16 @@ class _AddClassDialogState extends State<AddClassDialog> {
                       onChanged: (val) {
                         setState(() {
                           _selectedDepartmentId = val;
-                          final dept = widget.departments.firstWhere((d) => d.id == val);
-                          final deptEnum = AcademicDepartment.fromCode(dept.code);
-                          if (deptEnum != null && deptEnum.classPrograms.isNotEmpty) {
-                            _programController.text = deptEnum.classPrograms.first;
+                          final dept = widget.departments.firstWhere(
+                            (d) => d.id == val,
+                          );
+                          final deptEnum = AcademicDepartment.fromCode(
+                            dept.code,
+                          );
+                          if (deptEnum != null &&
+                              deptEnum.classPrograms.isNotEmpty) {
+                            _programController.text =
+                                deptEnum.classPrograms.first;
                           } else {
                             _programController.text = dept.code;
                           }
@@ -333,13 +348,16 @@ class _AddClassDialogState extends State<AddClassDialog> {
                             (s) => DropdownMenuItem(
                               value: s.id,
                               child: Text(
-                                s.isCurrent ? '${s.name} (Current Session)' : s.name,
+                                s.isCurrent
+                                    ? '${s.name} (Current Session)'
+                                    : s.name,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           )
                           .toList(),
-                      onChanged: (val) => setState(() => _selectedSessionId = val),
+                      onChanged: (val) =>
+                          setState(() => _selectedSessionId = val),
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -368,10 +386,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
                             .map(
                               (y) => DropdownMenuItem(
                                 value: y,
-                                child: Text(
-                                  y,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                child: Text(y, overflow: TextOverflow.ellipsis),
                               ),
                             )
                             .toList(),
@@ -403,13 +418,19 @@ class _AddClassDialogState extends State<AddClassDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      color: colorScheme.surfaceContainerHighest.withValues(
+                        alpha: 0.5,
+                      ),
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: colorScheme.outlineVariant),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.info_outline, size: 18, color: colorScheme.primary),
+                        Icon(
+                          Icons.info_outline,
+                          size: 18,
+                          color: colorScheme.primary,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -443,6 +464,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
   }
 }
 
+@Deprecated('Use UnifiedUserDialog with addTeacher mode instead.')
 class AddTeacherDialog extends StatefulWidget {
   const AddTeacherDialog({
     super.key,
@@ -701,9 +723,10 @@ class _AddTeacherDialogState extends State<AddTeacherDialog> {
                             final subject = visibleSubjects[index];
                             final isUnassigned =
                                 subject.teacherName == 'Unassigned' ||
-                                    subject.teacherName.trim().isEmpty;
-                            final isSelected =
-                                _selectedSubjectIds.contains(subject.id);
+                                subject.teacherName.trim().isEmpty;
+                            final isSelected = _selectedSubjectIds.contains(
+                              subject.id,
+                            );
                             return CheckboxListTile(
                               dense: true,
                               value: isSelected,
@@ -765,6 +788,7 @@ class EditTeacherDialog extends StatefulWidget {
     required this.assignedSubjectIds,
     this.departments = const [],
     this.classes = const [],
+    this.store,
   });
 
   final Teacher teacher;
@@ -772,6 +796,7 @@ class EditTeacherDialog extends StatefulWidget {
   final Set<String> assignedSubjectIds;
   final List<Department> departments;
   final List<SchoolClass> classes;
+  final InstituteStore? store;
 
   @override
   State<EditTeacherDialog> createState() => _EditTeacherDialogState();
@@ -784,6 +809,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
   String? _selectedDepartmentId;
+  late final Set<String> _selectedDepartmentIds;
   String? _selectedClassId;
   late final Set<String> _selectedSubjectIds;
   bool _obscurePassword = true;
@@ -796,6 +822,9 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
     _usernameController = TextEditingController(text: widget.teacher.username);
     _passwordController = TextEditingController(text: widget.teacher.password);
     _selectedDepartmentId = widget.teacher.departmentId;
+    _selectedDepartmentIds = {
+      if (widget.teacher.departmentId != null) widget.teacher.departmentId!,
+    };
     _selectedClassId = widget.teacher.classId;
     _selectedSubjectIds = Set<String>.from(widget.assignedSubjectIds);
   }
@@ -818,6 +847,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
         username: _usernameController.text,
         password: _passwordController.text,
         subjectIds: _selectedSubjectIds.toList(),
+        departmentIds: _selectedDepartmentIds.toList(),
         departmentId: _selectedDepartmentId,
         employeeCode: widget.teacher.employeeCode,
         designation: widget.teacher.designation,
@@ -828,12 +858,6 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final visibleSubjects = _selectedClassId != null
-        ? widget.subjects.where((s) => s.classId == _selectedClassId).toList()
-        : widget.subjects;
-
     return AlertDialog(
       insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Edit teacher'),
@@ -858,28 +882,29 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                     validator: _required,
                   ),
                   const SizedBox(height: 12),
-                  if (widget.departments.isNotEmpty) ...[
-                    AppDropdownButtonFormField<String>(
-                      key: ValueKey('edit_teacher_dept_$_selectedDepartmentId'),
-                      initialValue: _selectedDepartmentId,
-                      decoration: InputDecoration(
-                        labelText: 'Department',
-                        prefixIcon: Icon(Icons.apartment_rounded),
+                  if (widget.teacher.userId != null)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.link_rounded),
+                        title: const Text('Linked login account'),
+                        subtitle: Text('User ID: ${widget.teacher.userId}'),
+                        dense: true,
                       ),
-                      isExpanded: true,
-                      items: widget.departments
-                          .map(
-                            (d) => DropdownMenuItem(
-                              value: d.id,
-                              child: Text(
-                                '${d.code} \u2014 ${d.name}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) =>
-                          setState(() => _selectedDepartmentId = val),
+                    ),
+                  if (widget.departments.isNotEmpty) ...[
+                    DepartmentScopeSection(
+                      departments: widget.departments,
+                      initialSelectedIds: _selectedDepartmentIds,
+                      label: 'Assigned Departments',
+                      store: widget.store,
+                      onChanged: (ids) {
+                        setState(() {
+                          _selectedDepartmentIds
+                            ..clear()
+                            ..addAll(ids);
+                          _selectedDepartmentId = ids.firstOrNull;
+                        });
+                      },
                     ),
                     const SizedBox(height: 12),
                   ],
@@ -917,6 +942,9 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                             if (selectedClass?.departmentId != null) {
                               _selectedDepartmentId =
                                   selectedClass!.departmentId;
+                              _selectedDepartmentIds.add(
+                                selectedClass.departmentId!,
+                              );
                             }
                           }
                         });
@@ -971,83 +999,23 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                     ],
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    'Assign subjects',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                  TeacherSubjectsSection(
+                    subjects:
+                        widget.store?.subjectsSortedByAssignment ??
+                        widget.subjects,
+                    initialSelectedIds: _selectedSubjectIds,
+                    selectedClassId: _selectedClassId,
+                    teacherId: widget.teacher.id,
+                    teacherName: widget.teacher.name,
+                    store: widget.store,
+                    onChanged: (ids) {
+                      setState(() {
+                        _selectedSubjectIds
+                          ..clear()
+                          ..addAll(ids);
+                      });
+                    },
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Select the subjects this teacher will teach.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (visibleSubjects.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        _selectedClassId != null
-                            ? 'No subjects found for the selected class.'
-                            : 'No subjects available. Add subjects to classes first.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 180),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: colorScheme.outlineVariant),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: visibleSubjects.length,
-                          padding: EdgeInsets.zero,
-                          itemBuilder: (context, index) {
-                            final subject = visibleSubjects[index];
-                            final isUnassigned =
-                                subject.teacherName == 'Unassigned' ||
-                                    subject.teacherName.trim().isEmpty;
-                            final isSelected =
-                                _selectedSubjectIds.contains(subject.id);
-                            return CheckboxListTile(
-                              dense: true,
-                              value: isSelected,
-                              onChanged: (checked) {
-                                setState(() {
-                                  if (checked == true) {
-                                    _selectedSubjectIds.add(subject.id);
-                                  } else {
-                                    _selectedSubjectIds.remove(subject.id);
-                                  }
-                                });
-                              },
-                              title: Text(
-                                '${subject.name} (${subject.code})',
-                                style: const TextStyle(fontSize: 14),
-                              ),
-                              subtitle: Text(
-                                isUnassigned
-                                    ? 'Unassigned'
-                                    : 'Assigned to ${subject.teacherName}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isUnassigned
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -1059,15 +1027,13 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
     );
   }
 }
 
+@Deprecated('Use UnifiedUserDialog with addStudent mode instead.')
 class AddStudentDialog extends StatefulWidget {
   const AddStudentDialog({super.key, required this.classes});
 
@@ -1088,8 +1054,17 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
     super.initState();
     _nameController = TextEditingController();
     _rollController = TextEditingController();
-    _classId = widget.classes.first.id;
+    _classId = _availableClasses.firstOrNull?.id ?? '';
   }
+
+  List<SchoolClass> get _availableClasses => widget.classes
+      .where((schoolClass) => schoolClass.id.isNotEmpty)
+      .fold(<String, SchoolClass>{}, (items, schoolClass) {
+        items.putIfAbsent(schoolClass.id, () => schoolClass);
+        return items;
+      })
+      .values
+      .toList();
 
   @override
   void dispose() {
@@ -1100,7 +1075,10 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
 
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final selectedClass = widget.classes.firstWhere((c) => c.id == _classId);
+    final selectedClass = _availableClasses
+        .where((schoolClass) => schoolClass.id == _classId)
+        .firstOrNull;
+    if (selectedClass == null) return;
     Navigator.of(context).pop(
       AddStudentResult(
         name: _nameController.text,
@@ -1119,6 +1097,11 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final classes = _availableClasses;
+    final safeClassId = classes.any((schoolClass) => schoolClass.id == _classId)
+        ? _classId
+        : null;
+
     return AlertDialog(
       insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Add student'),
@@ -1157,14 +1140,14 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
                   ),
                   const SizedBox(height: 12),
                   AppDropdownButtonFormField<String>(
-                    key: const Key('studentClassField'),
-                    initialValue: _classId,
+                    key: ValueKey('studentClassField-$safeClassId'),
+                    initialValue: safeClassId,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'Class & Year',
                       prefixIcon: Icon(Icons.class_rounded),
                     ),
-                    items: widget.classes
+                    items: classes
                         .map(
                           (item) => DropdownMenuItem(
                             value: item.id,
@@ -1176,10 +1159,20 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
                         )
                         .toList(),
                     onChanged: (value) {
-                      if (value != null) {
+                      if (value != null &&
+                          classes.any(
+                            (schoolClass) => schoolClass.id == value,
+                          )) {
                         _classId = value;
                       }
                     },
+                    validator: (value) =>
+                        value == null ||
+                            !classes.any(
+                              (schoolClass) => schoolClass.id == value,
+                            )
+                        ? 'Class is required'
+                        : null,
                   ),
                 ],
               ),
@@ -1197,6 +1190,164 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
           onPressed: _submit,
           child: const Text('Add'),
         ),
+      ],
+    );
+  }
+}
+
+class EditStudentDialog extends StatefulWidget {
+  const EditStudentDialog({
+    super.key,
+    required this.student,
+    required this.classes,
+    this.loginUsername,
+  });
+
+  final Student student;
+  final List<SchoolClass> classes;
+  final String? loginUsername;
+
+  @override
+  State<EditStudentDialog> createState() => _EditStudentDialogState();
+}
+
+class _EditStudentDialogState extends State<EditStudentDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _rollController;
+  late String _classId;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.student.name);
+    _rollController = TextEditingController(text: widget.student.rollNumber);
+    _classId = widget.student.classId;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _rollController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    Navigator.of(context).pop(
+      widget.student.copyWith(
+        name: _nameController.text.trim(),
+        rollNumber: _rollController.text.trim(),
+        classId: _classId,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final classItems = <String, SchoolClass>{
+      for (final schoolClass in widget.classes) schoolClass.id: schoolClass,
+    }.values.toList();
+    final safeClassId = classItems.any((item) => item.id == _classId)
+        ? _classId
+        : classItems.firstOrNull?.id;
+
+    return AlertDialog(
+      insetPadding: AppResponsive.dialogInsetPadding,
+      title: Text('Edit ${widget.student.name}'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Full name *',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _rollController,
+                    decoration: const InputDecoration(
+                      labelText: 'Roll number *',
+                      prefixIcon: Icon(Icons.badge_outlined),
+                    ),
+                    validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  AppDropdownButtonFormField<String>(
+                    key: ValueKey('edit-student-class-$safeClassId'),
+                    initialValue: safeClassId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Class',
+                      prefixIcon: Icon(Icons.class_outlined),
+                    ),
+                    items: classItems
+                        .map(
+                          (schoolClass) => DropdownMenuItem<String>(
+                            key: ValueKey(
+                              'edit-student-class-option-${schoolClass.id}',
+                            ),
+                            value: schoolClass.id,
+                            child: Text(
+                              schoolClass.displayName,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      if (value != null &&
+                          classItems.any((item) => item.id == value)) {
+                        setState(() => _classId = value);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Chip(
+                      avatar: Icon(
+                        widget.student.userId == null
+                            ? Icons.link_off_rounded
+                            : Icons.link_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        widget.student.userId == null
+                            ? 'No login account'
+                            : widget.loginUsername != null
+                            ? 'Linked to @${widget.loginUsername}'
+                            : 'Linked to login account',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      backgroundColor: colors.surfaceContainerHigh,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
     );
   }
@@ -1238,14 +1389,16 @@ class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
   }
 
   void _submit() {
-    final selectedClass =
-        widget.classes.where((c) => c.id == _selectedClassId).firstOrNull;
+    final selectedClass = widget.classes
+        .where((c) => c.id == _selectedClassId)
+        .firstOrNull;
     Navigator.of(context).pop(
       PromoteStudentResult(
         newClassId: _selectedClassId,
         newYear: _selectedYear,
         newAcademicSessionId:
-            selectedClass?.academicSessionId ?? widget.student.academicSessionId,
+            selectedClass?.academicSessionId ??
+            widget.student.academicSessionId,
         newDepartmentId: selectedClass?.departmentId,
       ),
     );
@@ -1276,9 +1429,8 @@ class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
                   initiallyExpanded: false,
                   title: Text(
                     'Target class & year (optional)',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   children: [
                     AppDropdownButtonFormField<String>(
@@ -1328,10 +1480,7 @@ class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
                           .map(
                             (y) => DropdownMenuItem(
                               value: y,
-                              child: Text(
-                                y,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              child: Text(y, overflow: TextOverflow.ellipsis),
                             ),
                           )
                           .toList(),
@@ -1351,10 +1500,7 @@ class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Confirm Move'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Confirm Move')),
       ],
     );
   }
@@ -1443,10 +1589,7 @@ class _AddAcademicSessionDialogState extends State<AddAcademicSessionDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Add Session'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Add Session')),
       ],
     );
   }
@@ -1596,8 +1739,9 @@ class _EditDepartmentDialogState extends State<EditDepartmentDialog> {
     super.initState();
     _nameController = TextEditingController(text: widget.department.name);
     _codeController = TextEditingController(text: widget.department.code);
-    _descriptionController =
-        TextEditingController(text: widget.department.description);
+    _descriptionController = TextEditingController(
+      text: widget.department.description,
+    );
     _isActive = widget.department.isActive;
   }
 
@@ -1788,10 +1932,7 @@ class _EditAcademicSessionDialogState extends State<EditAcademicSessionDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
     );
   }
@@ -1803,8 +1944,6 @@ String? _required(String? value) {
   }
   return null;
 }
-
-
 
 /// Result returned by [showLabInventoryFormDialog].
 ///
@@ -1832,14 +1971,14 @@ class LabInventoryFormResult {
   /// Builds a [LabInventory] from the form result. For new items the model
   /// generates its own id; for edits [id] is preserved.
   LabInventory toInventory() => LabInventory(
-        id: id,
-        itemName: itemName,
-        departmentId: departmentId,
-        category: category,
-        currentStock: currentStock,
-        unit: unit,
-        reorderLevel: reorderLevel,
-      );
+    id: id,
+    itemName: itemName,
+    departmentId: departmentId,
+    category: category,
+    currentStock: currentStock,
+    unit: unit,
+    reorderLevel: reorderLevel,
+  );
 }
 
 /// Shows a form dialog to add a new lab inventory item or edit an existing
@@ -1855,10 +1994,8 @@ Future<LabInventoryFormResult?> showLabInventoryFormDialog({
 }) async {
   return showDialog<LabInventoryFormResult>(
     context: context,
-    builder: (ctx) => _LabInventoryFormDialog(
-      departments: departments,
-      item: item,
-    ),
+    builder: (ctx) =>
+        _LabInventoryFormDialog(departments: departments, item: item),
   );
 }
 
@@ -1885,9 +2022,10 @@ class _LabInventoryFormDialogState extends State<_LabInventoryFormDialog> {
   @override
   void initState() {
     super.initState();
-    _itemNameController = TextEditingController(text: widget.item?.itemName ?? '');
-    _unitController =
-        TextEditingController(text: widget.item?.unit ?? 'pcs');
+    _itemNameController = TextEditingController(
+      text: widget.item?.itemName ?? '',
+    );
+    _unitController = TextEditingController(text: widget.item?.unit ?? 'pcs');
     _currentStockController = TextEditingController(
       text: widget.item?.currentStock.toString() ?? '',
     );
@@ -1895,8 +2033,8 @@ class _LabInventoryFormDialogState extends State<_LabInventoryFormDialog> {
       text: widget.item?.reorderLevel.toString() ?? '',
     );
     _selectedDepartmentId = widget.item?.departmentId;
-    _selectedCategory = widget.item?.category ??
-        InventoryCategory.hardwareEquipment;
+    _selectedCategory =
+        widget.item?.category ?? InventoryCategory.hardwareEquipment;
   }
 
   @override
@@ -1919,8 +2057,8 @@ class _LabInventoryFormDialogState extends State<_LabInventoryFormDialog> {
         itemName: _itemNameController.text.trim(),
         departmentId: _selectedDepartmentId!,
         category: _selectedCategory,
-        currentStock: double.tryParse(_currentStockController.text.trim()) ??
-            0.0,
+        currentStock:
+            double.tryParse(_currentStockController.text.trim()) ?? 0.0,
         unit: _unitController.text.trim().isNotEmpty
             ? _unitController.text.trim()
             : 'pcs',
@@ -2092,4 +2230,3 @@ class _LabInventoryFormDialogState extends State<_LabInventoryFormDialog> {
     );
   }
 }
-

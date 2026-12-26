@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
@@ -18,8 +20,10 @@ class SubjectRepository {
           PermissionCodes.classManage,
           departmentId: departmentId,
         )) {
-      throw PermissionDeniedException(PermissionCodes.classManage,
-          departmentId: departmentId);
+      throw PermissionDeniedException(
+        PermissionCodes.classManage,
+        departmentId: departmentId,
+      );
     }
   }
 
@@ -131,9 +135,9 @@ class SubjectRepository {
     );
   }
 
-  Future<void> update(Subject subject) async {
+  Future<void> update(Subject subject, {DatabaseExecutor? executor}) async {
     _requireClassManage(departmentId: subject.departmentId);
-    final db = await _dbHelper.database;
+    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'subjects',
@@ -154,11 +158,13 @@ class SubjectRepository {
       where: 'id = ?',
       whereArgs: [subject.id],
     );
+    if (executor == null) {
     SyncService.instance.schedulePush(
       'subjects',
       idColumn: 'id',
       idValue: subject.id,
     );
+  }
   }
 
   Future<void> softDelete(String id) async {
@@ -170,8 +176,9 @@ class SubjectRepository {
       whereArgs: [id],
       limit: 1,
     );
-    final departmentId =
-        deptRow.isNotEmpty ? deptRow.first['department_id'] as String? : null;
+    final departmentId = deptRow.isNotEmpty
+        ? deptRow.first['department_id'] as String?
+        : null;
     _requireClassManage(departmentId: departmentId);
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
@@ -185,10 +192,7 @@ class SubjectRepository {
 
   Future<List<Subject>> getPendingSync() async {
     final db = await _dbHelper.database;
-    final rows = await db.query(
-      'subjects',
-      where: "sync_status = 'PENDING'",
-    );
+    final rows = await db.query('subjects', where: "sync_status = 'PENDING'");
     return rows.map(Subject.fromMap).toList();
   }
 }
