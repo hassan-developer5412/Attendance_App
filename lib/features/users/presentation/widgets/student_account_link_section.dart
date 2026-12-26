@@ -31,6 +31,7 @@ class StudentAccountLinkSection extends StatefulWidget {
     this.initialRollNumber,
     this.initialClassId,
     this.onChanged,
+    this.onUsernameAutoFill,
   });
 
   final List<SchoolClass> classes;
@@ -43,6 +44,7 @@ class StudentAccountLinkSection extends StatefulWidget {
   final String? initialRollNumber;
   final String? initialClassId;
   final ValueChanged<StudentAccountLinkSelection>? onChanged;
+  final ValueChanged<String>? onUsernameAutoFill;
 
   @override
   State<StudentAccountLinkSection> createState() =>
@@ -54,6 +56,20 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
   late final TextEditingController _searchController;
   String? _selectedStudentId;
   StudentEnrollmentData? _enrollment;
+  String _lastAutoFilledUsername = '';
+
+  void _autoFillUsername(String value) {
+    if (widget.onUsernameAutoFill != null) {
+      widget.onUsernameAutoFill!(value);
+      return;
+    }
+    if (value.isNotEmpty &&
+        (widget.usernameController.text.trim().isEmpty ||
+            widget.usernameController.text == _lastAutoFilledUsername)) {
+      widget.usernameController.text = value;
+      _lastAutoFilledUsername = value;
+    }
+  }
 
   List<Student> get _unlinkedStudents => widget.unlinkedStudents
       .where(
@@ -180,9 +196,7 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
                 store: widget.store,
                 onChanged: (value) {
                   _enrollment = value;
-                  if (value.rollNumber.isNotEmpty) {
-                    widget.usernameController.text = value.rollNumber;
-                  }
+                  _autoFillUsername(value.rollNumber);
                   _emit();
                 },
               )
@@ -241,7 +255,7 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
                               .isEmpty) {
                             widget.displayNameController.text = student.name;
                           }
-                          widget.usernameController.text = student.rollNumber;
+                          _autoFillUsername(student.rollNumber);
                           _emit();
                         },
                       );

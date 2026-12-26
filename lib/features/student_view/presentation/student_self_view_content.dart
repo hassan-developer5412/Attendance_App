@@ -127,9 +127,29 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       final user = authStore?.currentUser;
       final studentRepo = StudentRepository();
 
-      // 1. Resolve Student Record
+      // 1. Resolve Student Record strictly via students.user_id when signed in
+      // (mirrors ParentViewContent). Explicit preview IDs remain supported only
+      // when no signed-in user exists.
       Student? student;
-      if (widget.studentId != null && widget.studentId!.isNotEmpty) {
+      if (user != null) {
+        if (instituteStore != null) {
+          student = instituteStore.students
+              .where(
+                (s) => s.userId == user.id && s.isActive && !s.isDeleted,
+              )
+              .firstOrNull;
+        }
+        if (student == null) {
+          try {
+            student = await studentRepo
+                .getByUserId(user.id)
+                .timeout(
+                  const Duration(milliseconds: 500),
+                  onTimeout: () => null,
+                );
+          } catch (_) {}
+        }
+      } else if (widget.studentId != null && widget.studentId!.isNotEmpty) {
         try {
           student = await studentRepo
               .getById(widget.studentId!)
@@ -145,58 +165,10 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
         }
       }
 
-      if (student == null && user != null) {
-        student = instituteStore?.studentForUser(
-          user.id,
-          legacyRollNo: user.rollNo,
-        );
-        if (student == null) {
-          try {
-            student = await studentRepo
-                .getByUserId(user.id)
-                .timeout(
-                  const Duration(milliseconds: 500),
-                  onTimeout: () => null,
-                );
-          } catch (_) {}
-        }
-
-        final lookupRoll = user.rollNo ?? user.username;
-        if (student == null && lookupRoll.isNotEmpty) {
-          try {
-            student = await studentRepo
-                .getByRollNumber(lookupRoll)
-                .timeout(
-                  const Duration(milliseconds: 500),
-                  onTimeout: () => null,
-                );
-          } catch (_) {}
-        }
-        if (student == null) {
-          try {
-            student = await studentRepo
-                .getById(user.id)
-                .timeout(
-                  const Duration(milliseconds: 500),
-                  onTimeout: () => null,
-                );
-          } catch (_) {}
-        }
-        if (student == null && instituteStore != null) {
-          final matches = instituteStore.students.where(
-            (s) =>
-                s.rollNumber.toLowerCase() == lookupRoll.toLowerCase() ||
-                s.name.toLowerCase() == user.displayName.toLowerCase(),
-          );
-          if (matches.isNotEmpty) {
-            student = matches.first;
-          }
-        }
-      }
-
       _student = student;
-      _resolvedStudentId = student?.id ?? widget.studentId ?? user?.id ?? '';
-      _resolvedStudentName = student?.name ?? user?.displayName ?? 'Student';
+      _resolvedStudentId =
+          student?.id ?? (user == null ? widget.studentId : null) ?? '';
+      _resolvedStudentName = student?.name ?? '';
 
       // 2. Resolve Class and Subjects
       if (student != null && instituteStore != null) {
@@ -253,11 +225,13 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                 );
           } catch (_) {}
         }
+      } else {
+        _detailedAttendanceLogs = [];
       }
 
       // 4. Resolve Leaves using LeaveStore / LeaveRepository
       final leaveStore = _getLeaveStore();
-      if (leaveStore != null) {
+      if (leaveStore != null && _resolvedStudentId.isNotEmpty) {
         try {
           await leaveStore
               .loadAll(studentId: _resolvedStudentId)

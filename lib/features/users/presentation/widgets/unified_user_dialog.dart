@@ -28,6 +28,7 @@ class UnifiedUserDialog extends StatefulWidget {
     this.departments = const [],
     this.subjects = const [],
     this.store,
+    this.provisioningService,
   });
 
   final UnifiedUserEntryMode mode;
@@ -35,6 +36,7 @@ class UnifiedUserDialog extends StatefulWidget {
   final List<Department> departments;
   final List<Subject> subjects;
   final InstituteStore? store;
+  final UserProvisioningService? provisioningService;
 
   @override
   State<UnifiedUserDialog> createState() => _UnifiedUserDialogState();
@@ -46,6 +48,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   late final TextEditingController _emailController;
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
+  late final TextEditingController _teacherSearchController;
 
   List<String> _selectedRoleIds = [];
   List<String> _selectedRoleCodes = [];
@@ -57,11 +60,14 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   List<String> _subjectIds = [];
   String? _rollNumber;
   String? _linkExistingStudentId;
+  String? _linkExistingTeacherId;
+  String _lastAutoFilledUsername = '';
   List<({String studentId, String relationship})> _parentChildLinks = [];
   bool _isStudentMode = false;
   bool _allowAdditionalRoles = false;
   bool _isSaving = false;
   bool _obscurePassword = true;
+  bool _usernameEditedManually = false;
   int _step = 1;
 
   bool get _canManageRoles {
@@ -81,7 +87,20 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     _emailController = TextEditingController();
     _usernameController = TextEditingController();
     _passwordController = TextEditingController(text: 'Welcome@123');
+    _teacherSearchController = TextEditingController();
     _initializeModePresets();
+  }
+
+  bool get _canAutoFillUsername {
+    final username = _usernameController.text;
+    return !_usernameEditedManually &&
+        (username.trim().isEmpty || username == _lastAutoFilledUsername);
+  }
+
+  void _autoFillUsername(String value) {
+    if (value.trim().isEmpty || !_canAutoFillUsername) return;
+    _usernameController.text = value;
+    _lastAutoFilledUsername = value;
   }
 
   void _initializeModePresets() {
@@ -186,6 +205,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     _emailController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _teacherSearchController.dispose();
     super.dispose();
   }
 
@@ -239,7 +259,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     setState(() => _isSaving = true);
 
     try {
-      final service = UserProvisioningService();
+      final service = widget.provisioningService ?? UserProvisioningService();
       final userStore = context.read<UserStore>();
       final instituteStore = context.read<InstituteStore>();
       final request = UnifiedUserRequest(
@@ -259,6 +279,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         roleCodes: _selectedRoleCodes,
         departmentIds: _departmentIds,
         createTeacherProfile: _createTeacherProfile,
+        linkedTeacherId: _linkExistingTeacherId,
         primaryClassId: _primaryClassId,
         subjectIds: _subjectIds,
         createStudentRecord: _createStudentRecord,
@@ -274,13 +295,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
 
       if (!mounted) return;
       Navigator.of(context).pop(true);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Account created successfully!'),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSaving = false);
@@ -467,6 +481,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         const SizedBox(height: 12),
         TextFormField(
           controller: _usernameController,
+          onChanged: (_) => _usernameEditedManually = true,
           decoration: const InputDecoration(
             labelText: 'Username *',
             hintText: 'e.g. ahmad_khan',
@@ -566,6 +581,28 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           (role) =>
               !role.isInstituteWide && !Role.isCodeInstituteWide(role.code),
         );
+    final hasStudentRole = _selectedRoleCodes.contains('student');
+    if (hasStudentRole && _canCreateUser) {
+      sections.add(
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Checkbox(
+            value: _createLoginAccount,
+            onChanged: (value) =>
+                setState(() => _createLoginAccount = value ?? false),
+          ),
+          title: const Text('Create login account'),
+          subtitle: const Text(
+            'Create or link a login account for this student.',
+            style: TextStyle(fontSize: 12),
+          ),
+          onTap: () =>
+              setState(() => _createLoginAccount = !_createLoginAccount),
+        ),
+      );
+      sections.add(const SizedBox(height: 8));
+    }
+
     if (hasDepartmentScopedRole && widget.departments.isNotEmpty) {
       sections.add(
         DepartmentScopeSection(
@@ -639,7 +676,11 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
       sections.add(const SizedBox(height: 16));
     }
 
-    final hasStudentRole = _selectedRoleCodes.contains('student');
+    if (_createTeacherProfile && _createLoginAccount) {
+      sections.add(_buildTeacherLinkSection());
+      sections.add(const SizedBox(height: 16));
+    }
+
     if (hasStudentRole && _createLoginAccount) {
       final instituteStore = widget.store ?? context.read<InstituteStore>();
       sections.add(
@@ -653,7 +694,14 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           initialRollNumber: _rollNumber,
           initialClassId: _primaryClassId,
           store: instituteStore,
+          onUsernameAutoFill: _autoFillUsername,
           onChanged: (selection) {
+            if (selection.existingStudentRollNumber != null) {
+              _autoFillUsername(selection.existingStudentRollNumber!);
+            }
+            if (selection.enrollment != null) {
+              _autoFillUsername(selection.enrollment!.rollNumber);
+            }
             setState(() {
               _createStudentRecord = selection.createStudentRecord;
               _linkExistingStudentId = selection.existingStudentId;
@@ -687,7 +735,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           initialRollNumber: _rollNumber,
           initialClassId: _primaryClassId,
           createLogin: _createLoginAccount,
-          canCreateLogin: _canCreateUser,
+          canCreateLogin: false,
           store: widget.store,
           onChanged: (result) {
             setState(() {
@@ -705,7 +753,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
                 }
               }
               if (result.username != null) {
-                _usernameController.text = result.username!;
+                _autoFillUsername(result.username!);
               }
             });
           },
@@ -738,6 +786,131 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     }
 
     return sections;
+  }
+
+  Widget _buildTeacherLinkSection() {
+    final instituteStore = widget.store ?? context.read<InstituteStore>();
+    final teachers = instituteStore.teachers
+        .where(
+          (teacher) =>
+              teacher.isActive && !teacher.isDeleted && teacher.userId == null,
+        )
+        .fold(<String, Teacher>{}, (items, teacher) {
+          items.putIfAbsent(teacher.id, () => teacher);
+          return items;
+        })
+        .values
+        .toList();
+    final query = _teacherSearchController.text.trim().toLowerCase();
+    final filteredTeachers = teachers.where((teacher) {
+      return query.isEmpty ||
+          teacher.name.toLowerCase().contains(query) ||
+          teacher.username.toLowerCase().contains(query) ||
+          teacher.email.toLowerCase().contains(query) ||
+          (teacher.employeeCode ?? '').toLowerCase().contains(query);
+    }).toList();
+    final selectedTeacher = teachers
+        .where((teacher) => teacher.id == _linkExistingTeacherId)
+        .firstOrNull;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Link existing teacher (optional)',
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _teacherSearchController,
+              decoration: InputDecoration(
+                labelText: 'Find unlinked teacher',
+                hintText: 'Search name, username, email, or employee code',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: _teacherSearchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _teacherSearchController.clear();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                isDense: true,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (filteredTeachers.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 180),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: filteredTeachers.length,
+                  itemBuilder: (context, index) {
+                    final teacher = filteredTeachers[index];
+                    final isSelected = teacher.id == _linkExistingTeacherId;
+                    final detail = teacher.username.isNotEmpty
+                        ? '@${teacher.username}'
+                        : (teacher.employeeCode ?? teacher.email);
+                    return ListTile(
+                      key: ValueKey('unlinked-teacher-${teacher.id}'),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        teacher.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: detail.isEmpty ? null : Text(detail),
+                      trailing: isSelected
+                          ? Icon(
+                              Icons.check_circle,
+                              color: Theme.of(context).colorScheme.primary,
+                            )
+                          : const Icon(Icons.add_circle_outline_rounded),
+                      selected: isSelected,
+                      onTap: () {
+                        setState(() {
+                          _linkExistingTeacherId = isSelected
+                              ? null
+                              : teacher.id;
+                          if (!isSelected &&
+                              _displayNameController.text.trim().isEmpty) {
+                            _displayNameController.text = teacher.name;
+                          }
+                        });
+                      },
+                    );
+                  },
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  teachers.isEmpty
+                      ? 'No active unlinked teachers are available.'
+                      : 'No unlinked teachers match this search.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            if (selectedTeacher != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text('Selected: ${selectedTeacher.name}'),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _toggleRole(Role role, bool selected) {

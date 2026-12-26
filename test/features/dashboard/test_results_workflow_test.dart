@@ -9,6 +9,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
@@ -96,6 +97,7 @@ void main() {
     await db.execute('PRAGMA foreign_keys = ON;');
     await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV9.execute(db);
+    await SchemaMigrationV15.execute(db);
     DatabaseHelper.setTestDatabase(db);
     dbHelper = DatabaseHelper.forTesting(db);
 
@@ -181,6 +183,7 @@ void main() {
 
     await db.insert('students', {
       'id': 'stu_1',
+      'user_id': 'u_student_1',
       'name': 'Ali Khan',
       'roll_number': 'CIT-001',
       'class_id': 'class_1',
@@ -193,6 +196,18 @@ void main() {
       'sync_status': 'SYNCED',
       'is_deleted': 0,
       'institute_id': instId,
+      'is_synced': 1,
+    });
+    await db.insert('parents', {
+      'id': 'parent_link_1',
+      'user_id': 'u_parent_1',
+      'student_id': 'stu_1',
+      'relationship': 'Father',
+      'institute_id': instId,
+      'created_at': now,
+      'updated_at': now,
+      'is_deleted': 0,
+      'sync_status': 'SYNCED',
       'is_synced': 1,
     });
     await db.insert('students', {

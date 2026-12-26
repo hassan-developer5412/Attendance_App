@@ -42,11 +42,11 @@ class SchoolClass {
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
-        className = className ?? name,
-        currentYear = currentYear ?? '',
-        createdAt = createdAt ?? DateTime.now().toUtc(),
-        updatedAt = updatedAt ?? DateTime.now().toUtc();
+  }) : id = id ?? UuidUtils.generate(),
+       className = className ?? name,
+       currentYear = currentYear ?? '',
+       createdAt = createdAt ?? DateTime.now().toUtc(),
+       updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String id;
   String name;
@@ -85,11 +85,12 @@ class SchoolClass {
     // v6: id is already a UUID string; v5: uuid column holds the canonical id.
     final rawUuid = map['uuid']?.toString();
     final rawId = map['id']?.toString();
-    final canonicalId = (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
+    final canonicalId =
+        (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
         ? rawUuid
         : (rawId != null && !_looksLikeInteger(rawId))
-            ? rawId
-            : UuidUtils.deterministic('classes', rawId ?? '0');
+        ? rawId
+        : UuidUtils.deterministic('classes', rawId ?? '0');
 
     return SchoolClass(
       id: canonicalId,
@@ -97,7 +98,10 @@ class SchoolClass {
       section: (map['section'] as String?) ?? '',
       room: (map['room'] as String?) ?? '',
       departmentId: _resolveId(map['department_id'], 'departments'),
-      academicSessionId: _resolveId(map['academic_session_id'], 'academic_sessions'),
+      academicSessionId: _resolveId(
+        map['academic_session_id'],
+        'academic_sessions',
+      ),
       className: map['class_name']?.toString(),
       currentYear: map['current_year']?.toString(),
       createdAt: map['created_at'] != null
@@ -203,6 +207,8 @@ class SchoolClass {
 
 /// A teacher on the institute staff (maps to canonical faculty concept).
 class Teacher {
+  static const Object _unset = Object();
+
   Teacher({
     String? id,
     required this.name,
@@ -220,9 +226,9 @@ class Teacher {
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
-        createdAt = createdAt ?? DateTime.now().toUtc(),
-        updatedAt = updatedAt ?? DateTime.now().toUtc();
+  }) : id = id ?? UuidUtils.generate(),
+       createdAt = createdAt ?? DateTime.now().toUtc(),
+       updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String id;
   String name;
@@ -255,11 +261,12 @@ class Teacher {
     // v6: id is already a UUID; v5: uuid column holds canonical id.
     final rawUuid = map['uuid']?.toString();
     final rawId = map['id']?.toString();
-    final canonicalId = (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
+    final canonicalId =
+        (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
         ? rawUuid
         : (rawId != null && !_looksLikeInteger(rawId))
-            ? rawId
-            : UuidUtils.deterministic('teachers', rawId ?? '0');
+        ? rawId
+        : UuidUtils.deterministic('teachers', rawId ?? '0');
 
     return Teacher(
       id: canonicalId,
@@ -357,12 +364,12 @@ class Teacher {
     String? email,
     String? username,
     String? password,
-    String? classId,
+    Object? classId = _unset,
     bool? isActive,
-    String? employeeCode,
+    Object? employeeCode = _unset,
     String? designation,
-    String? departmentId,
-    String? userId,
+    Object? departmentId = _unset,
+    Object? userId = _unset,
     DateTime? createdAt,
     DateTime? updatedAt,
     SyncStatus? syncStatus,
@@ -375,12 +382,16 @@ class Teacher {
       email: email ?? this.email,
       username: username ?? this.username,
       password: password ?? this.password,
-      classId: classId ?? this.classId,
+      classId: identical(classId, _unset) ? this.classId : classId as String?,
       isActive: isActive ?? this.isActive,
-      employeeCode: employeeCode ?? this.employeeCode,
+      employeeCode: identical(employeeCode, _unset)
+          ? this.employeeCode
+          : employeeCode as String?,
       designation: designation ?? this.designation,
-      departmentId: departmentId ?? this.departmentId,
-      userId: userId ?? this.userId,
+      departmentId: identical(departmentId, _unset)
+          ? this.departmentId
+          : departmentId as String?,
+      userId: identical(userId, _unset) ? this.userId : userId as String?,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
@@ -395,6 +406,8 @@ class Teacher {
 
 /// A student enrolled in a class or department at GILT.
 class Student {
+  static const Object _unset = Object();
+
   Student({
     String? id,
     required this.name,
@@ -412,10 +425,10 @@ class Student {
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
-        currentYear = currentYear ?? AcademicYears.defaultValue,
-        createdAt = createdAt ?? DateTime.now().toUtc(),
-        updatedAt = updatedAt ?? DateTime.now().toUtc();
+  }) : id = id ?? UuidUtils.generate(),
+       currentYear = currentYear ?? AcademicYears.defaultValue,
+       createdAt = createdAt ?? DateTime.now().toUtc(),
+       updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String id;
 
@@ -448,11 +461,12 @@ class Student {
   factory Student.fromMap(Map<String, dynamic> map) {
     final rawUuid = map['uuid']?.toString();
     final rawId = map['id']?.toString();
-    final canonicalId = (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
+    final canonicalId =
+        (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
         ? rawUuid
         : (rawId != null && !_looksLikeInteger(rawId))
-            ? rawId
-            : UuidUtils.deterministic('students', rawId ?? '0');
+        ? rawId
+        : UuidUtils.deterministic('students', rawId ?? '0');
 
     // class_id may be integer (v5) or UUID (v6).
     final classId = _resolveId(map['class_id'], 'classes') ?? '';
@@ -460,13 +474,17 @@ class Student {
     return Student(
       id: canonicalId,
       name: (map['name'] as String?) ?? (map['full_name'] as String?) ?? '',
-      rollNumber: (map['roll_number'] as String?) ?? (map['roll_no'] as String?) ?? '',
+      rollNumber:
+          (map['roll_number'] as String?) ?? (map['roll_no'] as String?) ?? '',
       classId: classId,
       isActive: (map['is_active'] as int? ?? 1) == 1,
       registrationNo: (map['registration_no'] as String?),
       fatherName: (map['father_name'] as String?) ?? '',
       departmentId: _resolveId(map['department_id'], 'departments'),
-      academicSessionId: _resolveId(map['academic_session_id'], 'academic_sessions'),
+      academicSessionId: _resolveId(
+        map['academic_session_id'],
+        'academic_sessions',
+      ),
       userId: map['user_id'] as String?,
       currentYear: AcademicYears.normalise(map['current_year'] as String?),
       status: (map['status'] as String?) ?? 'ACTIVE',
@@ -555,11 +573,11 @@ class Student {
     String? rollNumber,
     String? classId,
     bool? isActive,
-    String? registrationNo,
+    Object? registrationNo = _unset,
     String? fatherName,
-    String? departmentId,
-    String? academicSessionId,
-    String? userId,
+    Object? departmentId = _unset,
+    Object? academicSessionId = _unset,
+    Object? userId = _unset,
     String? currentYear,
     String? status,
     DateTime? createdAt,
@@ -573,11 +591,17 @@ class Student {
       rollNumber: rollNumber ?? this.rollNumber,
       classId: classId ?? this.classId,
       isActive: isActive ?? this.isActive,
-      registrationNo: registrationNo ?? this.registrationNo,
+      registrationNo: identical(registrationNo, _unset)
+          ? this.registrationNo
+          : registrationNo as String?,
       fatherName: fatherName ?? this.fatherName,
-      departmentId: departmentId ?? this.departmentId,
-      academicSessionId: academicSessionId ?? this.academicSessionId,
-      userId: userId ?? this.userId,
+      departmentId: identical(departmentId, _unset)
+          ? this.departmentId
+          : departmentId as String?,
+      academicSessionId: identical(academicSessionId, _unset)
+          ? this.academicSessionId
+          : academicSessionId as String?,
+      userId: identical(userId, _unset) ? this.userId : userId as String?,
       currentYear: currentYear ?? this.currentYear,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
@@ -594,6 +618,8 @@ class Student {
 
 /// A subject taught in a class for a specific academic year.
 class Subject {
+  static const Object _unset = Object();
+
   Subject({
     String? id,
     required this.name,
@@ -610,9 +636,9 @@ class Subject {
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
-        createdAt = createdAt ?? DateTime.now().toUtc(),
-        updatedAt = updatedAt ?? DateTime.now().toUtc();
+  }) : id = id ?? UuidUtils.generate(),
+       createdAt = createdAt ?? DateTime.now().toUtc(),
+       updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String id;
   String name;
@@ -648,11 +674,12 @@ class Subject {
   factory Subject.fromMap(Map<String, dynamic> map) {
     final rawUuid = map['uuid']?.toString();
     final rawId = map['id']?.toString();
-    final canonicalId = (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
+    final canonicalId =
+        (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
         ? rawUuid
         : (rawId != null && !_looksLikeInteger(rawId))
-            ? rawId
-            : UuidUtils.deterministic('subjects', rawId ?? '0');
+        ? rawId
+        : UuidUtils.deterministic('subjects', rawId ?? '0');
 
     return Subject(
       id: canonicalId,
@@ -661,7 +688,10 @@ class Subject {
       teacherName: (map['teacher_name'] as String?) ?? '',
       classId: _resolveId(map['class_id'], 'classes') ?? '',
       departmentId: _resolveId(map['department_id'], 'departments'),
-      academicSessionId: _resolveId(map['academic_session_id'], 'academic_sessions'),
+      academicSessionId: _resolveId(
+        map['academic_session_id'],
+        'academic_sessions',
+      ),
       year: (map['year'] as String?) ?? '',
       subjectType: SubjectType.fromString(map['subject_type'] as String?),
       contactHours: (map['contact_hours'] as num?)?.toDouble() ?? 0,
@@ -746,12 +776,12 @@ class Subject {
     String? code,
     String? teacherName,
     String? classId,
-    String? departmentId,
-    String? academicSessionId,
+    Object? departmentId = _unset,
+    Object? academicSessionId = _unset,
     String? year,
     SubjectType? subjectType,
     double? contactHours,
-    String? teacherId,
+    Object? teacherId = _unset,
     DateTime? createdAt,
     DateTime? updatedAt,
     SyncStatus? syncStatus,
@@ -763,12 +793,18 @@ class Subject {
       code: code ?? this.code,
       teacherName: teacherName ?? this.teacherName,
       classId: classId ?? this.classId,
-      departmentId: departmentId ?? this.departmentId,
-      academicSessionId: academicSessionId ?? this.academicSessionId,
+      departmentId: identical(departmentId, _unset)
+          ? this.departmentId
+          : departmentId as String?,
+      academicSessionId: identical(academicSessionId, _unset)
+          ? this.academicSessionId
+          : academicSessionId as String?,
       year: year ?? this.year,
       subjectType: subjectType ?? this.subjectType,
       contactHours: contactHours ?? this.contactHours,
-      teacherId: teacherId ?? this.teacherId,
+      teacherId: identical(teacherId, _unset)
+          ? this.teacherId
+          : teacherId as String?,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,

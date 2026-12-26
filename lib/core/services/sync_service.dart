@@ -402,6 +402,21 @@ class SyncService with ChangeNotifier {
     return payload;
   }
 
+  /// Max retry attempts for Postgres `23503` foreign-key mismatches before
+  /// quarantining the queue item so transient out-of-order races recover while
+  /// missing `auth.users` rows never retry indefinitely.
+  static const int maxForeignKeyRetries =
+      SyncQueueRepository.maxTransientRetries;
+
+  /// Canonical parent-before-child table order for pushing rows to Supabase.
+  static final List<String> _pushTableOrder = _converters.keys.toList(
+    growable: false,
+  );
+
+  @visibleForTesting
+  static List<String> get pushTableOrderForTesting =>
+      List<String>.unmodifiable(_pushTableOrder);
+
   @visibleForTesting
   static String? idColumnForTesting(String table) => _idColumns[table];
 
@@ -823,18 +838,40 @@ class SyncService with ChangeNotifier {
     }
   }
 
-  void _logPushError(String table, Object error, StackTrace stackTrace) {
+  String _logPushError(
+    String table,
+    Object error,
+    StackTrace stackTrace, {
+    int? nextAttempt,
+    int maxRetries = maxForeignKeyRetries,
+  }) {
+    String? diagnosticMessage;
     if (error is PostgrestException && error.code == '23503') {
-      if (table == 'parents') {
-        _log(
-          'WARNING: parents push references a missing user or student '
-          '(Postgres 23503). The queued row will retry after its dependencies sync.',
-        );
+      final quarantined = nextAttempt != null && nextAttempt >= maxRetries;
+      final attemptLabel = nextAttempt != null
+          ? ' (attempt $nextAttempt/$maxRetries)'
+          : '';
+      if (quarantined) {
+        final missingRef = table == 'parents'
+            ? 'a missing user or student'
+            : 'a user missing from auth.users';
+        diagnosticMessage =
+            '[QUARANTINED 23503 FK mismatch$attemptLabel] $table push '
+            'references $missingRef. Ensure the Supabase Auth user/parent row '
+            'exists before retrying. Original error: $error';
+        _log('ERROR: $diagnosticMessage');
+      } else if (table == 'parents') {
+        diagnosticMessage =
+            'parents push references a missing user or student '
+            '(Postgres 23503 FK mismatch$attemptLabel). Retrying with backoff '
+            'after its dependencies sync. Original error: $error';
+        _log('WARNING: $diagnosticMessage');
       } else {
-        _log(
-          'WARNING: $table push references a user missing from auth.users '
-          '(Postgres 23503). Create/link the Supabase Auth user, then retry.',
-        );
+        diagnosticMessage =
+            '$table push references a user missing from auth.users '
+            '(Postgres 23503 FK mismatch$attemptLabel). Retrying with backoff '
+            'in case the parent row is in flight. Original error: $error';
+        _log('WARNING: $diagnosticMessage');
       }
     } else if (table == 'roles' &&
         error is PostgrestException &&
@@ -845,6 +882,7 @@ class SyncService with ChangeNotifier {
       );
     }
     _logError('Push failed for $table', error, stackTrace);
+    return diagnosticMessage ?? error.toString();
   }
 
   /// Resolves (and caches per cycle) the tenant context for the authenticated
@@ -982,6 +1020,14 @@ class SyncService with ChangeNotifier {
     for (final item in pending) {
       alreadyQueued.add('${item.entityType}:${item.entityId}');
     }
+    // Never re-enqueue items that have already been quarantined (e.g. after
+    // hitting the 23503 FK retry cap), otherwise they would loop indefinitely.
+    final quarantined = await _queue.getQuarantinedItems(
+      limit: _queueLookupsLimit,
+    );
+    for (final item in quarantined) {
+      alreadyQueued.add('${item.entityType}:${item.entityId}');
+    }
 
     _log(
       'Scanning local tables for unsynced rows (${alreadyQueued.length} items currently in retry queue)...',
@@ -1026,6 +1072,16 @@ class SyncService with ChangeNotifier {
     unawaited(_refreshCounts());
   }
 
+  void _sortItemsByPushOrder(List<SyncQueueItem> items) {
+    items.sort((a, b) {
+      final aIndex = _pushTableOrder.indexOf(a.entityType);
+      final bIndex = _pushTableOrder.indexOf(b.entityType);
+      final normalizedA = aIndex < 0 ? _pushTableOrder.length : aIndex;
+      final normalizedB = bIndex < 0 ? _pushTableOrder.length : bIndex;
+      return normalizedA.compareTo(normalizedB);
+    });
+  }
+
   Future<void> _drainQueue() async {
     // Resolve the authenticated tenant once per cycle. Throws when there is no
     // Supabase session (or no profile), so no item is ever pushed anonymously.
@@ -1035,14 +1091,7 @@ class SyncService with ChangeNotifier {
       _log('Queue is empty. Nothing to drain.');
       return;
     }
-    final tableOrder = _converters.keys.toList(growable: false);
-    items.sort((a, b) {
-      final aIndex = tableOrder.indexOf(a.entityType);
-      final bIndex = tableOrder.indexOf(b.entityType);
-      final normalizedA = aIndex < 0 ? tableOrder.length : aIndex;
-      final normalizedB = bIndex < 0 ? tableOrder.length : bIndex;
-      return normalizedA.compareTo(normalizedB);
-    });
+    _sortItemsByPushOrder(items);
     _log('Draining queue: Processing ${items.length} pending items...');
     await _drainItems(items, (item) async {
       if (item.entityType.startsWith('storage:')) {
@@ -1058,6 +1107,7 @@ class SyncService with ChangeNotifier {
     Future<void> Function(SyncQueueItem item) send,
   ) async {
     final items = await _queue.getPendingItems(limit: _drainBatch);
+    _sortItemsByPushOrder(items);
     await _drainItems(items, send);
   }
 
@@ -1082,21 +1132,41 @@ class SyncService with ChangeNotifier {
         successCount++;
       } catch (e, s) {
         failCount++;
-        _logPushError(item.entityType, e, s);
+        final nextAttempt = item.retryCount + 1;
+        final isForeignKeyError = e is PostgrestException && e.code == '23503';
+        final diagnosticError = _logPushError(
+          item.entityType,
+          e,
+          s,
+          nextAttempt: nextAttempt,
+          maxRetries: maxForeignKeyRetries,
+        );
         try {
           // Permanent auth/RLS/payload failures (401/403/400, RLS denial,
           // missing columns, unique/not-null violations) are quarantined
-          // immediately; transient errors (offline, timeouts, 5xx) back off
-          // and are quarantined only after the retry cap.
-          final foreignKeyRetry = e is PostgrestException && e.code == '23503';
+          // immediately. Postgres 23503 FK mismatches retry briefly with
+          // backoff for out-of-order parent races, then quarantine cleanly at
+          // maxForeignKeyRetries with a diagnostic message instead of looping
+          // indefinitely.
+          final fkQuarantined =
+              isForeignKeyError && nextAttempt >= maxForeignKeyRetries;
           final permanent =
-              !foreignKeyRetry && SyncQueueRepository.isPermanentError(e);
-          await _queue.markFailed(item.id, e.toString(), permanent: permanent);
+              (!isForeignKeyError && SyncQueueRepository.isPermanentError(e)) ||
+              fkQuarantined;
+          await _queue.markFailed(
+            item.id,
+            diagnosticError,
+            permanent: permanent,
+          );
           // On a permanent rejection (4xx / RLS / payload error), the local
           // row can never win against Supabase. Re-fetch the canonical row
           // from Supabase so SQLite reflects the source of truth, then notify
           // stores via onPullCompleted so they reload from the local DB.
-          if (permanent && !item.entityType.startsWith('storage:')) {
+          // Skip reconciliation for 23503 FK mismatches since the missing
+          // parent/auth.users row cannot exist remotely yet.
+          if (permanent &&
+              !isForeignKeyError &&
+              !item.entityType.startsWith('storage:')) {
             await _reconcileRejectedRow(item.entityType, item.payload);
           }
         } catch (markError) {
@@ -1123,18 +1193,47 @@ class SyncService with ChangeNotifier {
       _log('_reconcileRejectedRow SKIPPED: SupabaseConfig.isReady is FALSE');
       return;
     }
+    await reconcileRejectedRow(table, payload);
+  }
+
+  /// Resolves single- or composite-key match columns for [table], fetches the
+  /// canonical row from Supabase (or [remoteFetcher] in tests), normalizes it,
+  /// and writes it into local SQLite using matching `where` / `whereArgs`.
+  @visibleForTesting
+  Future<void> reconcileRejectedRow(
+    String table,
+    Map<String, dynamic> payload, {
+    Future<Map<String, dynamic>?> Function(
+      String table,
+      Map<String, Object?> matchKeys,
+    )? remoteFetcher,
+    DatabaseExecutor? dbExecutor,
+  }) async {
     try {
-      final id = payload['id'];
-      if (id == null) return;
+      final matchKeys = _buildReconcileMatchKeys(table, payload);
+      if (matchKeys == null) {
+        _log('_reconcileRejectedRow SKIPPED: missing key columns for $table');
+        return;
+      }
 
-      final client = Supabase.instance.client;
-      final remoteRow = await client
-          .from(table)
-          .select('*')
-          .eq('id', id)
-          .single();
+      final Map<String, dynamic>? remoteRow;
+      if (remoteFetcher != null) {
+        remoteRow = await remoteFetcher(table, matchKeys);
+      } else {
+        if (!_enabled) {
+          _log('_reconcileRejectedRow SKIPPED: SupabaseConfig.isReady is FALSE');
+          return;
+        }
+        final client = Supabase.instance.client;
+        var query = client.from(table).select('*');
+        for (final entry in matchKeys.entries) {
+          query = query.eq(entry.key, entry.value!);
+        }
+        remoteRow = Map<String, dynamic>.from(await query.single());
+      }
+      if (remoteRow == null) return;
 
-      final db = await DatabaseHelper.instance.database;
+      final db = dbExecutor ?? await DatabaseHelper.instance.database;
       final normalized = await normalizeRemoteRowForSqlite(
         db,
         table,
@@ -1142,7 +1241,67 @@ class SyncService with ChangeNotifier {
       );
       if (normalized == null) return;
 
-      if (table == 'parents') {
+      final keyLabel = matchKeys.entries
+          .map((e) => '${e.key}=${e.value}')
+          .join(',');
+
+      if (table == 'role_permissions') {
+        final existing = await db.query(
+          table,
+          where: 'role_id = ? AND permission_code = ?',
+          whereArgs: [normalized['role_id'], normalized['permission_code']],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          await db.insert(table, normalized);
+        } else {
+          await db.update(
+            table,
+            normalized,
+            where: 'role_id = ? AND permission_code = ?',
+            whereArgs: [normalized['role_id'], normalized['permission_code']],
+          );
+        }
+      } else if (table == 'user_roles') {
+        final existing = await db.query(
+          table,
+          where: 'user_id = ? AND role_id = ?',
+          whereArgs: [normalized['user_id'], normalized['role_id']],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          await db.insert(table, normalized);
+        } else {
+          if (existing.single.containsKey('id') &&
+              existing.single['id'] != null) {
+            normalized['id'] = existing.single['id'];
+          }
+          await db.update(
+            table,
+            normalized,
+            where: 'user_id = ? AND role_id = ?',
+            whereArgs: [normalized['user_id'], normalized['role_id']],
+          );
+        }
+      } else if (table == 'user_departments') {
+        final existing = await db.query(
+          table,
+          where: 'user_id = ? AND department_id = ?',
+          whereArgs: [normalized['user_id'], normalized['department_id']],
+          limit: 1,
+        );
+        if (existing.isEmpty) {
+          await db.insert(table, normalized);
+        } else {
+          normalized['id'] = existing.single['id'];
+          await db.update(
+            table,
+            normalized,
+            where: 'user_id = ? AND department_id = ?',
+            whereArgs: [normalized['user_id'], normalized['department_id']],
+          );
+        }
+      } else if (table == 'parents') {
         final existing = await db.query(
           table,
           columns: ['id'],
@@ -1168,7 +1327,9 @@ class SyncService with ChangeNotifier {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
-      _log('Reconciled rejected row $table/$id from Supabase into SQLite');
+      _log(
+        'Reconciled rejected row $table($keyLabel) from Supabase into SQLite',
+      );
 
       // Notify stores so they reload from SQLite now that the canonical row
       // has been written into the local cache.
@@ -1178,6 +1339,25 @@ class SyncService with ChangeNotifier {
     } catch (e, s) {
       _logError('Failed to reconcile rejected row $table', e, s);
     }
+  }
+
+  Map<String, Object?>? _buildReconcileMatchKeys(
+    String table,
+    Map<String, dynamic> payload,
+  ) {
+    final compositeCols = _compositeKeyColumns[table];
+    if (compositeCols != null) {
+      final matchKeys = <String, Object?>{};
+      for (final col in compositeCols) {
+        final val = payload[col];
+        if (val == null) return null;
+        matchKeys[col] = val;
+      }
+      return matchKeys;
+    }
+    final id = payload['id'];
+    if (id == null) return null;
+    return <String, Object?>{'id': id};
   }
 
   Future<void> _uploadQueuedStorageItem(SyncQueueItem item) async {

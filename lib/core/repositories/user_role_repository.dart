@@ -167,8 +167,15 @@ class UserRoleRepository {
     _requireRoleManage();
 
     final db = executor ?? await _dbHelper.database;
-    await db.delete(
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.update(
       'user_roles',
+      {
+        'is_deleted': 1,
+        'updated_at': now,
+        'sync_status': 'PENDING',
+        'is_synced': 0,
+      },
       where: 'user_id = ? AND role_id = ? AND is_deleted = 0',
       whereArgs: [userId, roleId],
     );

@@ -1323,5 +1323,164 @@ void main() {
       expect(await queue.getPendingCount(), 1);
       expect(await queue.getQuarantinedCount(), 0);
     });
+
+    test('a 23503 FK error retries up to maxForeignKeyRetries then quarantines with diagnostic message', () async {
+      final queue = SyncQueueRepository(dbHelper: dbHelper);
+      await queue.enqueue(
+        entityType: 'user_roles',
+        entityId: 'orphan-user:role-1',
+        operation: SyncOperation.update,
+        payload: {'user_id': 'orphan-user', 'role_id': 'role-1'},
+      );
+      final initialItem = (await queue.getPendingItems()).single;
+
+      // Attempts 1 .. maxForeignKeyRetries - 1 should stay PENDING with backoff.
+      for (var attempt = 1; attempt < SyncService.maxForeignKeyRetries; attempt++) {
+        // Clear next_retry_at so the next drain cycle picks the item up.
+        await db.update(
+          'sync_queue',
+          {'next_retry_at': null},
+          where: 'id = ?',
+          whereArgs: [initialItem.id],
+        );
+        await SyncService.instance.drainQueueForTesting((item) async {
+          throw const PostgrestException(
+            message: 'violates foreign key constraint user_roles_user_id_fkey',
+            code: '23503',
+          );
+        });
+        final after = await queue.getItem(initialItem.id);
+        expect(after!.status, SyncStatus.pending, reason: 'attempt $attempt');
+        expect(after.retryCount, attempt);
+        expect(after.nextRetryAt, isNotNull);
+        expect(after.lastError, contains('23503'));
+      }
+
+      // Final attempt hits the retry cap and quarantines cleanly.
+      await db.update(
+        'sync_queue',
+        {'next_retry_at': null},
+        where: 'id = ?',
+        whereArgs: [initialItem.id],
+      );
+      await SyncService.instance.drainQueueForTesting((item) async {
+        throw const PostgrestException(
+          message: 'violates foreign key constraint user_roles_user_id_fkey',
+          code: '23503',
+        );
+      });
+
+      final quarantined = await queue.getItem(initialItem.id);
+      expect(quarantined!.status, SyncStatus.quarantined);
+      expect(quarantined.retryCount, SyncService.maxForeignKeyRetries);
+      expect(quarantined.nextRetryAt, isNull);
+      expect(quarantined.lastError, contains('QUARANTINED 23503 FK mismatch'));
+      expect(await queue.getPendingCount(), 0);
+      expect(await queue.getQuarantinedCount(), 1);
+    });
+
+    test('enqueueUnsyncedRows skips entities already quarantined in sync_queue', () async {
+      final now = DateTime.utc(2026, 2, 1).toIso8601String();
+      await db.insert('user_roles', {
+        'id': 'local-quarantined-ur',
+        'user_id': 'orphan-user-q',
+        'role_id': 'role-q',
+        'institute_id': 'inst-1',
+        'assigned_at': now,
+        'updated_at': now,
+        'sync_status': 'PENDING',
+        'is_deleted': 0,
+        'is_synced': 0,
+      });
+
+      final queue = SyncQueueRepository(dbHelper: dbHelper);
+      await queue.enqueue(
+        entityType: 'user_roles',
+        entityId: 'orphan-user-q:role-q',
+        operation: SyncOperation.update,
+        payload: {'user_id': 'orphan-user-q', 'role_id': 'role-q'},
+      );
+      final item = (await queue.getPendingItems()).single;
+      await queue.markFailed(
+        item.id,
+        'QUARANTINED 23503 FK mismatch',
+        permanent: true,
+      );
+
+      await SyncService.instance.enqueueUnsyncedRows();
+
+      final pending = await queue.getPendingItems();
+      expect(
+        pending.any(
+          (i) =>
+              i.entityType == 'user_roles' &&
+              i.entityId == 'orphan-user-q:role-q',
+        ),
+        isFalse,
+      );
+      expect(await queue.getQuarantinedCount(), 1);
+    });
+
+    test('drainQueue pushes parent tables before user_roles, user_departments, and parents', () async {
+      final queue = SyncQueueRepository(dbHelper: dbHelper);
+      // Enqueue dependents first to prove sorting enforces parent-first order.
+      await queue.enqueue(
+        entityType: 'parents',
+        entityId: 'parent-link-order',
+        operation: SyncOperation.update,
+        payload: {'id': 'parent-link-order'},
+      );
+      await queue.enqueue(
+        entityType: 'user_departments',
+        entityId: 'u-order:d-order',
+        operation: SyncOperation.update,
+        payload: {'user_id': 'u-order', 'department_id': 'd-order'},
+      );
+      await queue.enqueue(
+        entityType: 'user_roles',
+        entityId: 'u-order:r-order',
+        operation: SyncOperation.update,
+        payload: {'user_id': 'u-order', 'role_id': 'r-order'},
+      );
+      await queue.enqueue(
+        entityType: 'students',
+        entityId: 's-order',
+        operation: SyncOperation.update,
+        payload: {'id': 's-order'},
+      );
+      await queue.enqueue(
+        entityType: 'users',
+        entityId: 'u-order',
+        operation: SyncOperation.update,
+        payload: {'id': 'u-order'},
+      );
+
+      final order = <String>[];
+      await SyncService.instance.drainQueueForTesting((item) async {
+        order.add(item.entityType);
+      });
+
+      expect(order, [
+        'users',
+        'user_roles',
+        'user_departments',
+        'students',
+        'parents',
+      ]);
+      expect(
+        SyncService.pushTableOrderForTesting.indexOf('users'),
+        lessThan(SyncService.pushTableOrderForTesting.indexOf('user_roles')),
+      );
+      expect(
+        SyncService.pushTableOrderForTesting.indexOf('users'),
+        lessThan(
+          SyncService.pushTableOrderForTesting.indexOf('user_departments'),
+        ),
+      );
+      expect(
+        SyncService.pushTableOrderForTesting.indexOf('students'),
+        lessThan(SyncService.pushTableOrderForTesting.indexOf('parents')),
+      );
+    });
   });
 }

@@ -61,10 +61,22 @@ void main() {
 
       expect((await repository.getByUserId('user-1'))?.id, 'student-1');
       expect(await repository.unlinkedStudents(), hasLength(1));
+
       await expectLater(
         repository.linkToUser(studentId: 'student-2', userId: 'user-1'),
         throwsA(isA<StateError>()),
       );
+
+      await repository.linkToUser(studentId: 'student-1', userId: null);
+      final unlinked = (await db.query(
+        'students',
+        where: 'id = ?',
+        whereArgs: ['student-1'],
+      )).single;
+      expect(unlinked['user_id'], isNull);
+      expect(unlinked['sync_status'], 'PENDING');
+      expect(unlinked['is_synced'], 0);
+      expect(await repository.unlinkedStudents(), hasLength(2));
     },
   );
 }

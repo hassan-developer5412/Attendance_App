@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
+﻿import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
@@ -307,7 +309,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
                             (d) => DropdownMenuItem(
                               value: d.id,
                               child: Text(
-                                '${d.code} — ${d.name}',
+                                '${d.code} â€” ${d.name}',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -464,321 +466,6 @@ class _AddClassDialogState extends State<AddClassDialog> {
   }
 }
 
-@Deprecated('Use UnifiedUserDialog with addTeacher mode instead.')
-class AddTeacherDialog extends StatefulWidget {
-  const AddTeacherDialog({
-    super.key,
-    required this.subjects,
-    this.departments = const [],
-    this.classes = const [],
-  });
-
-  /// All subjects sorted with unassigned first.
-  final List<Subject> subjects;
-  final List<Department> departments;
-  final List<SchoolClass> classes;
-
-  @override
-  State<AddTeacherDialog> createState() => _AddTeacherDialogState();
-}
-
-class _AddTeacherDialogState extends State<AddTeacherDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late final TextEditingController _emailController;
-  late final TextEditingController _usernameController;
-  late final TextEditingController _passwordController;
-  String? _selectedDepartmentId;
-  String? _selectedClassId;
-  final Set<String> _selectedSubjectIds = {};
-  bool _obscurePassword = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController();
-    _emailController = TextEditingController();
-    _usernameController = TextEditingController();
-    _passwordController = TextEditingController();
-
-    if (widget.departments.isNotEmpty) {
-      _selectedDepartmentId = widget.departments.first.id;
-    }
-  }
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _usernameController.dispose();
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    Navigator.of(context).pop(
-      AddTeacherResult(
-        name: _nameController.text,
-        email: _emailController.text,
-        username: _usernameController.text,
-        password: _passwordController.text,
-        subjectIds: _selectedSubjectIds.toList(),
-        departmentId: _selectedDepartmentId,
-        employeeCode: null,
-        designation: 'Instructor',
-        classId: _selectedClassId,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final visibleSubjects = _selectedClassId != null
-        ? widget.subjects.where((s) => s.classId == _selectedClassId).toList()
-        : widget.subjects;
-
-    return AlertDialog(
-      insetPadding: AppResponsive.dialogInsetPadding,
-      title: const Text('Add teacher'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextFormField(
-                    key: const Key('teacherNameField'),
-                    controller: _nameController,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: 'Full name',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
-                  if (widget.departments.isNotEmpty) ...[
-                    AppDropdownButtonFormField<String>(
-                      key: ValueKey('add_teacher_dept_$_selectedDepartmentId'),
-                      initialValue: _selectedDepartmentId,
-                      decoration: InputDecoration(
-                        labelText: 'Department',
-                        prefixIcon: Icon(Icons.apartment_rounded),
-                      ),
-                      isExpanded: true,
-                      items: widget.departments
-                          .map(
-                            (d) => DropdownMenuItem(
-                              value: d.id,
-                              child: Text(
-                                '${d.code} \u2014 ${d.name}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) =>
-                          setState(() => _selectedDepartmentId = val),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (widget.classes.isNotEmpty) ...[
-                    AppDropdownButtonFormField<String?>(
-                      key: ValueKey('add_teacher_cls_$_selectedClassId'),
-                      initialValue: _selectedClassId,
-                      decoration: const InputDecoration(
-                        labelText: 'Primary Class (Optional)',
-                        prefixIcon: Icon(Icons.class_outlined),
-                      ),
-                      isExpanded: true,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('None (All Classes)'),
-                        ),
-                        ...widget.classes.map(
-                          (c) => DropdownMenuItem<String?>(
-                            value: c.id,
-                            child: Text(
-                              c.displayName,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        setState(() {
-                          _selectedClassId = val;
-                          if (val != null) {
-                            final selectedClass = widget.classes
-                                .where((c) => c.id == val)
-                                .firstOrNull;
-                            if (selectedClass?.departmentId != null) {
-                              _selectedDepartmentId =
-                                  selectedClass!.departmentId;
-                            }
-                          }
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextFormField(
-                    key: const Key('teacherEmailField'),
-                    controller: _emailController,
-                    textInputAction: TextInputAction.next,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: 'Email',
-                      hintText: 'e.g. teacher@institute.edu',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
-                  ResponsiveFormRow(
-                    children: [
-                      TextFormField(
-                        key: const Key('teacherUsernameField'),
-                        controller: _usernameController,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: 'Username',
-                          hintText: 'e.g. teacher01',
-                          prefixIcon: Icon(Icons.alternate_email_rounded),
-                        ),
-                        validator: _required,
-                      ),
-                      TextFormField(
-                        key: const Key('teacherPasswordField'),
-                        controller: _passwordController,
-                        textInputAction: TextInputAction.next,
-                        obscureText: _obscurePassword,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            ),
-                          ),
-                        ),
-                        validator: _required,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Assign subjects',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Select the subjects this teacher will teach.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (visibleSubjects.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        _selectedClassId != null
-                            ? 'No subjects found for the selected class.'
-                            : 'No subjects available. Add subjects to classes first.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 180),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(color: colorScheme.outlineVariant),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: visibleSubjects.length,
-                          padding: EdgeInsets.zero,
-                          itemBuilder: (context, index) {
-                            final subject = visibleSubjects[index];
-                            final isUnassigned =
-                                subject.teacherName == 'Unassigned' ||
-                                subject.teacherName.trim().isEmpty;
-                            final isSelected = _selectedSubjectIds.contains(
-                              subject.id,
-                            );
-                            return CheckboxListTile(
-                              dense: true,
-                              value: isSelected,
-                              onChanged: (checked) {
-                                setState(() {
-                                  if (checked == true) {
-                                    _selectedSubjectIds.add(subject.id);
-                                  } else {
-                                    _selectedSubjectIds.remove(subject.id);
-                                  }
-                                });
-                              },
-                              title: Text(
-                                '${subject.name} (${subject.code})',
-                                style: const TextStyle(fontSize: 14),
-                              ),
-                              subtitle: Text(
-                                isUnassigned
-                                    ? 'Unassigned'
-                                    : 'Assigned to ${subject.teacherName}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isUnassigned
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('confirmAddButton'),
-          onPressed: _submit,
-          child: const Text('Add'),
-        ),
-      ],
-    );
-  }
-}
 
 class EditTeacherDialog extends StatefulWidget {
   const EditTeacherDialog({
@@ -858,6 +545,14 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final linkedUser = widget.teacher.userId == null
+        ? null
+        : context
+              .read<UserStore?>()
+              ?.users
+              .where((user) => user.id == widget.teacher.userId)
+              .firstOrNull;
+
     return AlertDialog(
       insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Edit teacher'),
@@ -887,7 +582,11 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                       child: ListTile(
                         leading: const Icon(Icons.link_rounded),
                         title: const Text('Linked login account'),
-                        subtitle: Text('User ID: ${widget.teacher.userId}'),
+                        subtitle: Text(
+                          linkedUser == null
+                              ? 'Linked to login account'
+                              : '@${linkedUser.username}',
+                        ),
                         dense: true,
                       ),
                     ),
@@ -895,6 +594,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                     DepartmentScopeSection(
                       departments: widget.departments,
                       initialSelectedIds: _selectedDepartmentIds,
+                      primaryClassId: _selectedClassId,
                       label: 'Assigned Departments',
                       store: widget.store,
                       onChanged: (ids) {
@@ -1033,167 +733,6 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   }
 }
 
-@Deprecated('Use UnifiedUserDialog with addStudent mode instead.')
-class AddStudentDialog extends StatefulWidget {
-  const AddStudentDialog({super.key, required this.classes});
-
-  final List<SchoolClass> classes;
-
-  @override
-  State<AddStudentDialog> createState() => _AddStudentDialogState();
-}
-
-class _AddStudentDialogState extends State<AddStudentDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nameController;
-  late final TextEditingController _rollController;
-  late String _classId;
-
-  @override
-  void initState() {
-    super.initState();
-    _nameController = TextEditingController();
-    _rollController = TextEditingController();
-    _classId = _availableClasses.firstOrNull?.id ?? '';
-  }
-
-  List<SchoolClass> get _availableClasses => widget.classes
-      .where((schoolClass) => schoolClass.id.isNotEmpty)
-      .fold(<String, SchoolClass>{}, (items, schoolClass) {
-        items.putIfAbsent(schoolClass.id, () => schoolClass);
-        return items;
-      })
-      .values
-      .toList();
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _rollController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    final selectedClass = _availableClasses
-        .where((schoolClass) => schoolClass.id == _classId)
-        .firstOrNull;
-    if (selectedClass == null) return;
-    Navigator.of(context).pop(
-      AddStudentResult(
-        name: _nameController.text,
-        rollNumber: _rollController.text,
-        classId: _classId,
-        fatherName: '',
-        registrationNo: null,
-        departmentId: selectedClass.departmentId,
-        academicSessionId: selectedClass.academicSessionId,
-        currentYear: selectedClass.currentYear.isNotEmpty
-            ? selectedClass.currentYear
-            : AcademicYears.defaultValue,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final classes = _availableClasses;
-    final safeClassId = classes.any((schoolClass) => schoolClass.id == _classId)
-        ? _classId
-        : null;
-
-    return AlertDialog(
-      insetPadding: AppResponsive.dialogInsetPadding,
-      title: const Text('Add student'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SizedBox(
-          width: double.maxFinite,
-          child: Form(
-            key: _formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextFormField(
-                    key: const Key('studentNameField'),
-                    controller: _nameController,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: 'Full name',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const Key('studentRollField'),
-                    controller: _rollController,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: 'Roll number',
-                      hintText: 'e.g. 09A-21',
-                      prefixIcon: Icon(Icons.badge_outlined),
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
-                  AppDropdownButtonFormField<String>(
-                    key: ValueKey('studentClassField-$safeClassId'),
-                    initialValue: safeClassId,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: 'Class & Year',
-                      prefixIcon: Icon(Icons.class_rounded),
-                    ),
-                    items: classes
-                        .map(
-                          (item) => DropdownMenuItem(
-                            value: item.id,
-                            child: Text(
-                              item.displayName,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null &&
-                          classes.any(
-                            (schoolClass) => schoolClass.id == value,
-                          )) {
-                        _classId = value;
-                      }
-                    },
-                    validator: (value) =>
-                        value == null ||
-                            !classes.any(
-                              (schoolClass) => schoolClass.id == value,
-                            )
-                        ? 'Class is required'
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('confirmAddButton'),
-          onPressed: _submit,
-          child: const Text('Add'),
-        ),
-      ],
-    );
-  }
-}
 
 class EditStudentDialog extends StatefulWidget {
   const EditStudentDialog({
@@ -2113,7 +1652,7 @@ class _LabInventoryFormDialogState extends State<_LabInventoryFormDialog> {
                             (d) => DropdownMenuItem(
                               value: d.id,
                               child: Text(
-                                '${d.code} — ${d.name}',
+                                '${d.code} â€” ${d.name}',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),

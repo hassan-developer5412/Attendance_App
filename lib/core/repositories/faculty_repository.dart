@@ -9,7 +9,7 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 class FacultyRepository {
   FacultyRepository({DatabaseHelper? dbHelper})
-      : _dbHelper = dbHelper ?? DatabaseHelper.instance;
+    : _dbHelper = dbHelper ?? DatabaseHelper.instance;
 
   final DatabaseHelper _dbHelper;
 
@@ -17,9 +17,9 @@ class FacultyRepository {
   /// teachers. Fail-closed: unauthenticated or suspended users are denied.
   void _requireTeacherCreate({String? departmentId}) {
     if (!PermissionService.instance.hasPermission(
-          PermissionCodes.teacherCreate,
-          departmentId: departmentId,
-        )) {
+      PermissionCodes.teacherCreate,
+      departmentId: departmentId,
+    )) {
       throw PermissionDeniedException(
         PermissionCodes.teacherCreate,
         userId: PermissionService.instance.currentUserId,
@@ -32,9 +32,9 @@ class FacultyRepository {
   /// teachers. Fail-closed: unauthenticated or suspended users are denied.
   void _requireTeacherEdit({String? departmentId}) {
     if (!PermissionService.instance.hasPermission(
-          PermissionCodes.teacherEdit,
-          departmentId: departmentId,
-        )) {
+      PermissionCodes.teacherEdit,
+      departmentId: departmentId,
+    )) {
       throw PermissionDeniedException(
         PermissionCodes.teacherEdit,
         userId: PermissionService.instance.currentUserId,
@@ -47,9 +47,9 @@ class FacultyRepository {
   /// teachers. Fail-closed: unauthenticated or suspended users are denied.
   void _requireTeacherDelete({String? departmentId}) {
     if (!PermissionService.instance.hasPermission(
-          PermissionCodes.teacherDelete,
-          departmentId: departmentId,
-        )) {
+      PermissionCodes.teacherDelete,
+      departmentId: departmentId,
+    )) {
       throw PermissionDeniedException(
         PermissionCodes.teacherDelete,
         userId: PermissionService.instance.currentUserId,
@@ -156,19 +156,25 @@ class FacultyRepository {
       whereArgs: [teacher.id],
     );
     if (executor == null) {
-    SyncService.instance.schedulePush(
-      'teachers',
-      idColumn: 'id',
-      idValue: teacher.id,
-    );
-  }
+      SyncService.instance.schedulePush(
+        'teachers',
+        idColumn: 'id',
+        idValue: teacher.id,
+      );
+    }
   }
 
   Future<void> softDelete(String id, {DatabaseExecutor? executor}) async {
-    final teacher = await getById(id);
+    final db = executor ?? await _dbHelper.database;
+    final rows = await db.query(
+      'teachers',
+      where: 'id = ? AND is_deleted = 0',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final teacher = rows.isEmpty ? null : Teacher.fromMap(rows.first);
     _requireTeacherDelete(departmentId: teacher?.departmentId);
 
-    final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'teachers',

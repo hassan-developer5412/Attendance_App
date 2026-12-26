@@ -12,6 +12,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v15.dar
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
+import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/notice_repository.dart';
 import 'package:attendance_app/core/repositories/timetable_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -31,6 +32,14 @@ class _FakeNoticeRepo extends NoticeRepository {
   @override
   Future<List<Notice>> getAll({bool includeDeleted = false}) async =>
       List.from(items.where((n) => includeDeleted || !n.isDeleted));
+}
+
+class _FakeAuthStore extends AuthStore {
+  _FakeAuthStore(this._user);
+  final User? _user;
+
+  @override
+  User? get currentUser => _user;
 }
 
 class _FakeTimetableRepo extends TimetableRepository {
@@ -488,6 +497,53 @@ void main() {
         await pumpPortal(tester, initialTab: 0, overrideStudentId: '');
 
         expect(find.text('Class Not Linked'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'shows unlinked empty state when students.user_id is null even if roll number and display name match',
+      (tester) async {
+        final matchingUser = User(
+          id: 'unlinked_user_99',
+          username: 'CS-01',
+          email: 'unlinked@gilt.edu',
+          role: UserRole.student,
+          displayName: 'Ayesha Khan',
+          rollNo: 'CS-01',
+        );
+
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            MultiProvider(
+              providers: [
+                ChangeNotifierProvider<InstituteStore>.value(
+                  value: instituteStore,
+                ),
+                ChangeNotifierProvider<AttendanceStore>.value(
+                  value: attendanceStore,
+                ),
+                ChangeNotifierProvider<LeaveStore>(create: (_) => LeaveStore()),
+                ChangeNotifierProvider<TimetableStore>.value(
+                  value: timetableStore,
+                ),
+                ChangeNotifierProvider<NoticeStore>.value(value: noticeStore),
+                ChangeNotifierProvider<RBACStore>.value(value: rbacStore),
+                ChangeNotifierProvider<AuthStore>(
+                  create: (_) => _FakeAuthStore(matchingUser),
+                ),
+              ],
+              child: const MaterialApp(
+                home: StudentSelfViewContent(initialTab: 0),
+              ),
+            ),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 650));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('Class Not Linked'), findsOneWidget);
+        expect(find.text('Algorithms (CS-201)'), findsNothing);
       },
     );
   });

@@ -17,6 +17,8 @@ void main() {
   late Database db;
   late DatabaseHelper dbHelper;
   late UserProvisioningService service;
+  late List<RemoteAuthProvisionRequest> remoteRequests;
+  int remoteIdCounter = 0;
 
   setUpAll(() {
     sqfliteFfiInit();
@@ -30,7 +32,16 @@ void main() {
     await SchemaMigrationV15.execute(db);
     DatabaseHelper.setTestDatabase(db);
     dbHelper = DatabaseHelper.forTesting(db);
-    service = UserProvisioningService(dbHelper: dbHelper);
+    remoteRequests = <RemoteAuthProvisionRequest>[];
+    remoteIdCounter = 0;
+    service = UserProvisioningService(
+      dbHelper: dbHelper,
+      remoteAuthUserProvisioner: (request) async {
+        remoteRequests.add(request);
+        remoteIdCounter++;
+        return 'auth-user-uuid-$remoteIdCounter';
+      },
+    );
 
     final adminRole = Role(
       id: 'test_admin_role',
@@ -205,6 +216,27 @@ void main() {
     },
   );
 
+  test('uses the primary class department for a teacher when no departments are selected', () async {
+    await createClass('class-teacher-fallback');
+
+    final result = await service.provision(
+      UnifiedUserRequest(
+        createLoginAccount: false,
+        displayName: 'Amina Khan',
+        roleIds: [await roleId('teacher')],
+        createTeacherProfile: true,
+        primaryClassId: 'class-teacher-fallback',
+      ),
+    );
+
+    final teacher = (await db.query(
+      'teachers',
+      where: 'id = ?',
+      whereArgs: [result.teacherId],
+    )).single;
+    expect(teacher['department_id'], 'dept-1');
+  });
+
   test(
     'custom role does not create a teacher unless explicitly requested',
     () async {
@@ -359,6 +391,7 @@ void main() {
       final failingService = UserProvisioningService(
         dbHelper: dbHelper,
         studentRepository: _FailingStudentRepository(dbHelper),
+        remoteAuthUserProvisioner: (_) async => 'auth-rollback-student',
       );
 
       await expectLater(
@@ -372,7 +405,12 @@ void main() {
             linkExistingStudentId: 'existing-student',
           ),
         ),
-        throwsStateError,
+        throwsA(
+          isA<UserProvisioningException>()
+              .having((e) => e.code, 'code', 'LOCAL_PERSISTENCE_FAILED')
+              .having((e) => e.authUserId, 'authUserId', 'auth-rollback-student')
+              .having((e) => e.cause, 'cause', isA<StateError>()),
+        ),
       );
 
       expect(await db.query('users'), isEmpty);
@@ -392,6 +430,7 @@ void main() {
     final failingService = UserProvisioningService(
       dbHelper: dbHelper,
       parentLinkRepository: _FailingParentLinkRepository(dbHelper),
+      remoteAuthUserProvisioner: (_) async => 'auth-rollback-parent',
     );
 
     await expectLater(
@@ -407,7 +446,12 @@ void main() {
           ],
         ),
       ),
-      throwsStateError,
+      throwsA(
+        isA<UserProvisioningException>()
+            .having((e) => e.code, 'code', 'LOCAL_PERSISTENCE_FAILED')
+            .having((e) => e.authUserId, 'authUserId', 'auth-rollback-parent')
+            .having((e) => e.cause, 'cause', isA<StateError>()),
+      ),
     );
 
     expect(await db.query('users'), isEmpty);
@@ -458,6 +502,193 @@ void main() {
       hodRole,
     });
   });
+
+  test(
+    'uses canonical auth.users UUID from Edge Function across all local tables',
+    () async {
+      const canonicalAuthId = '11111111-2222-3333-4444-555555555555';
+      await db.insert('students', {
+        'id': 'child-canonical',
+        'name': 'Child Canonical',
+        'roll_number': 'CAN-1',
+        'created_at': '2026-01-01T00:00:00Z',
+        'updated_at': '2026-01-01T00:00:00Z',
+        'sync_status': 'SYNCED',
+      });
+      final canonicalService = UserProvisioningService(
+        dbHelper: dbHelper,
+        remoteAuthUserProvisioner: (request) async {
+          remoteRequests.add(request);
+          return canonicalAuthId;
+        },
+      );
+
+      final result = await canonicalService.provision(
+        UnifiedUserRequest(
+          createLoginAccount: true,
+          displayName: 'Canonical Parent',
+          username: 'canonical.parent',
+          email: 'canonical@institute.edu',
+          password: 'StrongPassword@1',
+          roleIds: [await roleId('parent')],
+          departmentIds: const ['dept-1'],
+          parentChildLinks: const [
+            (studentId: 'child-canonical', relationship: 'Mother'),
+          ],
+        ),
+      );
+
+      expect(remoteRequests, hasLength(1));
+      expect(remoteRequests.single.email, 'canonical@institute.edu');
+      expect(remoteRequests.single.username, 'canonical.parent');
+      expect(result.userId, canonicalAuthId);
+      expect(
+        (await db.query(
+          'users',
+          where: 'id = ?',
+          whereArgs: [canonicalAuthId],
+        )),
+        hasLength(1),
+      );
+      expect(
+        (await db.query(
+          'user_roles',
+          where: 'user_id = ? AND is_deleted = 0',
+          whereArgs: [canonicalAuthId],
+        )),
+        hasLength(1),
+      );
+      expect(
+        (await db.query(
+          'user_departments',
+          where: 'user_id = ? AND is_deleted = 0',
+          whereArgs: [canonicalAuthId],
+        )),
+        hasLength(1),
+      );
+      expect(
+        (await db.query(
+          'parents',
+          where: 'user_id = ? AND is_deleted = 0',
+          whereArgs: [canonicalAuthId],
+        )),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'fails fast without writing orphan SQLite rows when offline or Edge Function fails',
+    () async {
+      await db.insert('students', {
+        'id': 'child-offline',
+        'name': 'Child Offline',
+        'roll_number': 'OFF-1',
+        'created_at': '2026-01-01T00:00:00Z',
+        'updated_at': '2026-01-01T00:00:00Z',
+        'sync_status': 'SYNCED',
+      });
+      final offlineService = UserProvisioningService(
+        dbHelper: dbHelper,
+        remoteAuthUserProvisioner: (_) async {
+          throw const UserProvisioningException(
+            'Cannot create a login account while offline.',
+            code: 'OFFLINE',
+          );
+        },
+      );
+
+      await expectLater(
+        offlineService.provision(
+          UnifiedUserRequest(
+            createLoginAccount: true,
+            displayName: 'Offline Parent',
+            username: 'offline.parent',
+            password: 'Welcome@123',
+            roleIds: [await roleId('parent')],
+            departmentIds: const ['dept-1'],
+            parentChildLinks: const [
+              (studentId: 'child-offline', relationship: 'Father'),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<UserProvisioningException>().having(
+            (e) => e.code,
+            'code',
+            'OFFLINE',
+          ),
+        ),
+      );
+
+      for (final table in [
+        'users',
+        'user_roles',
+        'user_departments',
+        'parents',
+        'teachers',
+      ]) {
+        expect(await db.query(table), isEmpty, reason: '$table must stay empty');
+      }
+    },
+  );
+
+  test(
+    'fails fast when Edge Function returns an empty auth user id',
+    () async {
+      final badResponseService = UserProvisioningService(
+        dbHelper: dbHelper,
+        remoteAuthUserProvisioner: (_) async => '   ',
+      );
+
+      await expectLater(
+        badResponseService.provision(
+          UnifiedUserRequest(
+            createLoginAccount: true,
+            displayName: 'Empty ID User',
+            username: 'empty.id',
+            password: 'Welcome@123',
+            roleIds: [await roleId('teacher')],
+          ),
+        ),
+        throwsA(
+          isA<UserProvisioningException>().having(
+            (e) => e.code,
+            'code',
+            'INVALID_RESPONSE',
+          ),
+        ),
+      );
+
+      expect(await db.query('users'), isEmpty);
+      expect(await db.query('user_roles'), isEmpty);
+    },
+  );
+
+  test(
+    'does not invoke Edge Function when local validation fails',
+    () async {
+      await createClass('class-prevalidate');
+
+      await expectLater(
+        service.provision(
+          UnifiedUserRequest(
+            createLoginAccount: true,
+            displayName: 'Invalid Subject Teacher',
+            username: 'invalid.subject',
+            password: 'Welcome@123',
+            roleIds: [await roleId('teacher')],
+            createTeacherProfile: true,
+            primaryClassId: 'class-prevalidate',
+            subjectIds: const ['nonexistent-subject'],
+          ),
+        ),
+        throwsArgumentError,
+      );
+
+      expect(remoteRequests, isEmpty);
+    },
+  );
 }
 
 class _FailingStudentRepository extends StudentRepository {

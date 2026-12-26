@@ -106,6 +106,42 @@ void main() {
         expect(assignment['assigned_at'], isNot('2000-01-01T00:00:00.000Z'));
       },
     );
+
+    test(
+      'revoke soft-deletes the row and re-assignment reactivates it',
+      () async {
+        final assignmentId = await repo.assignRoleToUser(
+          userId: 'u_tombstone',
+          roleId: 'r_tombstone',
+        );
+
+        await repo.revokeRoleFromUser('u_tombstone', 'r_tombstone');
+
+        final revoked = (await db.query(
+          'user_roles',
+          where: 'user_id = ? AND role_id = ?',
+          whereArgs: ['u_tombstone', 'r_tombstone'],
+        )).single;
+        expect(revoked['is_deleted'], 1);
+        expect(revoked['sync_status'], 'PENDING');
+        expect(revoked['is_synced'], 0);
+        expect(DateTime.parse(revoked['updated_at']! as String).isUtc, isTrue);
+
+        final reassignedId = await repo.assignRoleToUser(
+          userId: 'u_tombstone',
+          roleId: 'r_tombstone',
+        );
+        final reactivated = (await db.query(
+          'user_roles',
+          where: 'user_id = ? AND role_id = ?',
+          whereArgs: ['u_tombstone', 'r_tombstone'],
+        )).single;
+        expect(reassignedId, assignmentId);
+        expect(reactivated['is_deleted'], 0);
+        expect(reactivated['sync_status'], 'PENDING');
+        expect(reactivated['is_synced'], 0);
+      },
+    );
   });
 
   group('department scopes', () {

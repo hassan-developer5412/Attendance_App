@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -10,6 +12,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
@@ -18,9 +21,14 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/user_provisioning_service.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/students_content.dart';
+import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
+import 'package:attendance_app/features/users/presentation/widgets/student_enrollment_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
@@ -165,8 +173,28 @@ class _FastRefreshInstituteStore extends InstituteStore {
 }
 
 class _FastRefreshUserStore extends UserStore {
+  _FastRefreshUserStore({this.testUsers = const []});
+
+  final List<User> testUsers;
+
+  @override
+  List<User> get users => List.unmodifiable(testUsers);
+
   @override
   Future<void> loadUsers() async {}
+}
+
+class _CapturingProvisioningService extends UserProvisioningService {
+  UnifiedUserRequest? lastRequest;
+
+  @override
+  Future<UnifiedUserResult> provision(UnifiedUserRequest request) async {
+    lastRequest = request;
+    return UnifiedUserResult(
+      userId: 'test-user',
+      teacherId: request.linkedTeacherId,
+    );
+  }
 }
 
 class _FakeSubjectRepo extends SubjectRepository {
@@ -286,13 +314,13 @@ void main() {
     await testDb.close();
   });
 
-  Widget wrap(Widget child) {
+  Widget wrap(Widget child, {List<User> users = const []}) {
     return ChangeNotifierProvider<InstituteStore>.value(
       value: store,
       child: ChangeNotifierProvider<RBACStore>.value(
         value: rbac,
         child: ChangeNotifierProvider<UserStore>(
-          create: (_) => _FastRefreshUserStore(),
+          create: (_) => _FastRefreshUserStore(testUsers: users),
           child: MaterialApp(
             theme: AppTheme.light,
             home: Scaffold(body: child),
@@ -300,6 +328,54 @@ void main() {
         ),
       ),
     );
+  }
+
+  Future<void> openStudentLoginDialog(
+    WidgetTester tester, {
+    String? username,
+  }) async {
+    final studentRole = PermissionService.instance.roles.firstWhere(
+      (role) => role.code == 'student',
+    );
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          key: const Key('launch-student-login-dialog'),
+          builder: (_) => const SizedBox(),
+        ),
+      ),
+    );
+    unawaited(
+      showDialog<bool>(
+        context: tester.element(
+          find.byKey(const Key('launch-student-login-dialog')),
+        ),
+        builder: (context) => UnifiedUserDialog(
+          mode: UnifiedUserEntryMode.createUser,
+          classes: store.classes,
+          departments: store.activeDepartments,
+          subjects: store.subjectsSortedByAssignment,
+          store: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(studentRole.name));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Student Login');
+    final createLoginToggle = find.text('Create login account');
+    await tester.ensureVisible(createLoginToggle);
+    await tester.tap(createLoginToggle);
+    await tester.pumpAndSettle();
+    if (username != null) {
+      final usernameField = find.widgetWithText(TextFormField, 'Username *');
+      await tester.ensureVisible(usernameField);
+      await tester.enterText(usernameField, username);
+    }
+    final nextButton = find.text('Next');
+    await tester.ensureVisible(nextButton);
+    await tester.tap(nextButton);
+    await tester.pumpAndSettle();
   }
 
   testWidgets('add class dialog submits without crashing', (tester) async {
@@ -319,6 +395,300 @@ void main() {
 
     expect(find.text('Grade 7'), findsOneWidget);
   });
+
+  testWidgets(
+    'student login toggle stays available and preserves custom username',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await openStudentLoginDialog(tester, username: 'custom.student');
+      expect(find.byType(StudentAccountLinkSection), findsOneWidget);
+      expect(find.text('Create login account'), findsOneWidget);
+
+      final rollField = find.widgetWithText(TextFormField, 'Roll Number *');
+      await tester.ensureVisible(rollField);
+      await tester.enterText(rollField, 'S-100');
+      await tester.pump();
+
+      final loginToggle = find.text('Create login account');
+      await tester.ensureVisible(loginToggle);
+      await tester.tap(loginToggle);
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentAccountLinkSection), findsNothing);
+      expect(find.byType(StudentEnrollmentSection), findsOneWidget);
+      expect(tester.widget<TextFormField>(rollField).controller!.text, 'S-100');
+
+      await tester.ensureVisible(loginToggle);
+      await tester.tap(loginToggle);
+      await tester.pumpAndSettle();
+      expect(find.byType(StudentAccountLinkSection), findsOneWidget);
+      expect(find.text('Create login account'), findsOneWidget);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'Username *'),
+            )
+            .controller!
+            .text,
+        'custom.student',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'empty username auto-fills from roll number during student enrollment',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await openStudentLoginDialog(tester);
+      final rollField = find.widgetWithText(TextFormField, 'Roll Number *');
+      await tester.ensureVisible(rollField);
+      await tester.enterText(rollField, 'S-200');
+      await tester.pump();
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextFormField>(
+              find.widgetWithText(TextFormField, 'Username *'),
+            )
+            .controller!
+            .text,
+        'S-200',
+      );
+    },
+  );
+
+  testWidgets(
+    'department scope syncs primary-class updates and renders one sparkle',
+    (tester) async {
+      final department = Department(
+        id: 'department-primary',
+        name: 'Science',
+        code: 'SCI',
+      );
+      final primaryClass = store.classes.first;
+      primaryClass.departmentId = department.id;
+      String? primaryClassId;
+      Set<String>? changedDepartments;
+
+      await tester.pumpWidget(
+        wrap(
+          StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                TextButton(
+                  onPressed: () =>
+                      setState(() => primaryClassId = primaryClass.id),
+                  child: const Text('Set primary class'),
+                ),
+                DepartmentScopeSection(
+                  departments: [department],
+                  initialSelectedIds: const {},
+                  primaryClassId: primaryClassId,
+                  store: store,
+                  onChanged: (ids) => changedDepartments = ids,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Set primary class'));
+      await tester.pump();
+
+      expect(changedDepartments, contains(department.id));
+      expect(
+        tester
+            .widget<FilterChip>(
+              find.byKey(ValueKey('dept_chip_${department.id}')),
+            )
+            .selected,
+        isTrue,
+      );
+      expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'edit teacher displays linked username and auto-selects primary department',
+    (tester) async {
+      final department = Department(
+        id: 'department-edit-teacher',
+        name: 'Science',
+        code: 'SCI',
+      );
+      final primaryClass = store.classes.first;
+      primaryClass.departmentId = department.id;
+      final teacher = Teacher(
+        id: 'teacher-linked',
+        name: 'Morgan Lee',
+        subject: '',
+        classId: primaryClass.id,
+        departmentId: department.id,
+        userId: 'user-linked',
+      );
+      final linkedUser = User(
+        id: 'user-linked',
+        username: 'morgan.lee',
+        displayName: 'Morgan Lee',
+        email: 'morgan@example.test',
+        role: UserRole.teacher,
+      );
+
+      await tester.pumpWidget(
+        wrap(
+          EditTeacherDialog(
+            teacher: teacher,
+            subjects: const [],
+            assignedSubjectIds: const {},
+            departments: [department],
+            classes: store.classes,
+            store: store,
+          ),
+          users: [linkedUser],
+        ),
+      );
+
+      expect(find.text('@morgan.lee'), findsOneWidget);
+      expect(find.textContaining('User ID:'), findsNothing);
+      expect(find.byIcon(Icons.auto_awesome), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('student save flow shows only its contextual SnackBar', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.runAsync(
+      () => testDb.insert('classes', store.classes.first.toMap()),
+    );
+    await tester.pumpWidget(wrap(const StudentsContent()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add student'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'Avery Student');
+    final nextButton = find.text('Next');
+    await tester.ensureVisible(nextButton);
+    await tester.tap(nextButton);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Roll Number *'),
+      'AV-101',
+    );
+    final classField = find.byKey(const ValueKey('enrollment-class-none'));
+    await tester.ensureVisible(classField);
+    await tester.tap(classField);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(store.classes.first.displayName).last);
+    await tester.pumpAndSettle();
+    final createButton = find.text('Create').last;
+    await tester.ensureVisible(createButton);
+    await tester.tap(createButton);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(seconds: 2)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Student added'),
+      findsOneWidget,
+      reason:
+          'Visible SnackBars: ${tester.widgetList<SnackBar>(find.byType(SnackBar)).map((snackBar) => (snackBar.content as Text).data).toList()}',
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'UnifiedUserDialog passes the selected existing teacher to provisioning',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await store.addTeacher(
+        name: 'Existing Teacher',
+        email: '',
+        username: '',
+        password: '',
+        subjectIds: const [],
+      );
+      final existingTeacher = store.teachers.single;
+      final provisioningService = _CapturingProvisioningService();
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            key: const Key('launch-teacher-user-dialog'),
+            builder: (_) => const SizedBox(),
+          ),
+        ),
+      );
+      unawaited(
+        showDialog<bool>(
+          context: tester.element(
+            find.byKey(const Key('launch-teacher-user-dialog')),
+          ),
+          builder: (context) => UnifiedUserDialog(
+            mode: UnifiedUserEntryMode.addTeacher,
+            classes: store.classes,
+            departments: store.activeDepartments,
+            subjects: store.subjectsSortedByAssignment,
+            store: store,
+            provisioningService: provisioningService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Teacher Login');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Username *'),
+        'teacher.login',
+      );
+      final nextButton = find.text('Next');
+      await tester.ensureVisible(nextButton);
+      await tester.tap(nextButton);
+      await tester.pumpAndSettle();
+
+      final existingTeacherOption = find.byKey(
+        ValueKey('unlinked-teacher-${existingTeacher.id}'),
+      );
+      await tester.ensureVisible(existingTeacherOption);
+      await tester.tap(existingTeacherOption);
+      await tester.pumpAndSettle();
+      final createButton = find.text('Create').last;
+      await tester.ensureVisible(createButton);
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        provisioningService.lastRequest?.linkedTeacherId,
+        existingTeacher.id,
+      );
+      expect(find.text('Account created successfully!'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'UnifiedUserDialog creates a parent account with two searched children and relationships',
@@ -543,7 +913,9 @@ void main() {
       await tester.ensureVisible(teacherRoleChip);
       await tester.tap(teacherRoleChip);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Create login account'));
+      final loginToggle = find.text('Create login account');
+      await tester.ensureVisible(loginToggle);
+      await tester.tap(loginToggle);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Next'));

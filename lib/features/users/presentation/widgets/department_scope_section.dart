@@ -53,18 +53,27 @@ class _DepartmentScopeSectionState extends State<DepartmentScopeSection> {
   @override
   void didUpdateWidget(DepartmentScopeSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.primaryClassId != oldWidget.primaryClassId &&
-        widget.primaryClassId != null &&
-        widget.primaryClassId!.isNotEmpty) {
-      final store = _effectiveStore;
-      final cls = store?.classById(widget.primaryClassId);
-      if (cls != null &&
-          cls.departmentId != null &&
-          cls.departmentId!.isNotEmpty) {
-        setState(() {
-          _selectedIds.add(cls.departmentId!);
-        });
+    final nextSelectedIds = Set<String>.from(widget.initialSelectedIds);
+    final classId = widget.primaryClassId;
+    if (classId != null && classId.isNotEmpty) {
+      final departmentId = _effectiveStore?.classById(classId)?.departmentId;
+      if (departmentId != null && departmentId.isNotEmpty) {
+        nextSelectedIds.add(departmentId);
       }
+    }
+
+    final selectionChanged =
+        nextSelectedIds.length != _selectedIds.length ||
+        !nextSelectedIds.containsAll(_selectedIds);
+    if (selectionChanged) {
+      _selectedIds
+        ..clear()
+        ..addAll(nextSelectedIds);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onChanged?.call(Set<String>.from(_selectedIds));
+        }
+      });
     }
   }
 
@@ -145,21 +154,17 @@ class _DepartmentScopeSectionState extends State<DepartmentScopeSection> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      if (autoSelected) ...[
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.auto_awesome,
-                          size: 12,
-                          color: colorScheme.primary,
-                        ),
-                      ],
                     ],
                   ),
                 ),
                 selected: isSelected,
                 onSelected: (selected) => _toggle(dept.id, selected),
                 avatar: autoSelected
-                    ? const Icon(Icons.auto_awesome, size: 14)
+                    ? Icon(
+                        Icons.auto_awesome,
+                        size: 14,
+                        color: colorScheme.primary,
+                      )
                     : null,
               );
             }).toList(),

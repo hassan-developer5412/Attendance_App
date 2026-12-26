@@ -651,10 +651,6 @@ class InstituteStore extends ChangeNotifier {
       designation: designation,
       classId: classId,
     );
-    if (departmentIds != null && departmentIds.isEmpty) {
-      updatedTeacher.departmentId = null;
-    }
-    updatedTeacher.classId = classId;
     final scopedDepartmentIds =
         departmentIds ??
         (updatedTeacher.departmentId == null

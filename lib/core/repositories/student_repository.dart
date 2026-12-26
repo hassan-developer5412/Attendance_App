@@ -158,6 +158,48 @@ class StudentRepository {
     }
   }
 
+  /// Atomically swaps a user's login link from [oldStudentId] to [newStudentId]
+  /// inside a single SQLite transaction, then schedules sync pushes for both
+  /// affected student rows after commit.
+  Future<void> swapUserLink({
+    required String? oldStudentId,
+    required String? newStudentId,
+    required String userId,
+  }) async {
+    if (oldStudentId == newStudentId) return;
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      if (oldStudentId != null) {
+        await linkToUser(
+          studentId: oldStudentId,
+          userId: null,
+          executor: txn,
+        );
+      }
+      if (newStudentId != null) {
+        await linkToUser(
+          studentId: newStudentId,
+          userId: userId,
+          executor: txn,
+        );
+      }
+    });
+    if (oldStudentId != null) {
+      SyncService.instance.schedulePush(
+        'students',
+        idColumn: 'id',
+        idValue: oldStudentId,
+      );
+    }
+    if (newStudentId != null) {
+      SyncService.instance.schedulePush(
+        'students',
+        idColumn: 'id',
+        idValue: newStudentId,
+      );
+    }
+  }
+
   /// Look up a student by roll number.
   Future<Student?> getByRollNumber(String rollNumber) async {
     final db = await _dbHelper.database;

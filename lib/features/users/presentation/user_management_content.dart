@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -10,6 +11,7 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
@@ -122,471 +124,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
     }
   }
 
-  // Kept temporarily for backwards-compatible widget tests; no entry point
-  // opens this legacy dialog after the unified flow was introduced.
-  // ignore: unused_element
-  Future<void> _showLegacyCreateUserDialog(
-    BuildContext context, {
-    required bool canManageRoles,
-  }) async {
-    final instituteStore = context.read<InstituteStore>();
-    final userStore = context.read<UserStore>();
-    final rbacStore = context.read<RBACStore>();
-    final authStore = context.read<AuthStore>();
-
-    var availableRoles = await _loadAvailableRoles(rbacStore);
-    if (!canManageRoles) {
-      availableRoles = availableRoles
-          .where(
-            (r) =>
-                r.code == UserRole.teacher.code ||
-                r.code == UserRole.student.code,
-          )
-          .toList();
-    }
-    if (availableRoles.isEmpty) {
-      availableRoles = [
-        if (canManageRoles) ...[
-          Role(
-            id: UserRole.admin.code,
-            name: 'Administrator (Full Institute Access)',
-            code: UserRole.admin.code,
-            isInstituteWide: true,
-          ),
-          Role(
-            id: UserRole.hod.code,
-            name: 'Head of Department (HOD)',
-            code: UserRole.hod.code,
-          ),
-        ],
-        Role(
-          id: UserRole.teacher.code,
-          name: 'Teacher / Faculty Member',
-          code: UserRole.teacher.code,
-        ),
-        Role(
-          id: UserRole.student.code,
-          name: 'Student',
-          code: UserRole.student.code,
-        ),
-      ];
-    }
-
-    if (!context.mounted) return;
-
-    final formKey = GlobalKey<FormState>();
-    final usernameController = TextEditingController();
-    final displayNameController = TextEditingController();
-    final rollNoController = TextEditingController();
-    final passwordController = TextEditingController(text: 'Welcome@123');
-    final emailController = TextEditingController();
-
-    final preferredCode = canManageRoles
-        ? UserRole.teacher.code
-        : UserRole.student.code;
-    Role selectedRole = availableRoles.firstWhere(
-      (r) => r.code == preferredCode,
-      orElse: () => availableRoles.first,
-    );
-    String? selectedDeptId;
-    String? selectedClassId;
-    bool obscurePassword = true;
-
-    final departments = instituteStore.activeDepartments;
-    final classes = instituteStore.classes;
-
-    if (departments.isNotEmpty) {
-      selectedDeptId = departments.first.id;
-    }
-    if (classes.isNotEmpty) {
-      selectedClassId = classes.first.id;
-    }
-
-    final created = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            final isStudent = selectedRole.code == UserRole.student.code;
-            final isTeacherOrStaff = !isStudent;
-
-            return AlertDialog(
-              insetPadding: AppResponsive.dialogInsetPadding,
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.person_add_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'Create User Account',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: SizedBox(
-                  width: double.maxFinite,
-                  child: Form(
-                    key: formKey,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Role selection
-                          Text(
-                            'Account Role',
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 6),
-                          AppDropdownButtonFormField<String>(
-                            initialValue: selectedRole.id,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Account Role',
-                              prefixIcon: Icon(Icons.badge_rounded),
-                            ),
-                            items: availableRoles
-                                .map(
-                                  (r) => DropdownMenuItem<String>(
-                                    value: r.id,
-                                    child: Text(
-                                      r.isCustom
-                                          ? '${r.name} (Custom)'
-                                          : r.name,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (val) {
-                              if (val != null) {
-                                final matched = availableRoles.firstWhere(
-                                  (r) => r.id == val,
-                                  orElse: () => selectedRole,
-                                );
-                                setDialogState(() => selectedRole = matched);
-                              }
-                            },
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Username & Display Name Row (stacks below 600 dp)
-                          ResponsiveFormRow(
-                            children: [
-                              TextFormField(
-                                controller: usernameController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Username *',
-                                  hintText: 'e.g. cit_teacher1 or 24cit01',
-                                  prefixIcon: Icon(
-                                    Icons.alternate_email_rounded,
-                                  ),
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                    ? 'Username is required'
-                                    : null,
-                              ),
-                              TextFormField(
-                                controller: displayNameController,
-                                decoration: const InputDecoration(
-                                  labelText: 'Full Name *',
-                                  hintText: 'e.g. Engr. Ahmad Khan',
-                                  prefixIcon: Icon(
-                                    Icons.person_outline_rounded,
-                                  ),
-                                ),
-                                validator: (v) =>
-                                    (v == null || v.trim().isEmpty)
-                                    ? 'Full name is required'
-                                    : null,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-
-                          // Roll No for students
-                          if (isStudent) ...[
-                            TextFormField(
-                              controller: rollNoController,
-                              decoration: const InputDecoration(
-                                labelText: 'Roll Number *',
-                                hintText: 'e.g. 2024-CIT-01',
-                                prefixIcon: Icon(Icons.pin_rounded),
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Roll number is required for students'
-                                  : null,
-                            ),
-                            const SizedBox(height: 14),
-                            AppDropdownButtonFormField<String>(
-                              initialValue: selectedClassId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Enrolled Class *',
-                                prefixIcon: Icon(Icons.class_outlined),
-                              ),
-                              items: classes
-                                  .map(
-                                    (c) => DropdownMenuItem(
-                                      value: c.id,
-                                      child: Text(
-                                        c.displayName,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  selectedClassId = val;
-                                  if (val != null) {
-                                    final cls = instituteStore.classById(val);
-                                    if (cls?.departmentId != null) {
-                                      selectedDeptId = cls!.departmentId;
-                                    }
-                                  }
-                                });
-                              },
-                            ),
-                            const SizedBox(height: 14),
-                          ],
-
-                          if (isTeacherOrStaff) ...[
-                            AppDropdownButtonFormField<String>(
-                              key: ValueKey('create_user_dept_$selectedDeptId'),
-                              initialValue: selectedDeptId,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Assigned Department',
-                                prefixIcon: Icon(Icons.apartment_rounded),
-                              ),
-                              items: departments
-                                  .map(
-                                    (d) => DropdownMenuItem(
-                                      value: d.id,
-                                      child: Text(
-                                        '${d.code} — ${d.name}',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) =>
-                                  setDialogState(() => selectedDeptId = val),
-                            ),
-                            const SizedBox(height: 14),
-                            if (selectedRole.code == UserRole.teacher.code) ...[
-                              AppDropdownButtonFormField<String?>(
-                                initialValue: selectedClassId,
-                                isExpanded: true,
-                                decoration: const InputDecoration(
-                                  labelText:
-                                      'Primary Class Assignment (Optional)',
-                                  prefixIcon: Icon(Icons.class_outlined),
-                                ),
-                                items: [
-                                  const DropdownMenuItem(
-                                    value: null,
-                                    child: Text('None (General Faculty)'),
-                                  ),
-                                  ...classes.map(
-                                    (c) => DropdownMenuItem(
-                                      value: c.id,
-                                      child: Text(
-                                        c.displayName,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  setDialogState(() {
-                                    selectedClassId = val;
-                                    if (val != null) {
-                                      final cls = instituteStore.classById(val);
-                                      if (cls?.departmentId != null) {
-                                        selectedDeptId = cls!.departmentId;
-                                      }
-                                    }
-                                  });
-                                },
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                          ],
-
-                          // Initial Password
-                          TextFormField(
-                            controller: passwordController,
-                            obscureText: obscurePassword,
-                            decoration: InputDecoration(
-                              labelText: 'Initial Password *',
-                              prefixIcon: const Icon(
-                                Icons.lock_outline_rounded,
-                              ),
-                              suffixIcon: IconButton(
-                                icon: Icon(
-                                  obscurePassword
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                ),
-                                onPressed: () {
-                                  setDialogState(
-                                    () => obscurePassword = !obscurePassword,
-                                  );
-                                },
-                              ),
-                            ),
-                            validator: (v) => (v == null || v.length < 6)
-                                ? 'Password must be at least 6 characters'
-                                : null,
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Security notice container
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.blue.shade50,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: Colors.blue.shade200),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.info_outline_rounded,
-                                  color: Colors.blue.shade800,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    'This account will be flagged with a default password. The user will be required to change it on their first login.',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.blue.shade900,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton.icon(
-                  onPressed: () async {
-                    if (!formKey.currentState!.validate()) return;
-                    try {
-                      final effectiveRole = UserRole.fromString(
-                        selectedRole.code,
-                      );
-                      final createdUser = await userStore.createUser(
-                        username: usernameController.text.trim(),
-                        displayName: displayNameController.text.trim(),
-                        password: passwordController.text,
-                        role: effectiveRole,
-                        rollNo: rollNoController.text.trim(),
-                        employeeId: null,
-                        departmentId: selectedDeptId,
-                        classId: selectedClassId,
-                        email: emailController.text.trim(),
-                        isDefaultPassword: true,
-                      );
-                      if (createdUser != null &&
-                          canManageRoles &&
-                          selectedRole.code != effectiveRole.code) {
-                        final userRoleRepo = UserRoleRepository();
-                        final existing = await userRoleRepo
-                            .getAssignmentsForUser(createdUser.id);
-                        for (final a in existing) {
-                          if (!a.isDeleted && a.roleId != selectedRole.id) {
-                            await userRoleRepo.revokeRoleFromUser(
-                              createdUser.id,
-                              a.roleId,
-                            );
-                          }
-                        }
-                        if (!existing.any(
-                          (a) => !a.isDeleted && a.roleId == selectedRole.id,
-                        )) {
-                          await userRoleRepo.assignRoleToUser(
-                            userId: createdUser.id,
-                            roleId: selectedRole.id,
-                            assignedBy: authStore.currentUser?.id,
-                          );
-                        }
-                        await userStore.loadUsers();
-                      }
-                      if (ctx.mounted) Navigator.of(ctx).pop(true);
-                    } on PermissionDeniedException catch (e) {
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Permission denied: ${e.permissionCode}',
-                            ),
-                            backgroundColor: Colors.red.shade700,
-                            behavior: SnackBarBehavior.floating,
-                          ),
-                        );
-                      }
-                    } catch (e) {
-                      if (ctx.mounted) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(
-                            content: Text('Error creating account: $e'),
-                            backgroundColor: Colors.red.shade700,
-                          ),
-                        );
-                      }
-                    }
-                  },
-                  icon: const Icon(Icons.check_rounded),
-                  label: const Text('Create Account'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (created == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('User account created successfully!'),
-          backgroundColor: Colors.green,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
 
   Future<void> _showAssignRoleDialog(BuildContext context, User user) async {
     final userRoleRepo = UserRoleRepository();
@@ -824,7 +361,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               );
                               return FilterChip(
                                 key: ValueKey('dept_chip_${dept.id}'),
-                                label: Text('${dept.code} — ${dept.name}'),
+                                label: Text('${dept.code} â€” ${dept.name}'),
                                 selected: isSelected,
                                 onSelected: isSaving
                                     ? null
@@ -876,7 +413,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             Chip(
                               avatar: const Icon(Icons.link_rounded, size: 18),
                               label: Text(
-                                'Linked: ${linkedStudent.name} • ${linkedStudent.rollNumber}',
+                                'Linked: ${linkedStudent.name} â€¢ ${linkedStudent.rollNumber}',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -906,7 +443,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                   ),
                                   value: student.id,
                                   child: Text(
-                                    '${student.name} • ${student.rollNumber}',
+                                    '${student.name} â€¢ ${student.rollNumber}',
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
@@ -942,6 +479,49 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               ),
                             );
                             return;
+                          }
+
+                          final unlinkStudentOnSave =
+                              !selectedRoleCodes.contains('student') &&
+                              linkedStudent != null;
+                          final unlinkParentOnSave =
+                              !selectedRoleCodes.contains('parent') &&
+                              initialParentLinks.isNotEmpty;
+
+                          if (unlinkStudentOnSave || unlinkParentOnSave) {
+                            final unlinkDetails = <String>[
+                              if (unlinkStudentOnSave)
+                                'â€¢ Student login link: ${linkedStudent.name} (${linkedStudent.rollNumber})',
+                              if (unlinkParentOnSave)
+                                'â€¢ ${initialParentLinks.length} linked parent child '
+                                    'record${initialParentLinks.length == 1 ? '' : 's'}',
+                            ];
+                            final confirmed = await showDialog<bool>(
+                              context: ctx,
+                              builder: (confirmCtx) => AlertDialog(
+                                title: const Text('Unlink Existing Records?'),
+                                content: Text(
+                                  'Removing the selected role(s) will also unlink '
+                                  'the following record(s) for ${user.displayName}:\n\n'
+                                  '${unlinkDetails.join('\n')}\n\n'
+                                  'Continue and save these changes?',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(confirmCtx).pop(false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.of(confirmCtx).pop(true),
+                                    child: const Text('Unlink & Save'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed != true) return;
+                            if (!ctx.mounted) return;
                           }
 
                           setDialogState(() => isSaving = true);
@@ -1016,20 +596,51 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               );
                             }
 
+                            if (unlinkParentOnSave || unlinkStudentOnSave) {
+                              final db = await DatabaseHelper.instance.database;
+                              var changedParentIds = <String>[];
+                              await db.transaction((txn) async {
+                                if (unlinkParentOnSave) {
+                                  changedParentIds = await parentLinkRepo
+                                      .replaceLinksForParent(
+                                        userId: user.id,
+                                        desired: const [],
+                                        instituteId:
+                                            AppConstants.defaultInstituteId,
+                                        executor: txn,
+                                      );
+                                }
+                                if (unlinkStudentOnSave) {
+                                  await studentRepo.linkToUser(
+                                    studentId: linkedStudent.id,
+                                    userId: null,
+                                    executor: txn,
+                                  );
+                                }
+                              });
+                              for (final id in changedParentIds) {
+                                SyncService.instance.schedulePush(
+                                  'parents',
+                                  idColumn: 'id',
+                                  idValue: id,
+                                );
+                              }
+                              if (unlinkStudentOnSave) {
+                                SyncService.instance.schedulePush(
+                                  'students',
+                                  idColumn: 'id',
+                                  idValue: linkedStudent.id,
+                                );
+                              }
+                            }
+
                             if (selectedRoleCodes.contains('student') &&
                                 selectedStudentId != linkedStudent?.id) {
-                              if (linkedStudent != null) {
-                                await studentRepo.linkToUser(
-                                  studentId: linkedStudent.id,
-                                  userId: null,
-                                );
-                              }
-                              if (selectedStudentId != null) {
-                                await studentRepo.linkToUser(
-                                  studentId: selectedStudentId!,
-                                  userId: user.id,
-                                );
-                              }
+                              await studentRepo.swapUserLink(
+                                oldStudentId: linkedStudent?.id,
+                                newStudentId: selectedStudentId,
+                                userId: user.id,
+                              );
                             }
 
                             // If this was the signed-in user, refresh RBACStore
@@ -1038,7 +649,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             }
 
                             if (selectedRoleCodes.contains('parent') ||
-                                selectedRoleCodes.contains('student')) {
+                                selectedRoleCodes.contains('student') ||
+                                unlinkParentOnSave ||
+                                unlinkStudentOnSave) {
                               await instituteStore.init();
                             }
                             await userStore.loadUsers();
@@ -1160,7 +773,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             children: departments.map((d) {
                               final isSelected = selectedDeptIds.contains(d.id);
                               return FilterChip(
-                                label: Text('${d.code} — ${d.name}'),
+                                label: Text('${d.code} â€” ${d.name}'),
                                 selected: isSelected,
                                 onSelected: (selected) {
                                   setDialogState(() {
