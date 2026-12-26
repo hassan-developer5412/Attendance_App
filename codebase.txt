@@ -266,6 +266,7 @@ test/
       schema_migration_v7_test.dart
       schema_migration_v9_legacy_test.dart
     models/
+      institute_models_copy_with_test.dart
       supabase_payload_test.dart
     repositories/
       attendance_locking_test.dart
@@ -274,6 +275,7 @@ test/
       repository_permission_enforcement_test.dart
       role_deletion_test.dart
       role_repository_test.dart
+      student_link_swap_test.dart
       student_repository_user_link_test.dart
       syllabus_and_test_repository_test.dart
       sync_queue_repository_test.dart
@@ -284,10 +286,12 @@ test/
     services/
       permission_service_test.dart
       sync_pull_test.dart
+      sync_reconcile_composite_key_test.dart
       sync_service_test.dart
       user_provisioning_service_test.dart
     state/
       auth_store_test.dart
+      institute_store_teacher_consistency_test.dart
       notice_store_test.dart
       rbac_store_test.dart
       syllabus_and_test_store_test.dart
@@ -3672,7 +3676,7 @@ SchoolClass({
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
+  }) : id = id ?? UuidUtils.generate(),
 ⋮----
 final String id;
 String name;
@@ -3706,6 +3710,8 @@ Map<String, dynamic> toSupabaseJson() {
 SchoolClass copyWith({
 ⋮----
 class Teacher {
+static const Object _unset = Object();
+⋮----
 Teacher({
     String? id,
     required this.name,
@@ -3723,7 +3729,7 @@ Teacher({
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
+  }) : id = id ?? UuidUtils.generate(),
 ⋮----
 final String id;
 String name;
@@ -3759,6 +3765,8 @@ Map<String, dynamic> toSupabaseJson() {
 Teacher copyWith({
 ⋮----
 class Student {
+static const Object _unset = Object();
+⋮----
 Student({
     String? id,
     required this.name,
@@ -3776,7 +3784,7 @@ Student({
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
+  }) : id = id ?? UuidUtils.generate(),
 ⋮----
 final String id;
 ⋮----
@@ -3813,6 +3821,8 @@ Map<String, dynamic> toSupabaseJson() {
 Student copyWith({
 ⋮----
 class Subject {
+static const Object _unset = Object();
+⋮----
 Subject({
     String? id,
     required this.name,
@@ -3829,7 +3839,7 @@ Subject({
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
-  })  : id = id ?? UuidUtils.generate(),
+  }) : id = id ?? UuidUtils.generate(),
 ⋮----
 final String id;
 String name;
@@ -5350,6 +5360,8 @@ Future<List<Student>> unlinkedStudents() async {
 ⋮----
 Future<void> linkToUser({
 ⋮----
+Future<void> swapUserLink({
+⋮----
 Future<Student?> getByRollNumber(String rollNumber) async {
 ⋮----
 Future<List<Student>> getByClassId(String classId) async {
@@ -5907,6 +5919,13 @@ static Map<String, dynamic> _studentPayload(Map<String, dynamic> row) {
 ⋮----
 static Map<String, dynamic> _classPayload(Map<String, dynamic> row) {
 ⋮----
+static const int maxForeignKeyRetries =
+SyncQueueRepository.maxTransientRetries;
+⋮----
+static final List<String> _pushTableOrder = _converters.keys.toList(
+⋮----
+static List<String> get pushTableOrderForTesting =>
+⋮----
 static String? idColumnForTesting(String table) => _idColumns[table];
 ⋮----
 static String? conflictColumnsForTesting(String table) =>
@@ -5947,7 +5966,7 @@ Future<void> flushSyncQueue() async {
 ⋮----
 Future<void> _pushLocalRow(
 ⋮----
-void _logPushError(String table, Object error, StackTrace stackTrace) {
+String _logPushError(
 ⋮----
 Future<_TenantContext> _tenantContext() async {
 ⋮----
@@ -5964,6 +5983,8 @@ Future<void> enqueueUnsyncedRows() => _enqueueUnsyncedRows();
 ⋮----
 Future<void> _enqueueUnsyncedRows() async {
 ⋮----
+void _sortItemsByPushOrder(List<SyncQueueItem> items) {
+⋮----
 Future<void> _drainQueue() async {
 ⋮----
 Future<void> drainQueueForTesting(
@@ -5971,6 +5992,10 @@ Future<void> drainQueueForTesting(
 Future<void> _drainItems(
 ⋮----
 Future<void> _reconcileRejectedRow(
+⋮----
+Future<void> reconcileRejectedRow(
+⋮----
+Map<String, Object?>? _buildReconcileMatchKeys(
 ⋮----
 Future<void> _uploadQueuedStorageItem(SyncQueueItem item) async {
 ⋮----
@@ -6063,8 +6088,14 @@ final String role;
 ================
 File: lib/core/services/user_provisioning_service.dart
 ================
-import 'package:bcrypt/bcrypt.dart';
+import 'dart:async';
+import 'dart:io';
 ⋮----
+import 'package:bcrypt/bcrypt.dart';
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide User;
+⋮----
+import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
@@ -6076,6 +6107,51 @@ import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
+⋮----
+class RemoteAuthProvisionRequest {
+const RemoteAuthProvisionRequest({
+    required this.email,
+    required this.username,
+    required this.password,
+    required this.displayName,
+    required this.instituteId,
+    this.roleIds = const [],
+    this.roleCodes = const [],
+    this.departmentIds = const [],
+    this.isDefaultPassword = true,
+  });
+⋮----
+final String email;
+final String username;
+final String password;
+final String displayName;
+final String instituteId;
+final List<String> roleIds;
+final List<String> roleCodes;
+final List<String> departmentIds;
+final bool isDefaultPassword;
+⋮----
+Map<String, dynamic> toJson() => <String, dynamic>{
+⋮----
+typedef RemoteAuthUserProvisioner =
+⋮----
+class UserProvisioningException implements Exception {
+const UserProvisioningException(
+    this.message, {
+    this.code,
+    this.authUserId,
+    this.cause,
+  });
+⋮----
+final String message;
+⋮----
+final String? code;
+⋮----
+final String? authUserId;
+⋮----
+final Object? cause;
+⋮----
+String toString() => message;
 ⋮----
 class UnifiedUserRequest {
 const UnifiedUserRequest({
@@ -6140,7 +6216,10 @@ UserProvisioningService({
     StudentRepository? studentRepository,
     ParentLinkRepository? parentLinkRepository,
     DatabaseHelper? dbHelper,
+    RemoteAuthUserProvisioner? remoteAuthUserProvisioner,
   }) : _userRoleRepository = userRoleRepository ?? UserRoleRepository(),
+⋮----
+static const String provisionEdgeFunctionName = 'provision-user';
 ⋮----
 static Future<void> Function()? refreshStoresAfterProvisioning;
 ⋮----
@@ -6148,8 +6227,15 @@ final UserRoleRepository _userRoleRepository;
 final StudentRepository _studentRepository;
 final ParentLinkRepository _parentLinkRepository;
 final DatabaseHelper _dbHelper;
+final RemoteAuthUserProvisioner _remoteAuthUserProvisioner;
 ⋮----
 Future<UnifiedUserResult> provision(UnifiedUserRequest request) async {
+⋮----
+static Future<String> _defaultProvisionRemoteAuthUser(
+⋮----
+static String? _extractAuthUserId(Object? data) {
+⋮----
+static String _extractEdgeFunctionErrorMessage(
 ⋮----
 String _resolveUsername(UnifiedUserRequest request) {
 ⋮----
@@ -8967,12 +9053,14 @@ final Map<int, TimetableSlot> slotsByPeriod;
 File: lib/features/dashboard/presentation/widgets/institute_form_dialogs.dart
 ================
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 ⋮----
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
@@ -9169,39 +9257,6 @@ void _submit() {
 ⋮----
 Widget build(BuildContext context) {
 ⋮----
-class AddTeacherDialog extends StatefulWidget {
-const AddTeacherDialog({
-    super.key,
-    required this.subjects,
-    this.departments = const [],
-    this.classes = const [],
-  });
-⋮----
-final List<Subject> subjects;
-final List<Department> departments;
-final List<SchoolClass> classes;
-⋮----
-State<AddTeacherDialog> createState() => _AddTeacherDialogState();
-⋮----
-class _AddTeacherDialogState extends State<AddTeacherDialog> {
-final _formKey = GlobalKey<FormState>();
-late final TextEditingController _nameController;
-late final TextEditingController _emailController;
-late final TextEditingController _usernameController;
-late final TextEditingController _passwordController;
-String? _selectedDepartmentId;
-String? _selectedClassId;
-final Set<String> _selectedSubjectIds = {};
-bool _obscurePassword = true;
-⋮----
-void initState() {
-⋮----
-void dispose() {
-⋮----
-void _submit() {
-⋮----
-Widget build(BuildContext context) {
-⋮----
 class EditTeacherDialog extends StatefulWidget {
 const EditTeacherDialog({
     super.key,
@@ -9235,29 +9290,6 @@ late final Set<String> _selectedSubjectIds;
 bool _obscurePassword = true;
 ⋮----
 void initState() {
-⋮----
-void dispose() {
-⋮----
-void _submit() {
-⋮----
-Widget build(BuildContext context) {
-⋮----
-class AddStudentDialog extends StatefulWidget {
-const AddStudentDialog({super.key, required this.classes});
-⋮----
-final List<SchoolClass> classes;
-⋮----
-State<AddStudentDialog> createState() => _AddStudentDialogState();
-⋮----
-class _AddStudentDialogState extends State<AddStudentDialog> {
-final _formKey = GlobalKey<FormState>();
-late final TextEditingController _nameController;
-late final TextEditingController _rollController;
-late String _classId;
-⋮----
-void initState() {
-⋮----
-List<SchoolClass> get _availableClasses => widget.classes
 ⋮----
 void dispose() {
 ⋮----
@@ -10588,9 +10620,25 @@ LeaveStore? _getLeaveStore() {
 ⋮----
 Future<void> _loadAllData() async {
 ⋮----
-// 1. Resolve Student Record
+// 1. Resolve Student Record strictly via students.user_id when signed in
+// (mirrors ParentViewContent). Explicit preview IDs remain supported only
+// when no signed-in user exists.
+⋮----
+// 2. Resolve Class and Subjects
+⋮----
+// 3. Ensure TimetableStore & NoticeStore are initialized if empty
+⋮----
+// 3. Resolve Attendance Logs
+⋮----
+// Fallback to AttendanceRepository if AttendanceStore fails
+⋮----
+// 4. Resolve Leaves using LeaveStore / LeaveRepository
 ⋮----
 Future<void> _showApplyLeaveModal() async {
+⋮----
+// Apply leave through LeaveStore
+⋮----
+// Fallback directly to repository if store is not in scope
 ⋮----
 Future<void> _confirmLogout() async {
 ⋮----
@@ -10797,6 +10845,7 @@ const StudentAccountLinkSection({
     this.initialRollNumber,
     this.initialClassId,
     this.onChanged,
+    this.onUsernameAutoFill,
   });
 ⋮----
 final List<SchoolClass> classes;
@@ -10809,6 +10858,7 @@ final String? initialExistingStudentId;
 final String? initialRollNumber;
 final String? initialClassId;
 final ValueChanged<StudentAccountLinkSelection>? onChanged;
+final ValueChanged<String>? onUsernameAutoFill;
 ⋮----
 State<StudentAccountLinkSection> createState() =>
 ⋮----
@@ -10817,6 +10867,9 @@ late bool _createStudentRecord;
 late final TextEditingController _searchController;
 String? _selectedStudentId;
 StudentEnrollmentData? _enrollment;
+String _lastAutoFilledUsername = '';
+⋮----
+void _autoFillUsername(String value) {
 ⋮----
 List<Student> get _unlinkedStudents => widget.unlinkedStudents
 ⋮----
@@ -10979,6 +11032,7 @@ const UnifiedUserDialog({
     this.departments = const [],
     this.subjects = const [],
     this.store,
+    this.provisioningService,
   });
 ⋮----
 final UnifiedUserEntryMode mode;
@@ -10986,6 +11040,7 @@ final List<SchoolClass> classes;
 final List<Department> departments;
 final List<Subject> subjects;
 final InstituteStore? store;
+final UserProvisioningService? provisioningService;
 ⋮----
 State<UnifiedUserDialog> createState() => _UnifiedUserDialogState();
 ⋮----
@@ -10995,6 +11050,7 @@ late final TextEditingController _displayNameController;
 late final TextEditingController _emailController;
 late final TextEditingController _usernameController;
 late final TextEditingController _passwordController;
+late final TextEditingController _teacherSearchController;
 ⋮----
 List<String> _selectedRoleIds = [];
 List<String> _selectedRoleCodes = [];
@@ -11006,11 +11062,14 @@ List<String> _departmentIds = [];
 List<String> _subjectIds = [];
 String? _rollNumber;
 String? _linkExistingStudentId;
+String? _linkExistingTeacherId;
+String _lastAutoFilledUsername = '';
 List<({String studentId, String relationship})> _parentChildLinks = [];
 bool _isStudentMode = false;
 bool _allowAdditionalRoles = false;
 bool _isSaving = false;
 bool _obscurePassword = true;
+bool _usernameEditedManually = false;
 int _step = 1;
 ⋮----
 bool get _canManageRoles {
@@ -11018,6 +11077,10 @@ bool get _canManageRoles {
 bool get _canCreateUser {
 ⋮----
 void initState() {
+⋮----
+bool get _canAutoFillUsername {
+⋮----
+void _autoFillUsername(String value) {
 ⋮----
 void _initializeModePresets() {
 ⋮----
@@ -11049,6 +11112,8 @@ List<Widget> _buildStep1(ThemeData theme, ColorScheme colorScheme) {
 ⋮----
 List<Widget> _buildStep2(ThemeData theme, ColorScheme colorScheme) {
 ⋮----
+Widget _buildTeacherLinkSection() {
+⋮----
 void _toggleRole(Role role, bool selected) {
 ⋮----
 bool _isRestrictedRole(String code) {
@@ -11060,6 +11125,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 ⋮----
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -11068,6 +11134,7 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
@@ -11105,12 +11172,13 @@ Future<List<Role>> _loadAvailableRoles(RBACStore rbacStore) async {
 ⋮----
 Future<void> _showCreateUserDialog(
 ⋮----
-// Kept temporarily for backwards-compatible widget tests; no entry point
-// opens this legacy dialog after the unified flow was introduced.
-// ignore: unused_element
-Future<void> _showLegacyCreateUserDialog(
-⋮----
 Future<void> _showAssignRoleDialog(BuildContext context, User user) async {
+⋮----
+// Load available roles from repository (with RBACStore.roles fallback)
+⋮----
+// Load available departments
+⋮----
+// Load user's current role assignments (excluding deleted/unavailable roles)
 ⋮----
 Future<void> _showAssignTeacherDialog(BuildContext context, User user) async {
 ⋮----
@@ -11321,6 +11389,15 @@ import 'package:attendance_app/core/database/database_helper.dart';
 void main() {
 
 ================
+File: test/core/models/institute_models_copy_with_test.dart
+================
+import 'package:flutter_test/flutter_test.dart';
+⋮----
+import 'package:attendance_app/core/models/institute_models.dart';
+⋮----
+void main() {
+
+================
 File: test/core/models/supabase_payload_test.dart
 ================
 import 'package:flutter_test/flutter_test.dart';
@@ -11472,6 +11549,20 @@ import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+⋮----
+void main() {
+
+================
+File: test/core/repositories/student_link_swap_test.dart
+================
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+⋮----
+import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/models/permission.dart';
+import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/repositories/student_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 ⋮----
 void main() {
 
@@ -11640,6 +11731,17 @@ import 'package:attendance_app/core/services/sync_service.dart';
 void main() {
 
 ================
+File: test/core/services/sync_reconcile_composite_key_test.dart
+================
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+⋮----
+import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
+⋮----
+void main() {
+
+================
 File: test/core/services/sync_service_test.dart
 ================
 import 'package:flutter_test/flutter_test.dart';
@@ -11764,6 +11866,27 @@ Future<String?> read({required String key}) async {
 Future<void> write({required String key, required String value}) async {}
 ⋮----
 Future<void> delete({required String key}) async {
+
+================
+File: test/core/state/institute_store_teacher_consistency_test.dart
+================
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+⋮----
+import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/repositories/class_repository.dart';
+import 'package:attendance_app/core/repositories/faculty_repository.dart';
+import 'package:attendance_app/core/repositories/student_repository.dart';
+import 'package:attendance_app/core/repositories/subject_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/models/permission.dart';
+⋮----
+void main() {
 
 ================
 File: test/core/state/notice_store_test.dart
@@ -11946,6 +12069,8 @@ void main() {
 ================
 File: test/features/dashboard/presentation/pages/add_dialogs_test.dart
 ================
+import 'dart:async';
+⋮----
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -11958,6 +12083,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/class_repository.dart';
 import 'package:attendance_app/core/repositories/faculty_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
@@ -11966,9 +12092,14 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/user_provisioning_service.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
+import 'package:attendance_app/features/dashboard/presentation/pages/students_content.dart';
+import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
+import 'package:attendance_app/features/users/presentation/widgets/student_enrollment_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
@@ -12014,8 +12145,18 @@ _FastRefreshInstituteStore({
 Future<void> init() async {}
 ⋮----
 class _FastRefreshUserStore extends UserStore {
+_FastRefreshUserStore({this.testUsers = const []});
+⋮----
+final List<User> testUsers;
+⋮----
+List<User> get users => List.unmodifiable(testUsers);
 ⋮----
 Future<void> loadUsers() async {}
+⋮----
+class _CapturingProvisioningService extends UserProvisioningService {
+UnifiedUserRequest? lastRequest;
+⋮----
+Future<UnifiedUserResult> provision(UnifiedUserRequest request) async {
 ⋮----
 class _FakeSubjectRepo extends SubjectRepository {
 final List<Subject> items = [];
@@ -12035,7 +12176,9 @@ void main() {
 // unauthenticated state, then populate the RBACStore with the permissions
 // required by the PermissionGuard-wrapped "Add ..." buttons.
 ⋮----
-Widget wrap(Widget child) {
+Widget wrap(Widget child, {List<User> users = const []}) {
+⋮----
+Future<void> openStudentLoginDialog(
 
 ================
 File: test/features/dashboard/presentation/pages/leave_content_test.dart
@@ -12368,6 +12511,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v9.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
@@ -12894,6 +13038,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v15.dar
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
+import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/notice_repository.dart';
 import 'package:attendance_app/core/repositories/timetable_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -12911,6 +13056,12 @@ _FakeNoticeRepo(this.items);
 final List<Notice> items;
 ⋮----
 Future<List<Notice>> getAll({bool includeDeleted = false}) async =>
+⋮----
+class _FakeAuthStore extends AuthStore {
+_FakeAuthStore(this._user);
+final User? _user;
+⋮----
+User? get currentUser => _user;
 ⋮----
 class _FakeTimetableRepo extends TimetableRepository {
 _FakeTimetableRepo(this.items);
