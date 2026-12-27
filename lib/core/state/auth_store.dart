@@ -908,24 +908,12 @@ class AuthStore extends ChangeNotifier {
         return 'Dev Super Administrator';
       case 'admin':
         return 'Dev Administrator';
-      case 'principal':
-        return 'Dev Principal';
-      case 'vice_principal':
-        return 'Dev Vice Principal';
       case 'hod':
         return 'Dev Head of Department';
       case 'teacher':
         return 'Dev Teacher';
       case 'student':
         return 'Dev Student';
-      case 'parent':
-        return 'Dev Parent';
-      case 'accountant':
-        return 'Dev Accountant';
-      case 'lab_in_charge':
-        return 'Dev Lab In-Charge';
-      case 'assistant':
-        return 'Dev Assistant';
       default:
         return 'Dev User';
     }
@@ -1203,9 +1191,9 @@ class AuthStore extends ChangeNotifier {
 
   /// Logs the current user out and clears the saved session.
   ///
-  /// When [clearSecure] is true the secure-storage session keys are removed;
-  /// otherwise they are retained (used for TTL-driven expiry).
-  Future<void> logout({bool clearSecure = false}) async {
+  /// When [clearSecure] is true (default) the secure-storage session keys are
+  /// removed; otherwise they are retained (used for TTL-driven expiry).
+  Future<void> logout({bool clearSecure = true}) async {
     // Best-effort cloud sign-out; local logout always proceeds.
     if (_cloudGateway.isReady) {
       try {

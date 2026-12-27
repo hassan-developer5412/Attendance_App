@@ -92,22 +92,22 @@ void main() {
       expect(find.text('Alice Student'), findsOneWidget);
     });
 
-    testWidgets('Authenticated parent without staff permissions routes directly to ParentViewContent', (tester) async {
-      final parentUser = User(
-        id: 'parent_1',
+    testWidgets('Removed parent role without staff permissions stays on staff/default shell (no ParentViewContent)', (tester) async {
+      final user = User(
+        id: 'legacy_parent_1',
         username: 'parent1',
-        displayName: 'Bob Parent',
+        displayName: 'Bob User',
         email: 'bob@parent.gilt.edu',
-        role: UserRole.parent,
+        role: UserRole.fromString('parent'),
       );
 
-      final authStore = _FakeAuthStore(user: parentUser);
+      final authStore = _FakeAuthStore(user: user);
       final rbacStore = RBACStore();
 
       await tester.pumpWidget(buildTestShell(authStore: authStore, rbacStore: rbacStore));
       await tester.pump();
 
-      expect(find.byType(ParentViewContent), findsOneWidget);
+      expect(find.byType(ParentViewContent), findsNothing);
       expect(find.byType(StudentSelfViewContent), findsNothing);
     });
 
@@ -124,7 +124,7 @@ void main() {
         username: 'custom_clerk',
         displayName: 'Clerk User',
         email: 'clerk@institute.edu',
-        role: UserRole.assistant,
+        role: UserRole.teacher,
       );
 
       final customRole = Role(

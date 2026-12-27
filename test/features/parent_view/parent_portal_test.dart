@@ -35,7 +35,7 @@ class _ParentAuthStore extends AuthStore {
         username: 'parent',
         displayName: 'Parent Account',
         email: 'parent@example.test',
-        role: UserRole.parent,
+        role: UserRole.student,
       );
 
   final User _user;

@@ -34,8 +34,8 @@ void main() {
     test('seeds the complete demo data set with correct counts', () async {
       await DevDataSeeder.seedDemoData(db);
 
-      // Users: 1 admin + 2 HODs + 4 teachers + 15 students + 2 parents = 24
-      expect(await count('users'), 24);
+      // Users: 1 admin + 2 HODs + 4 teachers + 15 students = 22
+      expect(await count('users'), 22);
       expect(
         (await db.query('users', where: "role = 'admin'")).length,
         1,
@@ -54,7 +54,7 @@ void main() {
       );
       expect(
         (await db.query('users', where: "role = 'parent'")).length,
-        2,
+        0,
       );
 
       // The admin username is admin_demo.
@@ -79,11 +79,11 @@ void main() {
       expect(await count('attendance_records'), 450);
 
       // Notices.
-      expect(await count('notices'), 3);
+      expect(await count('notices'), 2);
 
       // RBAC links.
-      expect(await count('user_roles'), 24);
-      expect(await count('user_departments'), 24);
+      expect(await count('user_roles'), 22);
+      expect(await count('user_departments'), 22);
     });
     test('passwords are bcrypt-hashed and verify correctly', () async {
       await DevDataSeeder.seedDemoData(db);
@@ -212,7 +212,7 @@ void main() {
       await DevDataSeeder.clearDemoData(db);
       await DevDataSeeder.seedDemoData(db);
 
-      expect(await count('users'), 24);
+      expect(await count('users'), 22);
       expect(await count('students'), 15);
       expect(await count('attendance_records'), 450);
 

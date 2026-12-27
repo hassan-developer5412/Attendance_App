@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -21,15 +21,9 @@ class _DevRole {
 
 const List<_DevRole> _kDevQuickLoginRoles = [
   _DevRole(code: 'admin', label: 'Admin'),
-  _DevRole(code: 'principal', label: 'Principal'),
-  _DevRole(code: 'vice_principal', label: 'Vice Principal'),
   _DevRole(code: 'hod', label: 'HOD'),
   _DevRole(code: 'teacher', label: 'Teacher'),
   _DevRole(code: 'student', label: 'Student'),
-  _DevRole(code: 'parent', label: 'Parent'),
-  _DevRole(code: 'accountant', label: 'Accountant'),
-  _DevRole(code: 'lab_in_charge', label: 'Lab In-Charge'),
-  _DevRole(code: 'assistant', label: 'Assistant'),
 ];
 
 /// Professional Login Screen backed by database authentication.

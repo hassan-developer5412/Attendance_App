@@ -195,15 +195,9 @@ void main() {
 
       final devRoleCodes = <String>[
         'admin',
-        'principal',
-        'vice_principal',
         'hod',
         'teacher',
         'student',
-        'parent',
-        'accountant',
-        'lab_in_charge',
-        'assistant',
       ];
 
       // One compact quick-login button per predefined role.

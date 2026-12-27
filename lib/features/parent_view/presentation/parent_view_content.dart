@@ -274,7 +274,9 @@ class _ParentViewContentState extends State<ParentViewContent>
     if (shouldLogout == true && mounted) {
       try {
         final authStore = Provider.of<AuthStore>(context, listen: false);
-        await authStore.logout().timeout(const Duration(seconds: 10));
+        await authStore
+            .logout(clearSecure: true)
+            .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('Logout failed in ParentViewContent: $e');
       }

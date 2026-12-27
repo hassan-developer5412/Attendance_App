@@ -186,28 +186,28 @@ void main() {
     expect(config.showQuickAttendance, isFalse);
   });
 
-  test('Principal with linked teacher includes mySchedule first', () {
-    const userId = 'u-principal';
-    final principalRole = Role(
-      id: 'r-principal',
-      name: 'Principal',
-      code: 'principal',
+  test('Admin with linked teacher includes mySchedule first', () {
+    const userId = 'u-admin';
+    final adminRole = Role(
+      id: 'r-admin',
+      name: 'Administrator',
+      code: 'admin',
       isInstituteWide: true,
     );
     final teacher = makeTeacher(
-      id: 't-principal',
+      id: 't-admin',
       userId: userId,
       departmentId: deptCit,
     );
     configurePermissions(
       userId: userId,
-      roles: [principalRole],
-      grants: {principalRole.id: PermissionCodes.allCodes.toSet()},
+      roles: [adminRole],
+      grants: {adminRole.id: PermissionCodes.allCodes.toSet()},
     );
 
     final config = TimetableViewConfig.resolve(
-      authStore: _FakeAuthStore(makeUser(userId, UserRole.principal)),
-      rbacStore: _FakeRBACStore(userId: userId, testRoles: [principalRole]),
+      authStore: _FakeAuthStore(makeUser(userId, UserRole.admin)),
+      rbacStore: _FakeRBACStore(userId: userId, testRoles: [adminRole]),
       permissionService: PermissionService.instance,
       instituteStore: _FakeInstituteStore(testTeachers: [teacher]),
     );
@@ -422,12 +422,13 @@ void main() {
     expect(config.showQuickAttendance, isFalse);
   });
 
-  test('Lab In-Charge defaults to live with defaultLabsOnly true', () {
+  test('Custom role with lab permissions resolves from permissions without hardcoded lab preset', () {
     const userId = 'u-lab';
     final labRole = Role(
       id: 'r-lab',
       name: 'Lab In-Charge',
       code: 'lab_in_charge',
+      isCustom: true,
       isInstituteWide: false,
     );
     configurePermissions(
@@ -444,7 +445,7 @@ void main() {
     );
 
     final config = TimetableViewConfig.resolve(
-      authStore: _FakeAuthStore(makeUser(userId, UserRole.labInCharge)),
+      authStore: _FakeAuthStore(makeUser(userId, UserRole.teacher)),
       rbacStore: _FakeRBACStore(
         userId: userId,
         testRoles: [labRole],
@@ -454,20 +455,20 @@ void main() {
       instituteStore: _FakeInstituteStore(),
     );
 
-    expect(config.defaultMode, TimetableViewMode.live);
-    expect(config.defaultLabsOnly, isTrue);
+    expect(config.defaultMode, TimetableViewMode.byClass);
+    expect(config.defaultLabsOnly, isFalse);
     expect(config.allowedModes, [
-      TimetableViewMode.live,
       TimetableViewMode.byClass,
+      TimetableViewMode.byTeacher,
     ]);
     expect(config.canManageAny, isFalse);
     expect(config.showQuickAttendance, isFalse);
   });
 
-  test('Assistant and Accountant resolve to read-only byClass preset', () {
+  test('Read-only custom roles resolve to read-only byClass preset', () {
     for (final entry in [
-      (id: 'u-assistant', role: UserRole.assistant, code: 'assistant', name: 'Assistant'),
-      (id: 'u-accountant', role: UserRole.accountant, code: 'accountant', name: 'Accountant'),
+      (id: 'u-assistant', role: UserRole.teacher, code: 'assistant', name: 'Assistant'),
+      (id: 'u-accountant', role: UserRole.teacher, code: 'accountant', name: 'Accountant'),
     ]) {
       final role = Role(
         id: 'r-${entry.code}',
@@ -523,7 +524,7 @@ void main() {
     );
 
     final config = TimetableViewConfig.resolve(
-      authStore: _FakeAuthStore(makeUser(userId, UserRole.assistant)),
+      authStore: _FakeAuthStore(makeUser(userId, UserRole.teacher)),
       rbacStore: _FakeRBACStore(userId: userId, testRoles: [customWide]),
       permissionService: PermissionService.instance,
       instituteStore: _FakeInstituteStore(),
@@ -558,7 +559,7 @@ void main() {
     );
 
     final config = TimetableViewConfig.resolve(
-      authStore: _FakeAuthStore(makeUser(userId, UserRole.assistant)),
+      authStore: _FakeAuthStore(makeUser(userId, UserRole.teacher)),
       rbacStore: _FakeRBACStore(
         userId: userId,
         testRoles: [customRo],

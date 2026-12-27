@@ -347,15 +347,13 @@ class RBACStore extends ChangeNotifier {
   }
 
   /// Resolves the role code to use for the cloud fallback. Institute-wide roles
-  /// (`super_admin`, `admin`, `principal`, `vice_principal`) keep their code;
-  /// anything else degrades to `teacher`.
+  /// (`super_admin`, `admin`) keep their code; anything else degrades to
+  /// `teacher`.
   static String _fallbackRoleCode(UserRole? role) {
     if (role == null) return UserRole.teacher.code;
     switch (role) {
       case UserRole.superAdmin:
       case UserRole.admin:
-      case UserRole.principal:
-      case UserRole.vicePrincipal:
         return role.code;
       default:
         return UserRole.teacher.code;
@@ -364,10 +362,7 @@ class RBACStore extends ChangeNotifier {
 
   /// Whether [code] is one of the institute-wide administrator roles.
   static bool _isInstituteWideCode(String code) {
-    return code == 'super_admin' ||
-        code == 'admin' ||
-        code == 'principal' ||
-        code == 'vice_principal';
+    return code == 'super_admin' || code == 'admin';
   }
 
   static String _fallbackRoleName(String code) {
@@ -376,10 +371,6 @@ class RBACStore extends ChangeNotifier {
         return 'Super Administrator';
       case 'admin':
         return 'Administrator';
-      case 'principal':
-        return 'Principal';
-      case 'vice_principal':
-        return 'Vice Principal';
       default:
         return 'Teacher';
     }

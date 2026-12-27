@@ -22,7 +22,6 @@ import 'package:attendance_app/features/dashboard/presentation/pages/teachers_co
 import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/timetable_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/sync_status_pill.dart';
-import 'package:attendance_app/features/parent_view/presentation/parent_view_content.dart';
 import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/student_self_view_content.dart';
 import 'package:attendance_app/features/users/presentation/user_management_content.dart';
@@ -128,11 +127,6 @@ class _DashboardShellState extends State<DashboardShell> {
   bool _holdsStudentRole(AuthStore authStore, RBACStore rbacStore) {
     return authStore.currentUserRole == UserRole.student ||
         rbacStore.currentUserRoles.any((r) => r.code == 'student');
-  }
-
-  bool _holdsParentRole(AuthStore authStore, RBACStore rbacStore) {
-    return authStore.currentUserRole == UserRole.parent ||
-        rbacStore.currentUserRoles.any((r) => r.code == 'parent');
   }
 
   bool _hasStaffDashboardPermissions(RBACStore rbacStore) {
@@ -312,7 +306,7 @@ class _DashboardShellState extends State<DashboardShell> {
       try {
         await context
             .read<AuthStore>()
-            .logout()
+            .logout(clearSecure: true)
             .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('Logout failed in DashboardShell: $e');
@@ -595,14 +589,10 @@ class _DashboardShellState extends State<DashboardShell> {
     final authStore = context.watch<AuthStore>();
     final rbacStore = context.watch<RBACStore>();
 
-    // Direct routing for authenticated users holding student or parent roles without staff permissions.
+    // Direct routing for authenticated users holding the student role without staff permissions.
     final holdsStudent = _holdsStudentRole(authStore, rbacStore);
-    final holdsParent = _holdsParentRole(authStore, rbacStore);
 
-    if ((holdsStudent || holdsParent) && !_hasStaffDashboardPermissions(rbacStore)) {
-      if (holdsParent) {
-        return const ParentViewContent();
-      }
+    if (holdsStudent && !_hasStaffDashboardPermissions(rbacStore)) {
       return const StudentSelfViewContent();
     }
 

@@ -168,7 +168,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       _student = student;
       _resolvedStudentId =
           student?.id ?? (user == null ? widget.studentId : null) ?? '';
-      _resolvedStudentName = student?.name ?? '';
+      _resolvedStudentName = student?.name ?? user?.displayName ?? '';
 
       // 2. Resolve Class and Subjects
       if (student != null && instituteStore != null) {
@@ -331,7 +331,9 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
     if (shouldLogout == true && mounted) {
       try {
         final authStore = Provider.of<AuthStore>(context, listen: false);
-        await authStore.logout().timeout(const Duration(seconds: 10));
+        await authStore
+            .logout(clearSecure: true)
+            .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('Logout failed in StudentSelfViewContent: $e');
       }

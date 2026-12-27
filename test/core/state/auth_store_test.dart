@@ -318,6 +318,73 @@ void main() {
       expect(storedId, isNull);
     });
 
+    test('logout with no arguments clears secure storage and prevents session restore',
+        () async {
+      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+
+      await store.login('jsmith', 'Pass123!');
+      expect(store.isLoggedIn, isTrue);
+
+      await store.logout();
+      expect(store.isLoggedIn, isFalse);
+      expect(store.currentUser, isNull);
+
+      expect(await store.sessionStorage.read(key: 'session_user_id'), isNull);
+      expect(await store.sessionStorage.read(key: 'session_user_role'), isNull);
+      expect(await store.sessionStorage.read(key: 'session_expires_at'), isNull);
+      expect(
+        await store.sessionStorage.read(key: 'session_last_activity'),
+        isNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_remember_me'),
+        isNull,
+      );
+
+      final restored = AuthStore(
+        userRepository: repo,
+        secureStorage: store.sessionStorage,
+        databaseHelper: dbHelper,
+      );
+      await restored.init();
+
+      expect(restored.isLoggedIn, isFalse);
+      expect(restored.currentUser, isNull);
+    });
+
+    test('logout(clearSecure: false) retains secure storage keys', () async {
+      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+
+      final user = await store.login('jsmith', 'Pass123!');
+      expect(user, isNotNull);
+      expect(store.isLoggedIn, isTrue);
+
+      await store.logout(clearSecure: false);
+      expect(store.isLoggedIn, isFalse);
+      expect(store.currentUser, isNull);
+
+      expect(
+        await store.sessionStorage.read(key: 'session_user_id'),
+        equals(user!.id),
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_user_role'),
+        equals('teacher'),
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_expires_at'),
+        isNotNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_last_activity'),
+        isNotNull,
+      );
+      expect(
+        await store.sessionStorage.read(key: 'session_remember_me'),
+        equals('true'),
+      );
+    });
+
     test('login with rememberMe: true persists and restores session on restart',
         () async {
       await insertActiveUser(username: 'jsmith', password: 'Pass123!');
@@ -602,7 +669,7 @@ void main() {
             profile: {
               'id': 'auth-uid-123',
               'institute_id': 'inst-gilt-001',
-              'role': 'principal',
+              'role': 'admin',
               'display_name': 'Dr. Ayesha Khan',
               'email': 'ayesha@gilt.edu.pk',
               'is_suspended': false,
@@ -625,7 +692,7 @@ void main() {
         expect(cloudStore.isLoggedIn, isTrue);
         expect(user!.displayName, equals('Dr. Ayesha Khan'));
         expect(user.email, equals('ayesha@gilt.edu.pk'));
-        expect(user.role, equals(UserRole.principal));
+        expect(user.role, equals(UserRole.admin));
         expect(SupabaseConfig.instituteId, equals('inst-gilt-001'));
         // Cloud login now awaits only the lightweight bootstrap, not full pullAll.
         expect(cloudGateway.pullAuthBootstrapCount, equals(1));
@@ -639,7 +706,7 @@ void main() {
         );
         expect(
           await cloudStore.sessionStorage.read(key: 'session_user_role'),
-          equals('principal'),
+          equals('admin'),
         );
         expect(
           await cloudStore.sessionStorage.read(key: 'session_expires_at'),
@@ -655,7 +722,7 @@ void main() {
         expect(rows, hasLength(1));
         final dbRow = rows.first;
         expect(dbRow['institute_id'], equals('inst-gilt-001'));
-        expect(dbRow['role'], equals('principal'));
+        expect(dbRow['role'], equals('admin'));
         expect(dbRow['display_name'], equals('Dr. Ayesha Khan'));
         expect(dbRow['email'], equals('ayesha@gilt.edu.pk'));
         expect(
@@ -836,20 +903,20 @@ void main() {
       );
     });
 
-    test('loadForUser falls back to principal when SQLite RBAC tables are missing', () async {
-      await store.loadForUser('u_principal', fallbackRole: UserRole.principal);
+    test('loadForUser falls back to admin when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
 
       expect(store.isLoaded, isTrue);
-      expect(store.currentUserRoles.first.code, equals('principal'));
+      expect(store.currentUserRoles.first.code, equals('admin'));
       expect(store.currentUserRoles.first.isInstituteWide, isTrue);
       expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
     });
 
-    test('loadForUser falls back to vice_principal when SQLite RBAC tables are missing', () async {
-      await store.loadForUser('u_vp', fallbackRole: UserRole.vicePrincipal);
+    test('loadForUser falls back to super_admin when SQLite RBAC tables are missing', () async {
+      await store.loadForUser('u_super', fallbackRole: UserRole.superAdmin);
 
       expect(store.isLoaded, isTrue);
-      expect(store.currentUserRoles.first.code, equals('vice_principal'));
+      expect(store.currentUserRoles.first.code, equals('super_admin'));
       expect(store.currentUserRoles.first.isInstituteWide, isTrue);
       expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
     });

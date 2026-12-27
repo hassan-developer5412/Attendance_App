@@ -874,15 +874,9 @@ class UserProvisioningService {
     final ordered = <String>[
       UserRole.superAdmin.code,
       UserRole.admin.code,
-      UserRole.principal.code,
-      UserRole.vicePrincipal.code,
       UserRole.hod.code,
       UserRole.teacher.code,
       UserRole.student.code,
-      UserRole.parent.code,
-      UserRole.accountant.code,
-      UserRole.labInCharge.code,
-      UserRole.assistant.code,
     ];
     for (final priority in ordered) {
       if (codes.contains(priority)) return priority;

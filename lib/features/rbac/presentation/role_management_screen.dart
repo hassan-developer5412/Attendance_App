@@ -507,8 +507,12 @@ class _RoleManagementScreenState extends State<RoleManagementScreen> {
         final selectedRole = useSidePanel ? _selectedRole : null;
         final panelWidth = constraints.maxWidth >= 1200 ? 440.0 : 390.0;
 
+        final visibleRoles = _roles
+            .where((role) => role.code.toLowerCase() != 'super_admin')
+            .toList();
+
         final grid = _RoleCardGrid(
-          roles: _roles,
+          roles: visibleRoles,
           selectedRoleId: selectedRole?.id,
           useSidePanel: useSidePanel,
           onEditOrView: (role) =>

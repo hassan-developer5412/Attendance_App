@@ -11,7 +11,6 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
-import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_enrollment_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/teacher_subjects_section.dart';
@@ -62,7 +61,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   String? _linkExistingStudentId;
   String? _linkExistingTeacherId;
   String _lastAutoFilledUsername = '';
-  List<({String studentId, String relationship})> _parentChildLinks = [];
   bool _isStudentMode = false;
   bool _allowAdditionalRoles = false;
   bool _isSaving = false;
@@ -136,10 +134,18 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     _selectedRoleCodes = [role.code];
   }
 
+  bool get _isSuperAdmin {
+    final rbac = context.read<RBACStore>();
+    return rbac.currentUserRoles.any((r) => r.code == UserRole.superAdmin.code);
+  }
+
   List<Role> get _allRoles {
     final rbac = context.read<RBACStore>();
     final roles = rbac.roles;
-    if (roles.isNotEmpty) return roles;
+    if (roles.isNotEmpty) {
+      if (_isSuperAdmin) return roles;
+      return roles.where((r) => r.code != UserRole.superAdmin.code).toList();
+    }
     return [
       Role(
         id: 'admin',
@@ -150,8 +156,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
       Role(id: 'hod', name: 'Head of Department', code: 'hod'),
       Role(id: 'teacher', name: 'Teacher / Faculty', code: 'teacher'),
       Role(id: 'student', name: 'Student', code: 'student'),
-      Role(id: 'parent', name: 'Parent', code: 'parent'),
-      Role(id: 'accountant', name: 'Accountant', code: 'accountant'),
     ];
   }
 
@@ -172,7 +176,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     );
     return _createTeacherProfile ||
         _createStudentRecord ||
-        (_selectedRoleCodes.contains('parent') && _createLoginAccount) ||
         (_selectedRoleCodes.contains('student') && _createLoginAccount) ||
         (selectedRoles.any(
               (role) =>
@@ -190,7 +193,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   }
 
   List<String> get _teachingProfileRoleCodes {
-    return <String>['teacher', 'hod', 'principal', 'vice_principal', 'admin'];
+    return <String>['teacher', 'hod', 'admin'];
   }
 
   bool get _canOfferTeachingProfile => _allRoles.any(
@@ -285,7 +288,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         createStudentRecord: _createStudentRecord,
         rollNumber: _rollNumber,
         linkExistingStudentId: _linkExistingStudentId,
-        parentChildLinks: _parentChildLinks,
       );
 
       await service.provision(request);
@@ -757,18 +759,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
               }
             });
           },
-        ),
-      );
-      sections.add(const SizedBox(height: 16));
-    }
-
-    if (_selectedRoleCodes.contains('parent') && _createLoginAccount) {
-      final instituteStore = widget.store ?? context.read<InstituteStore>();
-      sections.add(
-        ParentChildrenSection(
-          students: instituteStore.students,
-          store: instituteStore,
-          onChanged: (links) => setState(() => _parentChildLinks = links),
         ),
       );
       sections.add(const SizedBox(height: 16));

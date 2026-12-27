@@ -130,7 +130,7 @@ class MigrationHelpers {
     {'code': 'user.create', 'module': 'users', 'description': 'Create users'},
     {'code': 'user.edit', 'module': 'users', 'description': 'Edit users'},
     {'code': 'user.delete', 'module': 'users', 'description': 'Delete users'},
-    {'code': 'user.manage_roles', 'module': 'users', 'description': 'Manage user roles (Admin / Principal / VP)'},
+    {'code': 'user.manage_roles', 'module': 'users', 'description': 'Manage user roles (Admin)'},
     {'code': 'class.manage', 'module': 'classes', 'description': 'Manage classes'},
     {'code': 'report.view', 'module': 'reports', 'description': 'View reports'},
     {'code': 'fee.view', 'module': 'fees', 'description': 'View fees'},
@@ -154,23 +154,16 @@ class MigrationHelpers {
   /// Canonical role seed data: (name, code, description, isInstituteWide).
   static const _kRoles = <Map<String, dynamic>>[
     {'name': 'Administrator', 'code': 'admin', 'description': 'Full system access including user and role management.', 'isInstituteWide': true},
-    {'name': 'Principal', 'code': 'principal', 'description': 'Institute-wide academic authority.', 'isInstituteWide': true},
-    {'name': 'Vice Principal', 'code': 'vice_principal', 'description': 'Institute-wide academic authority.', 'isInstituteWide': true},
     {'name': 'Head of Department', 'code': 'hod', 'description': 'Department-scoped academic authority (default grant scope).', 'isInstituteWide': false},
     {'name': 'Teacher', 'code': 'teacher', 'description': 'Classroom instruction and attendance for own classes.', 'isInstituteWide': false},
     {'name': 'Student', 'code': 'student', 'description': 'Own records only.', 'isInstituteWide': false},
-    {'name': 'Parent', 'code': 'parent', 'description': "Child's records only.", 'isInstituteWide': false},
-    {'name': 'Accountant', 'code': 'accountant', 'description': 'Fees and payments.', 'isInstituteWide': false},
-    {'name': 'Lab In-Charge', 'code': 'lab_in_charge', 'description': 'Lab inventory.', 'isInstituteWide': false},
-    {'name': 'Assistant', 'code': 'assistant', 'description': 'Limited administrative support.', 'isInstituteWide': false},
   ];
 
   /// Default role → permission grants: (roleCode, permissionCode).
   static final _kRoleGrants = <Map<String, String>>[
     // Institute-wide roles receive every permission.
-    for (final roleCode in <String>['admin', 'principal', 'vice_principal'])
-      for (final perm in _kPermissions)
-        {'roleCode': roleCode, 'permCode': perm['code']!},
+    for (final perm in _kPermissions)
+      {'roleCode': 'admin', 'permCode': perm['code']!},
     // HOD — department-scoped.
     {'roleCode': 'hod', 'permCode': 'student.view'},
     {'roleCode': 'hod', 'permCode': 'student.edit'},
@@ -187,70 +180,32 @@ class MigrationHelpers {
     {'roleCode': 'teacher', 'permCode': 'attendance.mark'},
     {'roleCode': 'teacher', 'permCode': 'student.view'},
     {'roleCode': 'teacher', 'permCode': 'leave.view'},
-    // Student / Parent — own records.
+    // Student — own records.
     {'roleCode': 'student', 'permCode': 'attendance.view'},
     {'roleCode': 'student', 'permCode': 'leave.view'},
     {'roleCode': 'student', 'permCode': 'dashboard.view'},
-    {'roleCode': 'parent', 'permCode': 'attendance.view'},
-    {'roleCode': 'parent', 'permCode': 'leave.view'},
-    {'roleCode': 'parent', 'permCode': 'dashboard.view'},
-    // Accountant.
-    {'roleCode': 'accountant', 'permCode': 'fee.view'},
-    {'roleCode': 'accountant', 'permCode': 'fee.manage'},
-    {'roleCode': 'accountant', 'permCode': 'report.view'},
-    // Lab In-Charge.
-    {'roleCode': 'lab_in_charge', 'permCode': 'lab.view'},
-    {'roleCode': 'lab_in_charge', 'permCode': 'lab.manage'},
-    // Assistant.
-    {'roleCode': 'assistant', 'permCode': 'student.view'},
-    {'roleCode': 'assistant', 'permCode': 'attendance.view'},
-    {'roleCode': 'assistant', 'permCode': 'dashboard.view'},
-    // Notices — view: all roles; manage: Admin, Principal, VP, HOD.
-    // Institute-wide roles (admin, principal, vice_principal) already receive
-    // every permission via the blanket _kPermissions loop above.
+    // Notices — view: all roles; manage: Admin, HOD.
     {'roleCode': 'hod', 'permCode': 'notice.view'},
     {'roleCode': 'hod', 'permCode': 'notice.manage'},
     {'roleCode': 'teacher', 'permCode': 'notice.view'},
     {'roleCode': 'student', 'permCode': 'notice.view'},
-    {'roleCode': 'parent', 'permCode': 'notice.view'},
-    {'roleCode': 'accountant', 'permCode': 'notice.view'},
-    {'roleCode': 'lab_in_charge', 'permCode': 'notice.view'},
-    {'roleCode': 'assistant', 'permCode': 'notice.view'},
-    // Timetable — view: all roles; manage: Admin, Principal, VP, HOD.
-    // Institute-wide roles (admin, principal, vice_principal) already receive
-    // every permission via the blanket _kPermissions loop above.
+    // Timetable — view: all roles; manage: Admin, HOD.
     {'roleCode': 'hod', 'permCode': 'timetable.view'},
     {'roleCode': 'hod', 'permCode': 'timetable.manage'},
     {'roleCode': 'teacher', 'permCode': 'timetable.view'},
     {'roleCode': 'student', 'permCode': 'timetable.view'},
-    {'roleCode': 'parent', 'permCode': 'timetable.view'},
-    {'roleCode': 'accountant', 'permCode': 'timetable.view'},
-    {'roleCode': 'lab_in_charge', 'permCode': 'timetable.view'},
-    {'roleCode': 'assistant', 'permCode': 'timetable.view'},
-    // Course Outline (Syllabus) — view: all roles; manage: Admin, Principal, VP, HOD, Teacher.
-    // Institute-wide roles (admin, principal, vice_principal) already receive
-    // every permission via the blanket _kPermissions loop above.
+    // Course Outline (Syllabus) — view: all roles; manage: Admin, HOD, Teacher.
     {'roleCode': 'hod', 'permCode': 'syllabus.view'},
     {'roleCode': 'hod', 'permCode': 'syllabus.manage'},
     {'roleCode': 'teacher', 'permCode': 'syllabus.view'},
     {'roleCode': 'teacher', 'permCode': 'syllabus.manage'},
     {'roleCode': 'student', 'permCode': 'syllabus.view'},
-    {'roleCode': 'parent', 'permCode': 'syllabus.view'},
-    {'roleCode': 'accountant', 'permCode': 'syllabus.view'},
-    {'roleCode': 'lab_in_charge', 'permCode': 'syllabus.view'},
-    {'roleCode': 'assistant', 'permCode': 'syllabus.view'},
-    // Test Scheduling — view: all roles; manage: Admin, Principal, VP, HOD, Teacher.
-    // Institute-wide roles (admin, principal, vice_principal) already receive
-    // every permission via the blanket _kPermissions loop above.
+    // Test Scheduling — view: all roles; manage: Admin, HOD, Teacher.
     {'roleCode': 'hod', 'permCode': 'test.view'},
     {'roleCode': 'hod', 'permCode': 'test.manage'},
     {'roleCode': 'teacher', 'permCode': 'test.view'},
     {'roleCode': 'teacher', 'permCode': 'test.manage'},
     {'roleCode': 'student', 'permCode': 'test.view'},
-    {'roleCode': 'parent', 'permCode': 'test.view'},
-    {'roleCode': 'accountant', 'permCode': 'test.view'},
-    {'roleCode': 'lab_in_charge', 'permCode': 'test.view'},
-    {'roleCode': 'assistant', 'permCode': 'test.view'},
   ];
 
   /// Idempotently seeds the predefined permissions, roles and default grants.

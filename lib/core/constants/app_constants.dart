@@ -223,15 +223,9 @@ enum InventoryCategory {
 enum UserRole {
   admin('admin'),
   superAdmin('super_admin'),
-  principal('principal'),
-  vicePrincipal('vice_principal'),
   hod('hod'),
   teacher('teacher'),
-  student('student'),
-  parent('parent'),
-  accountant('accountant'),
-  labInCharge('lab_in_charge'),
-  assistant('assistant');
+  student('student');
 
   const UserRole(this._code);
 
@@ -294,7 +288,7 @@ class PermissionCodes {
   static const userCreate = 'user.create';
   static const userEdit = 'user.edit';
   static const userDelete = 'user.delete';
-  /// Grants authority to assign/modify user roles (Admin / Principal / VP).
+  /// Grants authority to assign/modify user roles (Admin).
   static const userManageRoles = 'user.manage_roles';
 
   // ┌── Classes ───────────────────────────────────────────────────────────
@@ -316,7 +310,7 @@ class PermissionCodes {
   static const noticeView = 'notice.view';
 
   /// Grants authority to create, edit, pin, and delete notices
-  /// (Admin, Principal, Vice Principal, HOD).
+  /// (Admin, HOD).
   static const noticeManage = 'notice.manage';
 
   // ┌── Weekly Class & Lab Timetable ──────────────────────────────────────
@@ -324,7 +318,7 @@ class PermissionCodes {
   static const timetableView = 'timetable.view';
 
   /// Grants authority to create, edit, and delete timetable slots
-  /// (Admin, Principal, Vice Principal, HOD).
+  /// (Admin, HOD).
   static const timetableManage = 'timetable.manage';
 
   // ┌── Course Outline (Syllabus) ─────────────────────────────────────────
@@ -332,7 +326,7 @@ class PermissionCodes {
   static const syllabusView = 'syllabus.view';
 
   /// Grants authority to create, edit, and delete syllabus chapters and topics
-  /// (Admin, Principal, Vice Principal, HOD, Teacher).
+  /// (Admin, HOD, Teacher).
   static const syllabusManage = 'syllabus.manage';
 
   // ┌── Test Scheduling ────────────────────────────────────────────────────
@@ -340,7 +334,7 @@ class PermissionCodes {
   static const testView = 'test.view';
 
   /// Grants authority to create, reschedule, and cancel tests
-  /// (Admin, Principal, Vice Principal, HOD, Teacher).
+  /// (Admin, HOD, Teacher).
   static const testManage = 'test.manage';
 
   // ┌── Settings ──────────────────────────────────────────────────────────
@@ -351,7 +345,7 @@ class PermissionCodes {
 
   /// Every permission code declared above. Used for bulk grants (e.g. the
   /// Flutter Web / cloud RBAC fallback where institute-wide roles such as
-  /// `super_admin`, `admin`, `principal` and `vice_principal` hold all modules).
+  /// `super_admin` and `admin` hold all modules).
   static List<String> get allCodes => <String>[
     studentView,
     studentCreate,

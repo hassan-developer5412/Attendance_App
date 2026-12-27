@@ -70,6 +70,25 @@ void main() {
       whereArgs: [code],
       limit: 1,
     );
+    if (rows.isEmpty && code == 'parent') {
+      final now = DateTime.now().toUtc().toIso8601String();
+      final id = 'role-custom-parent';
+      await db.insert('roles', {
+        'id': id,
+        'name': 'Parent',
+        'code': 'parent',
+        'description': 'Custom parent role for legacy link test.',
+        'is_custom': 1,
+        'is_institute_wide': 0,
+        'created_at': now,
+        'updated_at': now,
+        'sync_status': 'SYNCED',
+        'is_deleted': 0,
+        'is_synced': 1,
+        'institute_id': AppConstants.defaultInstituteId,
+      });
+      return id;
+    }
     expect(rows, isNotEmpty);
     return rows.single['id']! as String;
   }

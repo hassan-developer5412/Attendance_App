@@ -861,7 +861,7 @@ void main() {
         id: 'u_parent_1',
         username: 'parent1',
         email: 'parent1@gilt.edu',
-        role: UserRole.parent,
+        role: UserRole.student,
         displayName: 'Parent Khan',
         rollNo: 'CIT-001',
       );

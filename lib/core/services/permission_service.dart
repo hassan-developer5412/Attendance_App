@@ -348,10 +348,7 @@ class PermissionService {
   /// Whether [role] is a department-scoped staff role whose grants are
   /// limited to the user's assigned departments.
   static bool _isDepartmentScopedStaffRole(Role role) {
-    return role.code == 'hod' ||
-        role.code == 'lab_in_charge' ||
-        role.code == 'assistant' ||
-        role.isCustom;
+    return role.code == 'hod' || role.isCustom;
   }
 
   /// Returns `true` when the user holds *all* of [permissions].
@@ -418,9 +415,7 @@ class PermissionService {
       if (role == null || role.isDeleted) continue;
       if (role.isInstituteWide ||
           Role.isCodeInstituteWide(role.code) ||
-          role.code == 'admin' ||
-          role.code == 'principal' ||
-          role.code == 'vice_principal') {
+          role.code == 'admin') {
         return true;
       }
     }

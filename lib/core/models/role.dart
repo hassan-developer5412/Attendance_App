@@ -3,13 +3,12 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 /// A role in the RBAC model.
 ///
-/// Predefined roles (Super Admin, Admin, Principal, Vice Principal, HOD,
-/// Teacher, Student, Parent, Accountant, Lab In-Charge, Assistant) ship with
+/// Predefined roles (Super Admin, Admin, HOD, Teacher, Student) ship with
 /// default permission grants. Administrators can create [isCustom] roles and
 /// edit their grants via the role management UI.
 ///
 /// [isInstituteWide] marks roles whose grants apply institute-wide regardless of
-/// department (Super Admin, Admin, Principal, Vice Principal).
+/// department (Super Admin, Admin).
 /// Department-scoped roles such as HOD only apply their grants within the
 /// user's assigned departments.
 class Role {
@@ -33,7 +32,7 @@ class Role {
   final String id;
   /// Human-readable role name shown in the UI.
   final String name;
-  /// Stable code used for logic branching, e.g. `principal`, `hod`.
+  /// Stable code used for logic branching, e.g. `admin`, `hod`.
   final String code;
   final String description;
   /// True when the role was created by an administrator (not predefined).
@@ -51,23 +50,15 @@ class Role {
   static const _kPredefined = <String>{
     'admin',
     'super_admin',
-    'principal',
-    'vice_principal',
     'hod',
     'teacher',
     'student',
-    'parent',
-    'accountant',
-    'lab_in_charge',
-    'assistant',
   };
 
   /// Roles whose grants apply institute-wide regardless of department.
   static const _kInstituteWide = <String>{
     'admin',
     'super_admin',
-    'principal',
-    'vice_principal',
   };
 
   static Set<String> get predefinedCodes => _kPredefined;

@@ -6,7 +6,6 @@ import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
-import 'package:attendance_app/core/repositories/parent_link_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
@@ -19,7 +18,6 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
-import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 
 /// Screen for managing system users, staff allocations, and account security.
@@ -92,7 +90,16 @@ class _UserManagementContentState extends State<UserManagementContent> {
     if (roles.isEmpty) {
       roles = rbacStore.roles;
     }
-    final activeRoles = roles.where((r) => !r.isDeleted).toList()
+    final isSuperAdmin = rbacStore.currentUserRoles.any(
+      (r) => r.code == UserRole.superAdmin.code,
+    );
+    final activeRoles = roles
+        .where(
+          (r) =>
+              !r.isDeleted &&
+              (isSuperAdmin || r.code != UserRole.superAdmin.code),
+        )
+        .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     return activeRoles;
   }
@@ -163,16 +170,11 @@ class _UserManagementContentState extends State<UserManagementContent> {
     // Load user's current departments from user_departments
     final currentDeptIds = await userRoleRepo.getDepartmentsForUser(user.id);
     final selectedDeptIds = Set<String>.from(currentDeptIds);
-    final parentLinkRepo = ParentLinkRepository();
     final studentRepo = StudentRepository();
-    final initialParentLinks = await parentLinkRepo.linksForParent(user.id);
     final instituteStudents = await studentRepo.getAll();
     final linkedStudent = instituteStudents
         .where((student) => student.userId == user.id)
         .firstOrNull;
-    final parentChildLinks = <String, String>{
-      for (final link in initialParentLinks) link.studentId: link.relationship,
-    };
     String? selectedStudentId = linkedStudent?.id;
 
     if (!context.mounted) return;
@@ -377,29 +379,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               );
                             }).toList(),
                           ),
-                        if (selectedRoleCodes.contains('parent')) ...[
-                          const SizedBox(height: 16),
-                          ParentChildrenSection(
-                            key: const ValueKey('edit-parent-children-section'),
-                            students: instituteStudents,
-                            initialLinks: initialParentLinks,
-                            store: instituteStore,
-                            onChanged: (links) {
-                              setDialogState(() {
-                                parentChildLinks
-                                  ..clear()
-                                  ..addEntries(
-                                    links.map(
-                                      (link) => MapEntry(
-                                        link.studentId,
-                                        link.relationship,
-                                      ),
-                                    ),
-                                  );
-                              });
-                            },
-                          ),
-                        ],
                         if (selectedRoleCodes.contains('student')) ...[
                           const SizedBox(height: 16),
                           Text(
@@ -484,17 +463,10 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           final unlinkStudentOnSave =
                               !selectedRoleCodes.contains('student') &&
                               linkedStudent != null;
-                          final unlinkParentOnSave =
-                              !selectedRoleCodes.contains('parent') &&
-                              initialParentLinks.isNotEmpty;
 
-                          if (unlinkStudentOnSave || unlinkParentOnSave) {
+                          if (unlinkStudentOnSave) {
                             final unlinkDetails = <String>[
-                              if (unlinkStudentOnSave)
-                                'â€¢ Student login link: ${linkedStudent.name} (${linkedStudent.rollNumber})',
-                              if (unlinkParentOnSave)
-                                'â€¢ ${initialParentLinks.length} linked parent child '
-                                    'record${initialParentLinks.length == 1 ? '' : 's'}',
+                              '• Student login link: ${linkedStudent.name} (${linkedStudent.rollNumber})',
                             ];
                             final confirmed = await showDialog<bool>(
                               context: ctx,
@@ -582,56 +554,20 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               );
                             }
 
-                            if (selectedRoleCodes.contains('parent')) {
-                              await parentLinkRepo.replaceLinksForParent(
-                                userId: user.id,
-                                desired: [
-                                  for (final entry in parentChildLinks.entries)
-                                    (
-                                      studentId: entry.key,
-                                      relationship: entry.value,
-                                    ),
-                                ],
-                                instituteId: AppConstants.defaultInstituteId,
-                              );
-                            }
-
-                            if (unlinkParentOnSave || unlinkStudentOnSave) {
+                            if (unlinkStudentOnSave) {
                               final db = await DatabaseHelper.instance.database;
-                              var changedParentIds = <String>[];
                               await db.transaction((txn) async {
-                                if (unlinkParentOnSave) {
-                                  changedParentIds = await parentLinkRepo
-                                      .replaceLinksForParent(
-                                        userId: user.id,
-                                        desired: const [],
-                                        instituteId:
-                                            AppConstants.defaultInstituteId,
-                                        executor: txn,
-                                      );
-                                }
-                                if (unlinkStudentOnSave) {
-                                  await studentRepo.linkToUser(
-                                    studentId: linkedStudent.id,
-                                    userId: null,
-                                    executor: txn,
-                                  );
-                                }
+                                await studentRepo.linkToUser(
+                                  studentId: linkedStudent.id,
+                                  userId: null,
+                                  executor: txn,
+                                );
                               });
-                              for (final id in changedParentIds) {
-                                SyncService.instance.schedulePush(
-                                  'parents',
-                                  idColumn: 'id',
-                                  idValue: id,
-                                );
-                              }
-                              if (unlinkStudentOnSave) {
-                                SyncService.instance.schedulePush(
-                                  'students',
-                                  idColumn: 'id',
-                                  idValue: linkedStudent.id,
-                                );
-                              }
+                              SyncService.instance.schedulePush(
+                                'students',
+                                idColumn: 'id',
+                                idValue: linkedStudent.id,
+                              );
                             }
 
                             if (selectedRoleCodes.contains('student') &&
@@ -648,9 +584,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               await rbacStore.loadForUser(user.id);
                             }
 
-                            if (selectedRoleCodes.contains('parent') ||
-                                selectedRoleCodes.contains('student') ||
-                                unlinkParentOnSave ||
+                            if (selectedRoleCodes.contains('student') ||
                                 unlinkStudentOnSave) {
                               await instituteStore.init();
                             }
@@ -987,8 +921,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
     switch (role) {
       case UserRole.superAdmin:
       case UserRole.admin:
-      case UserRole.principal:
-      case UserRole.vicePrincipal:
         return Colors.purple;
       case UserRole.hod:
         return Colors.blue;
@@ -996,8 +928,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
         return Colors.teal;
       case UserRole.student:
         return Colors.orange;
-      default:
-        return Colors.grey;
     }
   }
 

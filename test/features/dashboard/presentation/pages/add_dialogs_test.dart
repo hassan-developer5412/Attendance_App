@@ -30,7 +30,6 @@ import 'package:attendance_app/features/dashboard/presentation/widgets/institute
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_enrollment_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
-import 'package:attendance_app/features/users/presentation/widgets/parent_children_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
 
 class _FakeClassRepo extends ClassRepository {
@@ -691,46 +690,12 @@ void main() {
   );
 
   testWidgets(
-    'UnifiedUserDialog creates a parent account with two searched children and relationships',
+    'UnifiedUserDialog hides super_admin for non-super-admin and omits removed preset roles',
     (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-
-      final now = DateTime.now().toUtc().toIso8601String();
-      await store.addStudent(
-        name: 'Avery Ahmed',
-        rollNumber: 'A-01',
-        classId: store.classes.first.id,
-      );
-      await store.addStudent(
-        name: 'Samira Khan',
-        rollNumber: 'B-02',
-        classId: store.classes.first.id,
-      );
-      final children = store.students;
-      await tester.runAsync(() async {
-        for (final student in children) {
-          await testDb.insert('students', {
-            'id': student.id,
-            'name': student.name,
-            'roll_number': student.rollNumber,
-            'roll_no': student.rollNumber,
-            'class_id': student.classId,
-            'created_at': now,
-            'updated_at': now,
-            'sync_status': 'SYNCED',
-          });
-        }
-        await store.init();
-      });
-      final parentRole = PermissionService.instance.roles.firstWhere(
-        (role) => role.code == 'parent',
-      );
-      final teacherRole = PermissionService.instance.roles.firstWhere(
-        (role) => role.code == 'teacher',
-      );
 
       await tester.pumpWidget(
         wrap(
@@ -740,7 +705,7 @@ void main() {
           ),
         ),
       );
-      final dialogResult = showDialog<bool>(
+      showDialog<bool>(
         context: tester.element(find.byKey(const Key('launch-user-dialog'))),
         builder: (context) => UnifiedUserDialog(
           mode: UnifiedUserEntryMode.createUser,
@@ -752,103 +717,31 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final parentRoleChip = find.text(parentRole.name);
-      await tester.ensureVisible(parentRoleChip);
-      await tester.tap(parentRoleChip);
-      await tester.pumpAndSettle();
-      final teacherRoleChip = find.text(teacherRole.name);
-      await tester.ensureVisible(teacherRoleChip);
-      await tester.tap(teacherRoleChip);
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextFormField).at(0),
-        'Parent Account',
-      );
-      await tester.enterText(
-        find.byType(TextFormField).at(2),
-        'parent.account',
-      );
-      await tester.tap(find.text('Next'));
-      await tester.pumpAndSettle();
+      for (final removedCode in const <String>[
+        'super_admin',
+        'principal',
+        'vice_principal',
+        'parent',
+        'accountant',
+        'lab_in_charge',
+        'assistant',
+      ]) {
+        expect(
+          PermissionService.instance.roles.where((r) => r.code == removedCode),
+          isEmpty,
+          reason: 'Expected $removedCode not to be seeded',
+        );
+      }
 
-      expect(find.byType(ParentChildrenSection), findsOneWidget);
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Search students'),
-        'A-01',
-      );
-      await tester.pump();
-      final firstChild = children.firstWhere(
-        (student) => student.name == 'Avery Ahmed',
-      );
-      final firstStudent = find.byKey(
-        ValueKey('parent-child-option-${firstChild.id}'),
-      );
-      await tester.ensureVisible(firstStudent);
-      await tester.tap(firstStudent);
-      await tester.pump();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Search students'),
-        'B-02',
-      );
-      await tester.pump();
-      final secondChild = children.firstWhere(
-        (student) => student.name == 'Samira Khan',
-      );
-      final secondStudent = find.byKey(
-        ValueKey('parent-child-option-${secondChild.id}'),
-      );
-      await tester.ensureVisible(secondStudent);
-      await tester.tap(secondStudent);
-      await tester.pump();
-
-      final firstRelationship = find.byKey(
-        ValueKey('parent-relationship-${firstChild.id}'),
-      );
-      await tester.ensureVisible(firstRelationship);
-      await tester.tap(firstRelationship);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Mother').last);
-      await tester.pumpAndSettle();
-      final secondRelationship = find.byKey(
-        ValueKey('parent-relationship-${secondChild.id}'),
-      );
-      await tester.ensureVisible(secondRelationship);
-      await tester.tap(secondRelationship);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Father').last);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Create'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(seconds: 2)),
-      );
-      await tester.pumpAndSettle();
-      expect(await dialogResult, isTrue);
-
-      final accountsResult = await tester.runAsync(
-        () => testDb.query(
-          'users',
-          where: 'username = ?',
-          whereArgs: ['parent.account'],
-        ),
-      );
-      expect(accountsResult, isNotNull);
-      final accounts = accountsResult!;
-      expect(accounts, hasLength(1));
-      final linksResult = await tester.runAsync(
-        () => testDb.query(
-          'parents',
-          where: 'user_id = ? AND is_deleted = 0',
-          whereArgs: [accounts.single['id']],
-        ),
-      );
-      expect(linksResult, isNotNull);
-      final links = linksResult!;
-      expect(links, hasLength(2));
-      expect(
-        links.map((row) => row['relationship']),
-        containsAll(['Father', 'Mother']),
-      );
+      for (final coreName in const <String>[
+        'Administrator',
+        'Head of Department',
+        'Teacher',
+        'Student',
+      ]) {
+        expect(find.text(coreName), findsOneWidget);
+      }
+      expect(find.text('Super Administrator'), findsNothing);
     },
   );
 

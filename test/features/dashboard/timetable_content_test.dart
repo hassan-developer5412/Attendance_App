@@ -555,13 +555,14 @@ void main() {
   );
 
   testWidgets(
-    'Lab In-Charge lands on Today Live with Labs Only enabled',
+    'Custom role with timetable.view and lab.view lands on By Class without default Labs Only',
     (tester) async {
       setViewport(tester, const Size(1280, 800));
       final role = Role(
         id: 'r-lab',
         name: 'Lab In-Charge',
         code: 'lab_in_charge',
+        isCustom: true,
         isInstituteWide: false,
       );
       final user = User(
@@ -569,7 +570,7 @@ void main() {
         username: 'lab_mgr',
         displayName: 'Lab Manager',
         email: 'lab@gilt.edu',
-        role: UserRole.labInCharge,
+        role: UserRole.teacher,
       );
       configureRole(
         userId: user.id,
@@ -594,10 +595,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final labsChip = tester.widget<FilterChip>(
-        find.byKey(const ValueKey('labs_only_filter_chip')),
-      );
-      expect(labsChip.selected, isTrue);
+      expect(find.byKey(const ValueKey('labs_only_filter_chip')), findsNothing);
       expect(find.byKey(const ValueKey('add_timetable_slot_button')), findsNothing);
       expect(find.text('LAB'), findsOneWidget);
       expect(tester.takeException(), isNull);

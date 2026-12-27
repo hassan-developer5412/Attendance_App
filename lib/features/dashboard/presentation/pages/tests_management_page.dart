@@ -222,8 +222,6 @@ class _TestSchedulingContext {
         ) ||
         (roles.isEmpty &&
             (currentUser?.role == UserRole.admin ||
-                currentUser?.role == UserRole.principal ||
-                currentUser?.role == UserRole.vicePrincipal ||
                 currentUser?.role == UserRole.hod));
 
     Teacher? currentTeacher;

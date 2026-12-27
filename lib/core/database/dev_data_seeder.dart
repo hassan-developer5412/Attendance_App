@@ -1102,14 +1102,6 @@ class DevDataSeeder {
         'department_id': deptId,
         'is_pinned': '0',
       },
-      {
-        'title': 'Parent Portal Access',
-        'body': 'Parents can now view their ward\'s attendance and leave '
-            'requests from the Parent View.',
-        'target_role': 'parent',
-        'department_id': null,
-        'is_pinned': '0',
-      },
     ];
     for (var i = 0; i < notices.length; i++) {
       final entry = notices[i];
@@ -1249,29 +1241,12 @@ final List<Map<String, String>> _kDemoStudents = [
     },
 ];
 
-/// Demo parents.
-final List<Map<String, String>> _kDemoParents = [
-  {
-    'username': 'parent_1',
-    'displayName': 'Demo Parent - One',
-    'email': 'p1@institute.edu',
-    'role': 'parent',
-  },
-  {
-    'username': 'parent_2',
-    'displayName': 'Demo Parent - Two',
-    'email': 'p2@institute.edu',
-    'role': 'parent',
-  },
-];
-
-/// All demo users (admin + HODs + teachers + students + parents).
+/// All demo users (admin + HODs + teachers + students).
 final List<Map<String, String>> _kDemoUsers = <Map<String, String>>[
   _kDemoAdmin,
   ..._kDemoHods,
   ..._kDemoTeachers,
   ..._kDemoStudents,
-  ..._kDemoParents,
 ];
 
 /// Demo subjects (3 per CIT year).

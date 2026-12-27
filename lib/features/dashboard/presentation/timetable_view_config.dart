@@ -47,8 +47,8 @@ class TimetableViewConfig {
   /// IDs (possibly empty if no department has been assigned yet).
   final Set<String>? scopedDepartmentIds;
 
-  /// Whether the room view should default to labs only (`true` for
-  /// `lab_in_charge`, `false` otherwise).
+  /// Whether the room view should default to labs only (kept for API
+  /// compatibility; defaults to `false`).
   final bool defaultLabsOnly;
 
   /// `true` when the user is authenticated and holds `timetable.manage`
@@ -183,8 +183,7 @@ class TimetableViewConfig {
 
     final hasLinkedTeacher = linkedTeacher != null;
 
-    // 1. Institute-wide roles (super_admin, admin, principal, vice_principal,
-    //    or institute-wide custom role).
+    // 1. Institute-wide roles (super_admin, admin, or institute-wide custom role).
     if (isInstituteWide) {
       return TimetableViewConfig(
         defaultMode: TimetableViewMode.live,
@@ -223,25 +222,7 @@ class TimetableViewConfig {
       );
     }
 
-    // 3. Lab In-Charge.
-    if (roleCodes.contains('lab_in_charge')) {
-      return TimetableViewConfig(
-        defaultMode: TimetableViewMode.live,
-        allowedModes: List<TimetableViewMode>.unmodifiable([
-          if (hasLinkedTeacher) TimetableViewMode.mySchedule,
-          TimetableViewMode.live,
-          TimetableViewMode.byClass,
-        ]),
-        linkedTeacher: linkedTeacher,
-        scopedDepartmentIds: scopedDepartmentIds,
-        defaultLabsOnly: true,
-        canManageAny: canManageAny,
-        showQuickAttendance: showQuickAttendance,
-        canManageDepartmentFn: canManageDepartment,
-      );
-    }
-
-    // 4. Teacher (or any non-manager user with a linked Teacher record).
+    // 3. Teacher (or any non-manager user with a linked Teacher record).
     if (hasLinkedTeacher) {
       return TimetableViewConfig(
         defaultMode: TimetableViewMode.mySchedule,
@@ -258,8 +239,8 @@ class TimetableViewConfig {
       );
     }
 
-    // 5. Fallback for unlinked teacher accounts and read-only department-scoped
-    //    staff (assistant, accountant, or read-only custom role).
+    // 4. Fallback for unlinked teacher accounts and read-only department-scoped
+    //    staff (or read-only custom role).
     return TimetableViewConfig(
       defaultMode: TimetableViewMode.byClass,
       allowedModes: List<TimetableViewMode>.unmodifiable(const [
