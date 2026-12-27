@@ -28,28 +28,7 @@ jobs:
 
       - name: Build Flutter Web
         run: flutter build web --release
-      # -------------------------------------------------
-
-      # 1. Set up Node.js so npx repomix can run
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      # 2. Bundle your repo using repomix.config.json + compression flags
-      - name: Bundle repo with Repomix
-        run: >
-          npx --yes repomix@latest
-          --compress
-          --remove-comments
-          --remove-empty-lines
-          --truncate-base64
-          --style plain
-          --output build/web/codebase.txt
-          --ignore "**/*.g.dart,**/*.freezed.dart,**/*.gen.dart,**/*.mocks.dart,**/*.gr.dart,**/l10n/**,pubspec.lock,**/*.png,**/*.jpg,**/*.jpeg,**/*.webp,**/*.ico,**/*.svg,**/*.ttf,**/*.woff,**/*.woff2,**/*.sql,build/**,.dart_tool/**,.git/**,android/**,ios/**,windows/**,linux/**,macos/**,web/**,assets/**,repomix-output.*,codebase.txt"
-
-      - name: Verify bundle size
-        run: ls -lh build/web/codebase.txt
+     
 
       # 3. Deploy build/web (Flutter Web app + codebase.txt) to gh-pages
       - name: Deploy to GitHub Pages
