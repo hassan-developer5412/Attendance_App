@@ -256,24 +256,24 @@ void main() {
           : deptCit;
       final session = instituteStore.currentAcademicSession;
 
-      final cls1 = await instituteStore.addClass(
-        name: 'CIT-1st',
-        departmentId: deptCit.id,
-        academicSessionId: session?.id,
-      );
-      final cls2 = await instituteStore.addClass(
-        name: 'LT-1st',
-        departmentId: deptOther.id,
-        academicSessionId: session?.id,
-      );
-      final sub1 = await instituteStore.addSubject(
-        name: 'Programming',
-        code: 'CIT-101',
-        teacherName: 'Prof. Ali',
-        classId: cls1.id,
-        departmentId: deptCit.id,
-        academicSessionId: session?.id,
-      );
+      final cls1 = (await tester.runAsync(() => instituteStore.addClass(
+            name: 'CIT-1st',
+            departmentId: deptCit.id,
+            academicSessionId: session?.id,
+          )))!;
+      final cls2 = (await tester.runAsync(() => instituteStore.addClass(
+            name: 'LT-1st',
+            departmentId: deptOther.id,
+            academicSessionId: session?.id,
+          )))!;
+      final sub1 = (await tester.runAsync(() => instituteStore.addSubject(
+            name: 'Programming',
+            code: 'CIT-101',
+            teacherName: 'Prof. Ali',
+            classId: cls1.id,
+            departmentId: deptCit.id,
+            academicSessionId: session?.id,
+          )))!;
 
       final todayRecords = [
         AttendanceRecord(

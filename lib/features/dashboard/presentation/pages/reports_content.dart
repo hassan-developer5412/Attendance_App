@@ -6,7 +6,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
-import 'package:attendance_app/core/utils/csv_export_service.dart';
+import 'package:attendance_app/core/utils/pdf_report_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
@@ -51,7 +51,7 @@ class _ReportsContentState extends State<ReportsContent>
   List<Map<String, dynamic>> _classSubjectSummary = [];
   bool _isLoadingClassReport = false;
 
-  // CSV export state
+  // PDF export state
   bool _isExporting = false;
 
   @override
@@ -181,10 +181,10 @@ class _ReportsContentState extends State<ReportsContent>
   }
 
   // ---------------------------------------------------------------------------
-  // CSV Export
+  // PDF Export
   // ---------------------------------------------------------------------------
 
-  Future<void> _exportCsv() async {
+  Future<void> _exportPdf() async {
     setState(() => _isExporting = true);
     try {
       final instituteStore = context.read<InstituteStore>();
@@ -204,62 +204,27 @@ class _ReportsContentState extends State<ReportsContent>
       final summary =
           await attendanceStore.getAllStudentsAttendanceSummary();
       if (!mounted) return;
+      if (summary.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No attendance data to export.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
 
       final now = DateTime.now();
       final fileName =
-          'attendance_report_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}.csv';
+          'attendance_report_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}.pdf';
 
-      final lines = <String>[];
-      lines.add(
-        'Student Name,Roll No,Class,Department,Year,Total Sessions,Attended,Absent,Attendance %,Status',
+      await PdfReportService.exportAttendanceSummaryPdf(
+        fileName: fileName,
+        summaryRows: summary,
+        reportTitle: 'Student Attendance Summary Report',
+        subtitle: 'Institutional Attendance Overview — All Enrolled Students',
+        generatedAt: now,
       );
-      for (final row in summary) {
-        final name = row['name'] as String? ?? '';
-        final rollNo = row['roll_number'] as String? ?? '';
-        final className = row['className'] as String? ?? '—';
-        final deptCode = row['departmentCode'] as String? ?? '—';
-        final year = row['current_year'] as String? ?? '—';
-        final totalSessions = (row['totalSessions'] as int? ?? 0);
-        final attendedSessions = (row['attendedSessions'] as int? ?? 0);
-        final absentSessions = totalSessions - attendedSessions;
-        final rate = totalSessions > 0
-            ? ((row['attendanceRate'] as num?)?.toDouble() ?? 0.0)
-            : 0.0;
-        final isDefaulter = rate < 75 && totalSessions > 0;
-        final status = isDefaulter
-            ? 'Defaulter (<75%)'
-            : (totalSessions > 0 ? 'OK' : 'No data');
-        lines.add(
-          '"$name","$rollNo","$className","$deptCode","$year",$totalSessions,$attendedSessions,$absentSessions,${rate.toStringAsFixed(1)},$status',
-        );
-      }
-      final csv = lines.join('\n');
-
-      final path = await saveCsvFile(fileName: fileName, content: csv);
-
-      if (!mounted) return;
-      if (path != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('CSV exported to $path'),
-            backgroundColor: Colors.green.shade700,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      } else {
-        // Web: download triggered by the service
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'CSV report downloaded (check your Downloads folder).',
-            ),
-            backgroundColor: Colors.green.shade700,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -312,7 +277,7 @@ class _ReportsContentState extends State<ReportsContent>
                         PermissionGuard(
                           permission: PermissionCodes.reportView,
                           child: Tooltip(
-                            message: 'Export CSV',
+                            message: 'Export PDF',
                             child: isMobile
                                 ? OutlinedButton.icon(
                                     icon: _isExporting
@@ -324,11 +289,11 @@ class _ReportsContentState extends State<ReportsContent>
                                             ),
                                           )
                                         : const Icon(
-                                            Icons.file_download_outlined,
+                                            Icons.picture_as_pdf,
                                             size: 18,
                                           ),
-                                    label: const Text('Export CSV'),
-                                    onPressed: _isExporting ? null : _exportCsv,
+                                    label: const Text('Export PDF'),
+                                    onPressed: _isExporting ? null : _exportPdf,
                                   )
                                 : IconButton(
                                     icon: _isExporting
@@ -340,9 +305,9 @@ class _ReportsContentState extends State<ReportsContent>
                                             ),
                                           )
                                         : const Icon(
-                                            Icons.file_download_outlined,
+                                            Icons.picture_as_pdf,
                                           ),
-                                    onPressed: _isExporting ? null : _exportCsv,
+                                    onPressed: _isExporting ? null : _exportPdf,
                                   ),
                           ),
                         ),

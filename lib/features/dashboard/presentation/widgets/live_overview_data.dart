@@ -7,6 +7,7 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
+import 'package:attendance_app/core/repositories/attendance_repository.dart';
 
 /// Identifies each of the 10 clickable Live Overview KPI cards.
 enum LiveOverviewMetricType {
@@ -521,14 +522,14 @@ class LiveOverviewCalculator {
     final presentByStudent = <String, AttendanceCardRow>{};
     final absentByStudent = <String, AttendanceCardRow>{};
     final lateByStudent = <String, AttendanceCardRow>{};
-    final markedClassIdsFromRecords = <String>{};
+    final markedSessionIds = <String>{};
 
     for (final record in todayRecords) {
       if (record.isDeleted) continue;
       final st = studentById[record.studentId];
       final classId = record.studentClassId ?? st?.classId;
-      if (classId != null && classId.isNotEmpty) {
-        markedClassIdsFromRecords.add(classId);
+      if (record.sessionId != null && record.sessionId!.isNotEmpty) {
+        markedSessionIds.add(record.sessionId!);
       }
       final deptId = st?.departmentId ?? classById[classId]?.departmentId;
 
@@ -605,9 +606,14 @@ class LiveOverviewCalculator {
       final teacherNameLower = teacherName.trim().toLowerCase();
 
       final slotKey = '${slot.classId}|${slot.subjectId}';
+      final deterministicSessionId = AttendanceRepository.sessionIdFor(
+        academicSessionId: slot.academicSessionId ?? '',
+        classId: slot.classId,
+        subjectId: slot.subjectId,
+        date: todayDate,
+      );
       final isMarked = markedSlotSessionKeys.contains(slotKey) ||
-          (markedSlotSessionKeys.isEmpty &&
-              markedClassIdsFromRecords.contains(slot.classId));
+          markedSessionIds.contains(deterministicSessionId);
       final isTeacherOnLeave =
           teacherNameLower != 'unassigned' &&
           onLeaveNamesLower.contains(teacherNameLower);

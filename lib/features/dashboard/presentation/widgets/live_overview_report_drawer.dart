@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -10,7 +9,7 @@ import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
-import 'package:attendance_app/core/utils/csv_export_service.dart';
+import 'package:attendance_app/core/utils/pdf_report_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/test_results_entry_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_data.dart';
@@ -215,22 +214,65 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     }
   }
 
-  String _csvEscape(String value) {
-    if (value.contains(',') || value.contains('"') || value.contains('\n')) {
-      return '"${value.replaceAll('"', '""')}"';
-    }
-    return value;
-  }
+  Future<void> _exportPdf(List<Object> rows) async {
+    if (rows.isEmpty || _isExporting) return;
+    setState(() => _isExporting = true);
 
-  String _buildCsv(List<Object> rows) {
-    final buffer = StringBuffer();
+    final now = DateTime.now();
+    final stamp = DateFormat('yyyyMMdd_HHmm').format(now);
+    final fileName = '${widget.metricType.name}_$stamp.pdf';
+
+    final departments = _loadDepartments();
+    final selectedDept = _selectedDepartmentId == null
+        ? null
+        : departments.where((d) => d.id == _selectedDepartmentId).firstOrNull;
+    final deptLabel = selectedDept != null
+        ? (selectedDept.code.isNotEmpty
+            ? '${selectedDept.code} — ${selectedDept.name}'
+            : selectedDept.name)
+        : 'All Departments';
+    final queryLabel =
+        _searchQuery.trim().isNotEmpty ? ' • Search: "${_searchQuery.trim()}"' : '';
+    final dateLabel =
+        DateFormat('EEEE, d MMMM yyyy').format(widget.snapshot.generatedAt);
+    final subtitle = '$dateLabel • $deptLabel$queryLabel';
+
+    List<String> headers;
+    final tableRows = <List<String>>[];
+    final defaulterIndices = <int>{};
+    var rightAlignedCols = <int>{};
+    int? statusColIndex;
+    final kpis = <PdfKpiItem>[
+      PdfKpiItem(label: 'Total Records', value: '${rows.length}'),
+      PdfKpiItem(
+        label: 'Department',
+        value: selectedDept?.code.isNotEmpty == true
+            ? selectedDept!.code
+            : (selectedDept?.name ?? 'All'),
+      ),
+    ];
+
     switch (widget.metricType) {
       case LiveOverviewMetricType.presentToday:
       case LiveOverviewMetricType.absentToday:
       case LiveOverviewMetricType.lateToday:
-        buffer.writeln('Student,Roll No,Class,Department,Subject,Status,Check-in,Minutes Late');
-        for (final r in rows.cast<AttendanceCardRow>()) {
-          buffer.writeln([
+        headers = const [
+          'Student',
+          'Roll No',
+          'Class',
+          'Dept',
+          'Subject',
+          'Status',
+          'Check-in',
+          'Late (m)',
+        ];
+        rightAlignedCols = const {7};
+        statusColIndex = 5;
+        final attRows = rows.cast<AttendanceCardRow>();
+        var lateCount = 0;
+        for (final r in attRows) {
+          if (r.minutesLate != null && r.minutesLate! > 0) lateCount++;
+          tableRows.add([
             r.studentName,
             r.rollNumber,
             r.className,
@@ -238,15 +280,38 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.subjectLabel,
             r.status.label,
             r.formattedCheckIn,
-            r.minutesLate?.toString() ?? '',
-          ].map(_csvEscape).join(','));
+            r.minutesLate?.toString() ?? '—',
+          ]);
         }
+        kpis.add(PdfKpiItem(
+          label: 'Report Date',
+          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
+        ));
+        kpis.add(PdfKpiItem(
+          label: widget.metricType == LiveOverviewMetricType.lateToday
+              ? 'With Late Mins'
+              : 'Status',
+          value: widget.metricType == LiveOverviewMetricType.lateToday
+              ? '$lateCount'
+              : widget.metricType.title.replaceAll(' Today', ''),
+        ));
         break;
+
       case LiveOverviewMetricType.onLeaveToday:
       case LiveOverviewMetricType.pendingLeaveRequests:
-        buffer.writeln('Applicant,Role,Department,Type,Date Range,Reason,Status');
-        for (final r in rows.cast<LeaveCardRow>()) {
-          buffer.writeln([
+        headers = const [
+          'Applicant',
+          'Role',
+          'Dept',
+          'Type',
+          'Date Range',
+          'Reason',
+          'Status',
+        ];
+        statusColIndex = 6;
+        final leaveRows = rows.cast<LeaveCardRow>();
+        for (final r in leaveRows) {
+          tableRows.add([
             r.request.requesterName,
             r.roleLabel,
             r.departmentName,
@@ -254,15 +319,38 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.request.dateRange,
             r.request.reason,
             r.request.status.displayName,
-          ].map(_csvEscape).join(','));
+          ]);
         }
+        kpis.add(PdfKpiItem(
+          label: 'Report Date',
+          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
+        ));
         break;
+
       case LiveOverviewMetricType.unmarkedSlots:
       case LiveOverviewMetricType.absentFaculty:
       case LiveOverviewMetricType.activeLecturesNow:
-        buffer.writeln('Period,Time,Class,Subject,Teacher,Room,Department,Marked');
-        for (final r in rows.cast<SlotCardRow>()) {
-          buffer.writeln([
+        headers = const [
+          'Period',
+          'Time',
+          'Class',
+          'Subject',
+          'Teacher',
+          'Room',
+          'Dept',
+          'Status',
+        ];
+        statusColIndex = 7;
+        final slotRows = rows.cast<SlotCardRow>();
+        var markedCount = 0;
+        var unmarkedCount = 0;
+        for (final r in slotRows) {
+          if (r.isMarked) {
+            markedCount++;
+          } else {
+            unmarkedCount++;
+          }
+          tableRows.add([
             'P${r.slot.periodSlot}',
             r.timeRange,
             r.className,
@@ -271,28 +359,80 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.slot.roomName,
             r.departmentName,
             r.isMarked ? 'Marked' : 'Unmarked',
-          ].map(_csvEscape).join(','));
+          ]);
         }
+        kpis.add(PdfKpiItem(label: 'Marked', value: '$markedCount'));
+        kpis.add(PdfKpiItem(
+          label: 'Unmarked',
+          value: '$unmarkedCount',
+          valueColor: unmarkedCount > 0 ? PdfReportService.dangerText : null,
+          backgroundColor:
+              unmarkedCount > 0 ? PdfReportService.dangerTint : null,
+        ));
         break;
+
       case LiveOverviewMetricType.lowAttendanceAlerts:
-        buffer.writeln('Student,Roll No,Class,Department,Attendance %,Attended,Total,Missed');
-        for (final r in rows.cast<LowAttendanceRow>()) {
-          buffer.writeln([
-            r.studentName,
+        headers = const [
+          'Roll No',
+          'Student',
+          'Class',
+          'Dept',
+          'Total',
+          'Attended',
+          'Missed',
+          'Rate %',
+          'Status',
+        ];
+        rightAlignedCols = const {4, 5, 6, 7};
+        statusColIndex = 8;
+        final lowRows = rows.cast<LowAttendanceRow>();
+        var rateSum = 0.0;
+        for (var i = 0; i < lowRows.length; i++) {
+          final r = lowRows[i];
+          rateSum += r.attendanceRate;
+          if (r.attendanceRate < 75) {
+            defaulterIndices.add(i);
+          }
+          tableRows.add([
             r.rollNumber,
+            r.studentName,
             r.className,
             r.departmentName,
-            r.attendanceRate.toStringAsFixed(1),
-            r.attendedSessions.toString(),
-            r.totalSessions.toString(),
-            r.missedSessions.toString(),
-          ].map(_csvEscape).join(','));
+            '${r.totalSessions}',
+            '${r.attendedSessions}',
+            '${r.missedSessions}',
+            '${r.attendanceRate.toStringAsFixed(1)}%',
+            r.attendanceRate < 75 ? 'Defaulter (<75%)' : 'OK',
+          ]);
         }
+        final avgRate = lowRows.isNotEmpty ? rateSum / lowRows.length : 0.0;
+        kpis.add(PdfKpiItem(
+          label: 'Avg Attendance',
+          value: '${avgRate.toStringAsFixed(1)}%',
+          valueColor: PdfReportService.dangerText,
+          backgroundColor: PdfReportService.dangerTint,
+        ));
+        kpis.add(PdfKpiItem(
+          label: 'Defaulters (<75%)',
+          value: '${defaulterIndices.length}',
+          valueColor: PdfReportService.dangerText,
+          backgroundColor: PdfReportService.dangerTint,
+        ));
         break;
+
       case LiveOverviewMetricType.pendingTestResults:
-        buffer.writeln('Title,Type,Subject,Class,Teacher,Department,Date');
-        for (final r in rows.cast<PendingTestRow>()) {
-          buffer.writeln([
+        headers = const [
+          'Title',
+          'Type',
+          'Subject',
+          'Class',
+          'Teacher',
+          'Dept',
+          'Date',
+        ];
+        final testRows = rows.cast<PendingTestRow>();
+        for (final r in testRows) {
+          tableRows.add([
             r.test.title,
             r.test.testType.label,
             r.subjectName,
@@ -300,37 +440,35 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.teacherName,
             r.departmentName,
             r.test.testDate,
-          ].map(_csvEscape).join(','));
+          ]);
         }
+        kpis.add(PdfKpiItem(
+          label: 'Report Date',
+          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
+        ));
         break;
     }
-    return buffer.toString();
-  }
-
-  Future<void> _exportCsv(List<Object> rows) async {
-    if (rows.isEmpty || _isExporting) return;
-    setState(() => _isExporting = true);
-    final csv = _buildCsv(rows);
-    final stamp = DateFormat('yyyyMMdd_HHmm').format(DateTime.now());
-    final fileName = '${widget.metricType.name}_$stamp.csv';
 
     try {
-      final path = await saveCsvFile(fileName: fileName, content: csv);
+      await PdfReportService.exportTablePdf(
+        fileName: fileName,
+        reportTitle: widget.metricType.title,
+        subtitle: subtitle,
+        kpis: kpis,
+        headers: headers,
+        rows: tableRows,
+        defaulterRowIndices:
+            defaulterIndices.isNotEmpty ? defaulterIndices : null,
+        rightAlignedColumns: rightAlignedCols,
+        statusColumnIndex: statusColIndex,
+        generatedAt: now,
+      );
+    } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            path != null ? 'Exported CSV to $path' : 'Downloaded $fileName',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (_) {
-      await Clipboard.setData(ClipboardData(text: csv));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('CSV copied to clipboard.'),
+          content: Text('PDF export failed: $e'),
+          backgroundColor: Theme.of(context).colorScheme.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -466,15 +604,15 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
               ),
               if (rows.isNotEmpty)
                 IconButton(
-                  tooltip: 'Export CSV',
-                  onPressed: _isExporting ? null : () => _exportCsv(rows),
+                  tooltip: 'Export PDF',
+                  onPressed: _isExporting ? null : () => _exportPdf(rows),
                   icon: _isExporting
                       ? const SizedBox(
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.download_rounded),
+                      : const Icon(Icons.picture_as_pdf_outlined),
                 ),
               IconButton(
                 key: const ValueKey('report-drawer-close'),
