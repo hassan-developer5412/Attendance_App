@@ -115,6 +115,18 @@ class AppTheme {
           ),
         ),
       ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -215,6 +227,18 @@ class AppTheme {
           ),
         ),
         menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+          ),
+        ),
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
           backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
           elevation: const WidgetStatePropertyAll(4),
           shape: WidgetStatePropertyAll(

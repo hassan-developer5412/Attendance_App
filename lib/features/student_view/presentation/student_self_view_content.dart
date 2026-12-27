@@ -21,9 +21,13 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/widgets/portal_shared_widgets.dart';
+
+export 'package:attendance_app/core/widgets/portal_switcher_menu.dart'
+    show ActivePortal;
 
 /// Self-Service portal for students.
 ///
@@ -34,11 +38,19 @@ import 'package:attendance_app/features/student_view/presentation/widgets/portal
 class StudentSelfViewContent extends StatefulWidget {
   final int initialTab;
   final String? studentId;
+  final List<ActivePortal>? availablePortals;
+  final ActivePortal? activePortal;
+  final ValueChanged<ActivePortal>? onSwitchPortal;
+  final String? staffRoleLabel;
 
   const StudentSelfViewContent({
     super.key,
     this.initialTab = 0,
     this.studentId,
+    this.availablePortals,
+    this.activePortal,
+    this.onSwitchPortal,
+    this.staffRoleLabel,
   });
 
   @override
@@ -369,6 +381,44 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
     );
   }
 
+  Widget _buildPortalTitle(ThemeData theme, ColorScheme colorScheme) {
+    final titleText = Text(
+      'Student Portal — ${_resolvedStudentName.isNotEmpty ? _resolvedStudentName : "Self Service"}',
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontWeight: FontWeight.bold,
+      ),
+      overflow: TextOverflow.ellipsis,
+    );
+
+    final portals = widget.availablePortals;
+    final onSwitch = widget.onSwitchPortal;
+    if (portals == null || portals.length < 2 || onSwitch == null) {
+      return titleText;
+    }
+
+    final currentPortal = widget.activePortal ?? ActivePortal.student;
+    final staffLabel = widget.staffRoleLabel?.trim().isNotEmpty == true
+        ? widget.staffRoleLabel!.trim()
+        : 'Staff';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        titleText,
+        PortalSwitcherMenu(
+          key: const ValueKey('portal-switcher-student'),
+          label: 'Student Portal',
+          staffRoleLabel: staffLabel,
+          eligiblePortals: portals,
+          activePortal: currentPortal,
+          onSelected: onSwitch,
+          alignmentOffset: const Offset(0, 6),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -376,13 +426,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          'Student Portal — ${_resolvedStudentName.isNotEmpty ? _resolvedStudentName : "Self Service"}',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: _buildPortalTitle(theme, colorScheme),
         actions: [
           IconButton(
             icon: const Icon(Icons.lock_outline_rounded),

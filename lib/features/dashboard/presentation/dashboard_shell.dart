@@ -9,6 +9,7 @@ import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/attendance_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
@@ -25,6 +26,9 @@ import 'package:attendance_app/features/dashboard/presentation/widgets/sync_stat
 import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/student_self_view_content.dart';
 import 'package:attendance_app/features/users/presentation/user_management_content.dart';
+
+export 'package:attendance_app/core/widgets/portal_switcher_menu.dart'
+    show ActivePortal;
 
 /// Responsive dashboard shell with permission-driven navigation and role-aware routing.
 /// Visible navigation items are derived purely from [RBACStore.hasPermission].
@@ -123,6 +127,8 @@ class _DashboardShellState extends State<DashboardShell> {
   String? _preselectedClassId;
   String? _preselectedSubjectId;
   int? _preselectedPeriodSlot;
+  String? _lastUserId;
+  ActivePortal? _activePortal;
 
   bool _holdsStudentRole(AuthStore authStore, RBACStore rbacStore) {
     return authStore.currentUserRole == UserRole.student ||
@@ -131,6 +137,71 @@ class _DashboardShellState extends State<DashboardShell> {
 
   bool _hasStaffDashboardPermissions(RBACStore rbacStore) {
     return rbacStore.hasAnyPermission(_staffDashboardPermissions);
+  }
+
+  String _resolvePrimaryStaffRoleName(AuthStore authStore, RBACStore rbacStore) {
+    final staffRole = rbacStore.currentUserRoles
+        .where((r) => r.code != 'student')
+        .firstOrNull;
+    if (staffRole != null) {
+      return staffRole.name;
+    }
+    final userRole = authStore.currentUser?.role;
+    switch (userRole) {
+      case UserRole.superAdmin:
+        return 'Super Admin';
+      case UserRole.admin:
+        return 'Admin';
+      case UserRole.hod:
+        return 'HOD';
+      case UserRole.teacher:
+        return 'Teacher';
+      case UserRole.student:
+      case null:
+        return 'Staff';
+    }
+  }
+
+  void _switchPortal(ActivePortal portal) {
+    if (_activePortal == portal) return;
+    setState(() {
+      _activePortal = portal;
+    });
+  }
+
+  Widget _buildRoleLabel({
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required String roleName,
+    required String staffRoleLabel,
+    required List<ActivePortal> eligiblePortals,
+    required ActivePortal activePortal,
+    required bool isDrawer,
+  }) {
+    final labelStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colorScheme.primary,
+      fontWeight: FontWeight.bold,
+      fontSize: 11,
+    );
+
+    if (eligiblePortals.length < 2) {
+      return Text(roleName.toUpperCase(), style: labelStyle);
+    }
+
+    return PortalSwitcherMenu(
+      key: ValueKey(
+        isDrawer ? 'portal-switcher-drawer' : 'portal-switcher-sidebar',
+      ),
+      label: staffRoleLabel,
+      staffRoleLabel: staffRoleLabel,
+      eligiblePortals: eligiblePortals,
+      activePortal: activePortal,
+      alignmentOffset: const Offset(-54, 16),
+      onSelected: (portal) {
+        if (isDrawer) Navigator.of(context).pop();
+        _switchPortal(portal);
+      },
+    );
   }
 
   void _navigateToAttendance({
@@ -146,6 +217,17 @@ class _DashboardShellState extends State<DashboardShell> {
         _preselectedClassId = classId;
         _preselectedSubjectId = subjectId;
         _preselectedPeriodSlot = periodSlot;
+        _selectedIndex = idx;
+      });
+    }
+  }
+
+  void _navigateToMenuId(String menuId) {
+    final rbacStore = context.read<RBACStore>();
+    final activeItems = _getActiveItems(rbacStore);
+    final idx = activeItems.indexWhere((item) => item.id == menuId);
+    if (idx != -1) {
+      setState(() {
         _selectedIndex = idx;
       });
     }
@@ -172,6 +254,8 @@ class _DashboardShellState extends State<DashboardShell> {
         permission: PermissionCodes.dashboardView,
         builder: () => DashboardContent(
           onNavigateToAttendance: _navigateToAttendance,
+          onNavigateToTimetable: () => _navigateToMenuId('timetable'),
+          onNavigateToLeave: () => _navigateToMenuId('leave'),
         ),
       ),
       _MenuItem(
@@ -359,6 +443,9 @@ class _DashboardShellState extends State<DashboardShell> {
     required bool isDrawer,
     required List<_MenuItem> items,
     required int safeIndex,
+    required List<ActivePortal> eligiblePortals,
+    required ActivePortal activePortal,
+    required String staffRoleLabel,
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -455,13 +542,14 @@ class _DashboardShellState extends State<DashboardShell> {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      roleName.toUpperCase(),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11,
-                      ),
+                    _buildRoleLabel(
+                      theme: theme,
+                      colorScheme: colorScheme,
+                      roleName: roleName,
+                      staffRoleLabel: staffRoleLabel,
+                      eligiblePortals: eligiblePortals,
+                      activePortal: activePortal,
+                      isDrawer: isDrawer,
                     ),
                   ],
                 ),
@@ -589,11 +677,36 @@ class _DashboardShellState extends State<DashboardShell> {
     final authStore = context.watch<AuthStore>();
     final rbacStore = context.watch<RBACStore>();
 
-    // Direct routing for authenticated users holding the student role without staff permissions.
-    final holdsStudent = _holdsStudentRole(authStore, rbacStore);
+    // Reset active portal when the signed-in user changes or logs out.
+    final currentUserId = authStore.currentUser?.id;
+    if (currentUserId != _lastUserId) {
+      _lastUserId = currentUserId;
+      _activePortal = null;
+    }
 
-    if (holdsStudent && !_hasStaffDashboardPermissions(rbacStore)) {
-      return const StudentSelfViewContent();
+    final holdsStudent = _holdsStudentRole(authStore, rbacStore);
+    final hasStaff = _hasStaffDashboardPermissions(rbacStore);
+    final eligiblePortals = <ActivePortal>[
+      if (hasStaff) ActivePortal.staff,
+      if (holdsStudent) ActivePortal.student,
+    ];
+
+    final effectivePortal =
+        _activePortal != null && eligiblePortals.contains(_activePortal)
+            ? _activePortal!
+            : (eligiblePortals.isNotEmpty
+                ? eligiblePortals.first
+                : ActivePortal.staff);
+
+    final staffRoleLabel = _resolvePrimaryStaffRoleName(authStore, rbacStore);
+
+    if (effectivePortal == ActivePortal.student && holdsStudent) {
+      return StudentSelfViewContent(
+        availablePortals: eligiblePortals,
+        activePortal: effectivePortal,
+        onSwitchPortal: _switchPortal,
+        staffRoleLabel: staffRoleLabel,
+      );
     }
 
     final theme = Theme.of(context);
@@ -699,6 +812,9 @@ class _DashboardShellState extends State<DashboardShell> {
                       isDrawer: false,
                       items: activeItems,
                       safeIndex: safeIndex,
+                      eligiblePortals: eligiblePortals,
+                      activePortal: effectivePortal,
+                      staffRoleLabel: staffRoleLabel,
                     ),
                   ),
                 ),
@@ -755,6 +871,9 @@ class _DashboardShellState extends State<DashboardShell> {
                   isDrawer: true,
                   items: activeItems,
                   safeIndex: safeIndex,
+                  eligiblePortals: eligiblePortals,
+                  activePortal: effectivePortal,
+                  staffRoleLabel: staffRoleLabel,
                 ),
               ),
             ),

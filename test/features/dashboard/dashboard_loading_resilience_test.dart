@@ -165,7 +165,8 @@ void main() {
       // Spinner should be gone, content displayed
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('Live Overview'), findsOneWidget);
-      expect(find.text('Total Students'), findsOneWidget);
+      expect(find.text('Present Today'), findsOneWidget);
+      expect(find.text('Pending Test Results'), findsOneWidget);
     });
 
     testWidgets('DashboardContent displays error message and Retry button on failure, and Retry works', (tester) async {

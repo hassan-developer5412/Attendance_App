@@ -9,16 +9,22 @@ import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
+import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_data.dart';
+import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_report_drawer.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/notice_form_dialog.dart';
 
 /// Dashboard overview page driven entirely by real database data and academic hierarchy stats.
@@ -26,6 +32,9 @@ class DashboardContent extends StatefulWidget {
   const DashboardContent({
     super.key,
     this.onNavigateToAttendance,
+    this.onNavigateToTimetable,
+    this.onNavigateToLeave,
+    this.onNavigateToTests,
   });
 
   final void Function({
@@ -33,6 +42,9 @@ class DashboardContent extends StatefulWidget {
     required String subjectId,
     int? periodSlot,
   })? onNavigateToAttendance;
+  final VoidCallback? onNavigateToTimetable;
+  final VoidCallback? onNavigateToLeave;
+  final void Function(ScheduledTestWithTopics test)? onNavigateToTests;
 
   @override
   State<DashboardContent> createState() => _DashboardContentState();
@@ -41,6 +53,9 @@ class DashboardContent extends StatefulWidget {
 class _DashboardContentState extends State<DashboardContent> {
   // Async computed dashboard data.
   Map<String, dynamic> _todayOverview = {};
+  List<AttendanceRecord> _todayRecords = [];
+  List<Map<String, dynamic>> _studentSummaries = [];
+  Set<String> _testIdsWithResults = {};
   List<Map<String, int>> _weeklyStats = [];
   Map<AttendanceStatus, int> _distribution = {};
   List<AttendanceRecord> _recentActivity = [];
@@ -53,6 +68,22 @@ class _DashboardContentState extends State<DashboardContent> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDashboardData());
   }
 
+  T? _maybeRead<T>() {
+    try {
+      return Provider.of<T>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  T? _maybeWatch<T>() {
+    try {
+      return Provider.of<T>(context, listen: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _loadDashboardData() async {
     if (!mounted) return;
     setState(() {
@@ -63,7 +94,7 @@ class _DashboardContentState extends State<DashboardContent> {
     try {
       final store = context.read<AttendanceStore>();
 
-      // 2. Add 10-second timeout to database calls loading from SQLite immediately
+      // Core dashboard queries with 10-second timeout
       final overview = await store
           .todayOverview()
           .timeout(const Duration(seconds: 10));
@@ -77,14 +108,62 @@ class _DashboardContentState extends State<DashboardContent> {
           .recentActivity()
           .timeout(const Duration(seconds: 10));
 
+      // Supplementary Live Overview queries (gracefully degrade if a store
+      // is absent or a fake store in tests doesn't override them).
+      var todayRecords = <AttendanceRecord>[];
+      try {
+        await store
+            .loadForDate(DateTime.now())
+            .timeout(const Duration(seconds: 10));
+        todayRecords = List<AttendanceRecord>.from(store.records);
+      } catch (e) {
+        debugPrint('DashboardContent today records skipped: $e');
+      }
+
+      var studentSummaries = <Map<String, dynamic>>[];
+      try {
+        studentSummaries = await store
+            .getAllStudentsAttendanceSummary()
+            .timeout(const Duration(seconds: 10));
+      } catch (e) {
+        debugPrint('DashboardContent student summaries skipped: $e');
+      }
+
+      final testStore = _maybeRead<ScheduledTestStore>();
+      final testIdsWithResults = <String>{};
+      if (testStore != null) {
+        final now = DateTime.now();
+        final todayIso =
+            '${now.year.toString().padLeft(4, '0')}-'
+            '${now.month.toString().padLeft(2, '0')}-'
+            '${now.day.toString().padLeft(2, '0')}';
+        for (final item in testStore.testsWithTopics) {
+          if (item.test.isDeleted ||
+              item.test.status == TestStatus.cancelled ||
+              item.test.testDate.compareTo(todayIso) > 0) {
+            continue;
+          }
+          try {
+            final results = await testStore
+                .getResultsWithAssessmentsForTest(item.test.id)
+                .timeout(const Duration(seconds: 5));
+            if (results.isNotEmpty) {
+              testIdsWithResults.add(item.test.id);
+            }
+          } catch (_) {}
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _todayOverview = overview;
+        _todayRecords = todayRecords;
+        _studentSummaries = studentSummaries;
+        _testIdsWithResults = testIdsWithResults;
         _weeklyStats = weekly;
         _distribution = dist;
         _recentActivity = recent;
       });
-
     } catch (e, stack) {
       debugPrint('DashboardContent._loadDashboardData error: $e\n$stack');
       if (mounted) {
@@ -110,12 +189,9 @@ class _DashboardContentState extends State<DashboardContent> {
     final currentSession = store.currentAcademicSession;
     final authStore = context.watch<AuthStore>();
     final currentUser = authStore.currentUser;
-    TimetableStore? timetableStore;
-    try {
-      timetableStore = Provider.of<TimetableStore>(context, listen: true);
-    } catch (_) {
-      timetableStore = null;
-    }
+    final timetableStore = _maybeWatch<TimetableStore>();
+    final leaveStore = _maybeWatch<LeaveStore>();
+    final testStore = _maybeWatch<ScheduledTestStore>();
 
     Teacher? currentTeacher;
     if (currentUser != null) {
@@ -176,9 +252,29 @@ class _DashboardContentState extends State<DashboardContent> {
       );
     }
 
-    final todayTotal = (_todayOverview['total'] as int?) ?? 0;
-    final todayPresent = (_todayOverview['present'] as int?) ?? 0;
-    final todayRate = (_todayOverview['rate'] as num?)?.toDouble() ?? 0.0;
+    final now = DateTime.now();
+    final todaySlots = timetableStore != null
+        ? timetableStore.slotsForDay(
+            now.weekday,
+            academicSessionId: currentSession?.id,
+          )
+        : const <TimetableSlot>[];
+    final snapshot = LiveOverviewCalculator.compute(
+      now: now,
+      todayRecords: _todayRecords,
+      todayOverview: _todayOverview,
+      leaveRequests: leaveStore?.requests ?? const <LeaveRequest>[],
+      todaySlots: todaySlots,
+      scheduledTests:
+          testStore?.testsWithTopics ?? const <ScheduledTestWithTopics>[],
+      testIdsWithResults: _testIdsWithResults,
+      studentSummaries: _studentSummaries,
+      classes: store.classes,
+      subjects: store.subjects,
+      teachers: store.teachers,
+      students: store.students,
+      departments: store.departments,
+    );
 
     return SafeArea(
       child: RefreshIndicator(
@@ -297,63 +393,40 @@ class _DashboardContentState extends State<DashboardContent> {
               ),
               const SizedBox(height: 14),
 
-              // Comprehensive Stat Cards Grid
+              // 10 Clickable Live Overview Action Cards (5x2 desktop, 3-col tablet, 2-col mobile)
               LayoutBuilder(
                 builder: (context, gridConstraints) {
-                  final cardWidth = AppResponsive.isMobileWidth(
-                          gridConstraints.maxWidth)
-                      ? (gridConstraints.maxWidth - 12) / 2
-                      : 165.0;
+                  final width = gridConstraints.maxWidth;
+                  final columns = width >= 1200
+                      ? 5
+                      : width >= 700
+                          ? 3
+                          : 2;
+                  const spacing = 12.0;
+                  final cardWidth =
+                      (width - (spacing * (columns - 1))) / columns;
+
                   return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      _buildStatCard(
-                        icon: Icons.groups_rounded,
-                        label: 'Total Students',
-                        value: '${store.studentCount}',
-                        color: Colors.blue,
-                        theme: theme,
+                    spacing: spacing,
+                    runSpacing: spacing,
+                    children: snapshot.metrics.map((metric) {
+                      return _buildActionKpiCard(
+                        metric: metric,
                         width: cardWidth,
-                      ),
-                      _buildStatCard(
-                        icon: Icons.school_rounded,
-                        label: 'Faculty Members',
-                        value: '${store.teacherCount}',
-                        color: Colors.teal,
                         theme: theme,
-                        width: cardWidth,
-                      ),
-                      _buildStatCard(
-                        icon: Icons.apartment_rounded,
-                        label: 'Active Departments',
-                        value: '${store.activeDepartmentCount}',
-                        color: Colors.indigo,
-                        theme: theme,
-                        width: cardWidth,
-                      ),
-                      _buildStatCard(
-                        icon: Icons.class_rounded,
-                        label: 'Registered Classes',
-                        value: '${store.classCount}',
-                        color: Colors.deepPurple,
-                        theme: theme,
-                        width: cardWidth,
-                      ),
-                      _buildStatCard(
-                        icon: Icons.check_circle_outline_rounded,
-                        label: 'Today\'s Attendance',
-                        value: todayTotal > 0
-                            ? '${todayRate.toStringAsFixed(1)}%'
-                            : '0%',
-                        subtitle: todayTotal > 0
-                            ? '$todayPresent of $todayTotal marked'
-                            : 'No records today',
-                        color: todayRate >= 75 ? Colors.green : Colors.orange,
-                        theme: theme,
-                        width: cardWidth,
-                      ),
-                    ],
+                        colorScheme: colorScheme,
+                        onTap: () => LiveOverviewReportDrawer.show(
+                          context,
+                          metricType: metric.type,
+                          snapshot: snapshot,
+                          onNavigateToAttendance: widget.onNavigateToAttendance,
+                          onNavigateToTimetable: widget.onNavigateToTimetable,
+                          onNavigateToLeave: widget.onNavigateToLeave,
+                          onNavigateToTests: widget.onNavigateToTests,
+                          onDataChanged: _loadDashboardData,
+                        ),
+                      );
+                    }).toList(),
                   );
                 },
               ),
@@ -928,63 +1001,121 @@ class _DashboardContentState extends State<DashboardContent> {
     );
   }
 
-  Widget _buildStatCard({
-    required IconData icon,
-    required String label,
-    required String value,
-    String? subtitle,
-    required Color color,
+  Widget _buildActionKpiCard({
+    required LiveOverviewMetric metric,
+    required double width,
     required ThemeData theme,
-    double width = 165,
+    required ColorScheme colorScheme,
+    required VoidCallback onTap,
   }) {
+    final accent = metric.type.accentColor(colorScheme);
+    final isActionable = metric.count > 0 && metric.badgeText != null;
+
     return SizedBox(
       width: width,
-      child: Card(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: color, size: 24),
-              const SizedBox(height: 8),
-              Text(
-                value,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 22,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+      child: Material(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('kpi-card-${metric.type.name}'),
+          onTap: onTap,
+          hoverColor: accent.withValues(alpha: 0.08),
+          focusColor: accent.withValues(alpha: 0.12),
+          splashColor: accent.withValues(alpha: 0.14),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isActionable
+                    ? accent.withValues(alpha: 0.45)
+                    : colorScheme.outlineVariant,
               ),
-              Text(
-                label,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(metric.type.icon, color: accent, size: 18),
+                    ),
+                    const Spacer(),
+                    if (metric.badgeText != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          metric.badgeText!,
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.bold,
+                            color: accent,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 12),
                 Text(
-                  subtitle,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: color,
+                  '${metric.count}',
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 26,
+                    height: 1.1,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  metric.type.title,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurface,
                     fontWeight: FontWeight.w600,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        metric.subtext,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: metric.count > 0
+                              ? accent
+                              : colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                    ),
+                  ],
+                ),
               ],
-            ],
+            ),
           ),
         ),
       ),
