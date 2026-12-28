@@ -1,4 +1,4 @@
-name: Build and Deploy Flutter Web + Codebase Bundle
+name: Build and Deploy Flutter Web
 
 on:
   push:
@@ -17,7 +17,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # --- Your existing Flutter setup & build steps ---
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -27,10 +26,8 @@ jobs:
         run: flutter pub get
 
       - name: Build Flutter Web
-        run: flutter build web --release
-     
+        run: flutter build web --release --base-href "/Attendance_App/"
 
-      # 3. Deploy build/web (Flutter Web app + codebase.txt) to gh-pages
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
