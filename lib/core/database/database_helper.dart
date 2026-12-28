@@ -11,6 +11,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v12.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v13.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v14.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v16.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -38,7 +39,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 15,
+      version: 16,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -62,6 +63,8 @@ class DatabaseHelper {
     final info = await db.rawQuery("PRAGMA table_info('users')");
     final columns = info.map((row) => row['name'] as String).toSet();
     await MigrationHelpers.addColumnIfNotExists(db, 'users', 'roll_no', 'TEXT');
+    await MigrationHelpers.addColumnIfNotExists(db, 'users', 'photo_path', 'TEXT NULL');
+    await MigrationHelpers.addColumnIfNotExists(db, 'students', 'photo_path', 'TEXT NULL');
     await MigrationHelpers.addColumnIfNotExists(
       db,
       'users',
@@ -83,6 +86,7 @@ class DatabaseHelper {
     await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV9.execute(db);
     await SchemaMigrationV15.execute(db);
+    await SchemaMigrationV16.execute(db);
   }
 
 
@@ -194,6 +198,9 @@ class DatabaseHelper {
     }
     if (oldVersion < 15) {
       await SchemaMigrationV15.execute(db);
+    }
+    if (oldVersion < 16) {
+      await SchemaMigrationV16.execute(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');
   }

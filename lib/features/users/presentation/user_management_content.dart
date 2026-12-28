@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -10,6 +12,7 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -17,6 +20,7 @@ import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 
@@ -179,7 +183,10 @@ class _UserManagementContentState extends State<UserManagementContent> {
 
     if (!context.mounted) return;
 
+    final isAdmin = isCurrentUserAdmin(authStore, rbacStore);
     bool isSaving = false;
+    Uint8List? pendingPhotoBytes;
+    bool removePhoto = false;
 
     final updated = await showDialog<bool>(
       context: context,
@@ -258,6 +265,28 @@ class _UserManagementContentState extends State<UserManagementContent> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (isAdmin) ...[
+                          ProfilePhotoPicker(
+                            displayName: user.displayName,
+                            existingPhotoPath: user.photoPath,
+                            pendingBytes: pendingPhotoBytes,
+                            markedForRemoval: removePhoto,
+                            isBusy: isSaving,
+                            onPick: () async {
+                              final bytes = await pickProfilePhotoWithFeedback(ctx);
+                              if (bytes == null || !ctx.mounted) return;
+                              setDialogState(() {
+                                pendingPhotoBytes = bytes;
+                                removePhoto = false;
+                              });
+                            },
+                            onRemove: () => setDialogState(() {
+                              pendingPhotoBytes = null;
+                              removePhoto = true;
+                            }),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         // Role Multi-Selector Chips backed by RBACStore.roles & UserRoleRepository
                         Row(
                           children: [
@@ -584,12 +613,48 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               await rbacStore.loadForUser(user.id);
                             }
 
+                            // Admin-only photo upload / replacement / removal
+                            String? photoWarning;
+                            if (isAdmin && (pendingPhotoBytes != null || removePhoto)) {
+                              final PhotoUploadResult photoResult;
+                              if (pendingPhotoBytes != null) {
+                                photoResult = await ProfilePhotoService.instance
+                                    .uploadUserPhoto(
+                                  userId: user.id,
+                                  rawBytes: pendingPhotoBytes!,
+                                );
+                              } else {
+                                photoResult = await ProfilePhotoService.instance
+                                    .removeUserPhoto(
+                                  userId: user.id,
+                                  photoPath: user.photoPath,
+                                );
+                              }
+                              if (photoResult.success &&
+                                  authStore.currentUser?.id == user.id) {
+                                authStore.updateCurrentUserPhotoPath(
+                                  photoResult.photoPath,
+                                );
+                              } else if (!photoResult.success) {
+                                photoWarning = photoResult.warning;
+                              }
+                            }
+
                             if (selectedRoleCodes.contains('student') ||
                                 unlinkStudentOnSave) {
                               await instituteStore.init();
                             }
                             await userStore.loadUsers();
 
+                            if (ctx.mounted && photoWarning != null) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(photoWarning),
+                                  backgroundColor: Colors.orange.shade800,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
                             if (ctx.mounted) Navigator.of(ctx).pop(true);
                           } on PermissionDeniedException catch (e) {
                             setDialogState(() => isSaving = false);

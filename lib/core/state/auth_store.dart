@@ -1469,6 +1469,14 @@ class AuthStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates the cached `photoPath` on the currently signed-in user and
+  /// notifies listeners so avatars across the shell refresh immediately.
+  void updateCurrentUserPhotoPath(String? photoPath) {
+    if (_currentUser == null) return;
+    _currentUser = _currentUser!.copyWith(photoPath: photoPath);
+    notifyListeners();
+  }
+
   // -------------------------------------------------------------------------
   // Secure-storage session helpers
   // -------------------------------------------------------------------------

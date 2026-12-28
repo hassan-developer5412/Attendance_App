@@ -58,8 +58,9 @@ class RemoteAuthProvisionRequest {
 
 /// Callback that provisions a Supabase Auth user via the `provision-user` Edge
 /// Function and returns the canonical `auth.users.id` UUID.
-typedef RemoteAuthUserProvisioner =
-    Future<String> Function(RemoteAuthProvisionRequest request);
+typedef RemoteAuthUserProvisioner = Future<String> Function(
+  RemoteAuthProvisionRequest request,
+);
 
 /// Thrown when remote or local user provisioning fails cleanly.
 class UserProvisioningException implements Exception {
@@ -108,6 +109,7 @@ class UnifiedUserRequest {
     this.subjectIds = const [],
     this.createStudentRecord = false,
     this.rollNumber,
+    this.fatherName = '',
     this.linkExistingStudentId,
     this.parentChildLinks = const [],
   });
@@ -162,6 +164,9 @@ class UnifiedUserRequest {
 
   /// Roll number for the student record.
   final String? rollNumber;
+
+  /// Optional father name for the student record.
+  final String fatherName;
 
   /// Existing unlinked student to attach to the newly-created login account.
   final String? linkExistingStudentId;
@@ -595,12 +600,11 @@ class UserProvisioningService {
             'class_id': classId,
             'department_id': departmentId,
             'academic_session_id': cls['academic_session_id'],
-            'current_year':
-                (cls['current_year'] as String?)?.isNotEmpty == true
+            'current_year': (cls['current_year'] as String?)?.isNotEmpty == true
                 ? cls['current_year']
                 : AcademicYears.defaultValue,
             'registration_no': 'REG-$rollNumber',
-            'father_name': '',
+            'father_name': request.fatherName.trim(),
             'status': 'ACTIVE',
             'is_active': 1,
             'created_at': now,

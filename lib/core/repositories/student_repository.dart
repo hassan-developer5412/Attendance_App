@@ -308,6 +308,7 @@ class StudentRepository {
         'academic_session_id': student.academicSessionId,
         'current_year': student.currentYear,
         'status': student.status,
+        'photo_path': student.photoPath,
         'updated_at': now,
         'sync_status': 'PENDING',
       },

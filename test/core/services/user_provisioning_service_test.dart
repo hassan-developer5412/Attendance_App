@@ -152,6 +152,7 @@ void main() {
         createStudentRecord: true,
         primaryClassId: 'class-student',
         rollNumber: '09A-99',
+        fatherName: 'Hussain Ali',
       ),
     );
 
@@ -160,6 +161,7 @@ void main() {
     expect(await db.query('users'), isEmpty);
     final student = (await db.query('students')).single;
     expect(student['roll_number'], '09A-99');
+    expect(student['father_name'], 'Hussain Ali');
     expect(student['department_id'], 'dept-1');
     expect(student['academic_session_id'], 'session-1');
     expect(student['current_year'], '1st Year');
@@ -427,7 +429,11 @@ void main() {
         throwsA(
           isA<UserProvisioningException>()
               .having((e) => e.code, 'code', 'LOCAL_PERSISTENCE_FAILED')
-              .having((e) => e.authUserId, 'authUserId', 'auth-rollback-student')
+              .having(
+                (e) => e.authUserId,
+                'authUserId',
+                'auth-rollback-student',
+              )
               .having((e) => e.cause, 'cause', isA<StateError>()),
         ),
       );
@@ -596,118 +602,109 @@ void main() {
     },
   );
 
-  test(
-    'fails fast without writing orphan SQLite rows when offline or Edge Function fails',
-    () async {
-      await db.insert('students', {
-        'id': 'child-offline',
-        'name': 'Child Offline',
-        'roll_number': 'OFF-1',
-        'created_at': '2026-01-01T00:00:00Z',
-        'updated_at': '2026-01-01T00:00:00Z',
-        'sync_status': 'SYNCED',
-      });
-      final offlineService = UserProvisioningService(
-        dbHelper: dbHelper,
-        remoteAuthUserProvisioner: (_) async {
-          throw const UserProvisioningException(
-            'Cannot create a login account while offline.',
-            code: 'OFFLINE',
-          );
-        },
-      );
+  test('fails fast without writing orphan SQLite rows when offline or Edge Function fails', () async {
+    await db.insert('students', {
+      'id': 'child-offline',
+      'name': 'Child Offline',
+      'roll_number': 'OFF-1',
+      'created_at': '2026-01-01T00:00:00Z',
+      'updated_at': '2026-01-01T00:00:00Z',
+      'sync_status': 'SYNCED',
+    });
+    final offlineService = UserProvisioningService(
+      dbHelper: dbHelper,
+      remoteAuthUserProvisioner: (_) async {
+        throw const UserProvisioningException(
+          'Cannot create a login account while offline.',
+          code: 'OFFLINE',
+        );
+      },
+    );
 
-      await expectLater(
-        offlineService.provision(
-          UnifiedUserRequest(
-            createLoginAccount: true,
-            displayName: 'Offline Parent',
-            username: 'offline.parent',
-            password: 'Welcome@123',
-            roleIds: [await roleId('parent')],
-            departmentIds: const ['dept-1'],
-            parentChildLinks: const [
-              (studentId: 'child-offline', relationship: 'Father'),
-            ],
-          ),
+    await expectLater(
+      offlineService.provision(
+        UnifiedUserRequest(
+          createLoginAccount: true,
+          displayName: 'Offline Parent',
+          username: 'offline.parent',
+          password: 'Welcome@123',
+          roleIds: [await roleId('parent')],
+          departmentIds: const ['dept-1'],
+          parentChildLinks: const [
+            (studentId: 'child-offline', relationship: 'Father'),
+          ],
         ),
-        throwsA(
-          isA<UserProvisioningException>().having(
-            (e) => e.code,
-            'code',
-            'OFFLINE',
-          ),
+      ),
+      throwsA(
+        isA<UserProvisioningException>().having(
+          (e) => e.code,
+          'code',
+          'OFFLINE',
         ),
-      );
+      ),
+    );
 
-      for (final table in [
-        'users',
-        'user_roles',
-        'user_departments',
-        'parents',
-        'teachers',
-      ]) {
-        expect(await db.query(table), isEmpty, reason: '$table must stay empty');
-      }
-    },
-  );
+    for (final table in [
+      'users',
+      'user_roles',
+      'user_departments',
+      'parents',
+      'teachers',
+    ]) {
+      expect(await db.query(table), isEmpty, reason: '$table must stay empty');
+    }
+  });
 
-  test(
-    'fails fast when Edge Function returns an empty auth user id',
-    () async {
-      final badResponseService = UserProvisioningService(
-        dbHelper: dbHelper,
-        remoteAuthUserProvisioner: (_) async => '   ',
-      );
+  test('fails fast when Edge Function returns an empty auth user id', () async {
+    final badResponseService = UserProvisioningService(
+      dbHelper: dbHelper,
+      remoteAuthUserProvisioner: (_) async => '   ',
+    );
 
-      await expectLater(
-        badResponseService.provision(
-          UnifiedUserRequest(
-            createLoginAccount: true,
-            displayName: 'Empty ID User',
-            username: 'empty.id',
-            password: 'Welcome@123',
-            roleIds: [await roleId('teacher')],
-          ),
+    await expectLater(
+      badResponseService.provision(
+        UnifiedUserRequest(
+          createLoginAccount: true,
+          displayName: 'Empty ID User',
+          username: 'empty.id',
+          password: 'Welcome@123',
+          roleIds: [await roleId('teacher')],
         ),
-        throwsA(
-          isA<UserProvisioningException>().having(
-            (e) => e.code,
-            'code',
-            'INVALID_RESPONSE',
-          ),
+      ),
+      throwsA(
+        isA<UserProvisioningException>().having(
+          (e) => e.code,
+          'code',
+          'INVALID_RESPONSE',
         ),
-      );
+      ),
+    );
 
-      expect(await db.query('users'), isEmpty);
-      expect(await db.query('user_roles'), isEmpty);
-    },
-  );
+    expect(await db.query('users'), isEmpty);
+    expect(await db.query('user_roles'), isEmpty);
+  });
 
-  test(
-    'does not invoke Edge Function when local validation fails',
-    () async {
-      await createClass('class-prevalidate');
+  test('does not invoke Edge Function when local validation fails', () async {
+    await createClass('class-prevalidate');
 
-      await expectLater(
-        service.provision(
-          UnifiedUserRequest(
-            createLoginAccount: true,
-            displayName: 'Invalid Subject Teacher',
-            username: 'invalid.subject',
-            password: 'Welcome@123',
-            roleIds: [await roleId('teacher')],
-            createTeacherProfile: true,
-            primaryClassId: 'class-prevalidate',
-            subjectIds: const ['nonexistent-subject'],
-          ),
+    await expectLater(
+      service.provision(
+        UnifiedUserRequest(
+          createLoginAccount: true,
+          displayName: 'Invalid Subject Teacher',
+          username: 'invalid.subject',
+          password: 'Welcome@123',
+          roleIds: [await roleId('teacher')],
+          createTeacherProfile: true,
+          primaryClassId: 'class-prevalidate',
+          subjectIds: const ['nonexistent-subject'],
         ),
-        throwsArgumentError,
-      );
+      ),
+      throwsArgumentError,
+    );
 
-      expect(remoteRequests, isEmpty);
-    },
-  );
+    expect(remoteRequests, isEmpty);
+  });
 }
 
 class _FailingStudentRepository extends StudentRepository {

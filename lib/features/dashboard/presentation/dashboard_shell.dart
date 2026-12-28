@@ -10,6 +10,7 @@ import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
+import 'package:attendance_app/core/widgets/profile_avatar.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/attendance_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
@@ -519,16 +520,16 @@ class _DashboardShellState extends State<DashboardShell> {
           ),
           child: Row(
             children: [
-              CircleAvatar(
+              ProfileAvatar(
+                displayName: displayName,
+                photoPath: authStore.currentUser?.photoPath,
                 radius: 18,
                 backgroundColor: colorScheme.primary,
-                child: Text(
-                  displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
+                foregroundColor: Colors.white,
+                initialsStyle: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
                 ),
               ),
               const SizedBox(width: 10),

@@ -273,6 +273,7 @@ class SyncService with ChangeNotifier {
     return <String, dynamic>{
       ...user.toSupabaseJson(),
       'roll_no': row['roll_no'],
+      'photo_path': row['photo_path'],
       'institute_id': row['institute_id'],
       'is_deleted': _asBool(row['is_deleted']),
       'is_suspended': _asBool(row['is_suspended']),
@@ -387,6 +388,7 @@ class SyncService with ChangeNotifier {
     payload['class_id'] = row['class_id'] ?? '';
     payload['registration_no'] = row['registration_no'] ?? '';
     payload['father_name'] = row['father_name'] ?? '';
+    payload['photo_path'] = row['photo_path'];
     payload['is_active'] = _asBool(row['is_active']);
     payload['is_deleted'] = _asBool(row['is_deleted']);
     return payload;

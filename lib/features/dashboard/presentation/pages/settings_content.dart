@@ -6,13 +6,17 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/theme/theme_notifier.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/core/widgets/profile_avatar.dart';
+import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 
@@ -26,6 +30,83 @@ class SettingsContent extends StatefulWidget {
 
 class _SettingsContentState extends State<SettingsContent> {
   bool _notificationsEnabled = true;
+
+  Future<void> _handleUpdateOwnPhoto() async {
+    final authStore = context.read<AuthStore>();
+    final rbacStore = context.read<RBACStore>();
+    final user = authStore.currentUser;
+    if (user == null || !isCurrentUserAdmin(authStore, rbacStore)) return;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: Text(
+                user.photoPath != null && user.photoPath!.isNotEmpty
+                    ? 'Replace photo'
+                    : 'Upload photo',
+              ),
+              onTap: () => Navigator.of(ctx).pop('pick'),
+            ),
+            if (user.photoPath != null && user.photoPath!.isNotEmpty)
+              ListTile(
+                leading: Icon(
+                  Icons.delete_outline_rounded,
+                  color: Theme.of(ctx).colorScheme.error,
+                ),
+                title: Text(
+                  'Remove photo',
+                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                ),
+                onTap: () => Navigator.of(ctx).pop('remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (action == null || !mounted) return;
+
+    if (action == 'remove') {
+      final result = await ProfilePhotoService.instance.removeUserPhoto(
+        userId: user.id,
+        photoPath: user.photoPath,
+      );
+      if (!mounted) return;
+      if (result.success) {
+        authStore.updateCurrentUserPhotoPath(null);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.warning ?? (result.success ? 'Photo removed.' : 'Failed to remove photo.')),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final rawBytes = await pickProfilePhotoWithFeedback(context);
+    if (rawBytes == null || !mounted) return;
+
+    final result = await ProfilePhotoService.instance.uploadUserPhoto(
+      userId: user.id,
+      rawBytes: rawBytes,
+    );
+    if (!mounted) return;
+    if (result.success) {
+      authStore.updateCurrentUserPhotoPath(result.photoPath);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.warning ?? (result.success ? 'Profile photo updated.' : 'Photo upload failed.')),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   Future<void> _showEditProfileDialog() async {
     final authStore = context.read<AuthStore>();
@@ -326,6 +407,8 @@ class _SettingsContentState extends State<SettingsContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final authStore = context.watch<AuthStore>();
+    final rbacStore = context.watch<RBACStore>();
+    final isAdmin = isCurrentUserAdmin(authStore, rbacStore);
     final instituteStore = context.watch<InstituteStore>();
     final themeNotifier = context.watch<ThemeNotifier>();
     final user = authStore.currentUser;
@@ -377,18 +460,44 @@ class _SettingsContentState extends State<SettingsContent> {
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: colorScheme.primaryContainer,
-                          child: Text(
-                            displayName.isNotEmpty
-                                ? displayName[0].toUpperCase()
-                                : 'U',
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              color: colorScheme.onPrimaryContainer,
-                              fontWeight: FontWeight.bold,
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            ProfileAvatar(
+                              displayName: displayName,
+                              photoPath: user?.photoPath,
+                              radius: 28,
+                              backgroundColor: colorScheme.primaryContainer,
+                              foregroundColor: colorScheme.onPrimaryContainer,
+                              initialsStyle: theme.textTheme.headlineSmall?.copyWith(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
-                          ),
+                            if (isAdmin)
+                              Positioned(
+                                right: -4,
+                                bottom: -4,
+                                child: Material(
+                                  color: colorScheme.primary,
+                                  shape: const CircleBorder(),
+                                  elevation: 1,
+                                  child: InkWell(
+                                    key: const ValueKey('settings_photo_edit_button'),
+                                    customBorder: const CircleBorder(),
+                                    onTap: _handleUpdateOwnPhoto,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(5),
+                                      child: Icon(
+                                        Icons.camera_alt_rounded,
+                                        size: 14,
+                                        color: colorScheme.onPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(width: 16),
                         Expanded(

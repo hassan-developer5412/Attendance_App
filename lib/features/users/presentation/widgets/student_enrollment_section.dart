@@ -10,12 +10,14 @@ class StudentEnrollmentData {
     required this.rollNumber,
     required this.classId,
     required this.createLogin,
+    this.fatherName = '',
     this.username,
   });
 
   final String rollNumber;
   final String? classId;
   final bool createLogin;
+  final String fatherName;
   final String? username;
 }
 
@@ -51,6 +53,7 @@ class StudentEnrollmentSection extends StatefulWidget {
 
 class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
   late final TextEditingController _rollController;
+  late final TextEditingController _fatherNameController;
   String? _selectedClassId;
   bool _createLogin = false;
 
@@ -76,6 +79,7 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
   void initState() {
     super.initState();
     _rollController = TextEditingController(text: widget.initialRollNumber);
+    _fatherNameController = TextEditingController();
     _selectedClassId = widget.initialClassId;
     _createLogin = widget.createLogin;
   }
@@ -83,6 +87,7 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
   @override
   void dispose() {
     _rollController.dispose();
+    _fatherNameController.dispose();
     super.dispose();
   }
 
@@ -99,6 +104,7 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
         rollNumber: _rollController.text.trim(),
         classId: _selectedClassId,
         createLogin: _createLogin,
+        fatherName: _fatherNameController.text.trim(),
         username: _createLogin ? _rollController.text.trim() : null,
       ),
     );
@@ -153,6 +159,16 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
           validator: (v) => (v == null || v.trim().isEmpty)
               ? 'Roll number is required'
               : null,
+        ),
+        const SizedBox(height: 8),
+        TextFormField(
+          controller: _fatherNameController,
+          decoration: const InputDecoration(
+            labelText: "Father's Name",
+            hintText: 'Optional',
+            prefixIcon: Icon(Icons.person_outline_rounded),
+          ),
+          onChanged: (_) => _emit(),
         ),
         const SizedBox(height: 8),
         if (widget.canCreateLogin) ...[

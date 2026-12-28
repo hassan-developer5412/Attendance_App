@@ -1,13 +1,19 @@
-﻿import 'package:material_ui/material_ui.dart';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
+import 'package:attendance_app/core/services/profile_photo_service.dart';
+import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/teacher_subjects_section.dart';
@@ -466,7 +472,6 @@ class _AddClassDialogState extends State<AddClassDialog> {
   }
 }
 
-
 class EditTeacherDialog extends StatefulWidget {
   const EditTeacherDialog({
     super.key,
@@ -500,6 +505,16 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   String? _selectedClassId;
   late final Set<String> _selectedSubjectIds;
   bool _obscurePassword = true;
+  Uint8List? _pendingPhotoBytes;
+  bool _removePhoto = false;
+  bool _isSavingPhoto = false;
+
+  bool get _isAdmin {
+    final authStore = context.read<AuthStore?>();
+    final rbacStore = context.read<RBACStore?>();
+    if (authStore == null || rbacStore == null) return false;
+    return isCurrentUserAdmin(authStore, rbacStore);
+  }
 
   @override
   void initState() {
@@ -525,8 +540,47 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final linkedUser = widget.teacher.userId == null
+        ? null
+        : context
+              .read<UserStore?>()
+              ?.users
+              .where((user) => user.id == widget.teacher.userId)
+              .firstOrNull;
+    if (_isAdmin &&
+        linkedUser != null &&
+        (_pendingPhotoBytes != null || _removePhoto)) {
+      setState(() => _isSavingPhoto = true);
+      final photoResult = _pendingPhotoBytes != null
+          ? await ProfilePhotoService.instance.uploadUserPhoto(
+              userId: linkedUser.id,
+              rawBytes: _pendingPhotoBytes!,
+            )
+          : await ProfilePhotoService.instance.removeUserPhoto(
+              userId: linkedUser.id,
+              photoPath: linkedUser.photoPath,
+            );
+      if (!mounted) return;
+      setState(() => _isSavingPhoto = false);
+      final authStore = context.read<AuthStore?>();
+      if (photoResult.success && authStore?.currentUser?.id == linkedUser.id) {
+        authStore!.updateCurrentUserPhotoPath(photoResult.photoPath);
+      }
+      if (photoResult.success) {
+        await context.read<UserStore?>()?.loadUsers();
+      } else if (!photoResult.success && photoResult.warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(photoResult.warning!),
+            backgroundColor: Colors.orange.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).pop(
       EditTeacherResult(
         name: _nameController.text,
@@ -567,6 +621,33 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_isAdmin && linkedUser != null) ...[
+                    ProfilePhotoPicker(
+                      displayName: _nameController.text.trim().isNotEmpty
+                          ? _nameController.text.trim()
+                          : widget.teacher.name,
+                      existingPhotoPath: linkedUser.photoPath,
+                      pendingBytes: _pendingPhotoBytes,
+                      markedForRemoval: _removePhoto,
+                      isBusy: _isSavingPhoto,
+                      label: 'Teacher photo',
+                      onPick: () async {
+                        final bytes = await pickProfilePhotoWithFeedback(
+                          context,
+                        );
+                        if (bytes == null || !mounted) return;
+                        setState(() {
+                          _pendingPhotoBytes = bytes;
+                          _removePhoto = false;
+                        });
+                      },
+                      onRemove: () => setState(() {
+                        _pendingPhotoBytes = null;
+                        _removePhoto = true;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextFormField(
                     controller: _nameController,
                     textInputAction: TextInputAction.next,
@@ -733,7 +814,6 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   }
 }
 
-
 class EditStudentDialog extends StatefulWidget {
   const EditStudentDialog({
     super.key,
@@ -754,13 +834,27 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _rollController;
+  late final TextEditingController _fatherNameController;
   late String _classId;
+  Uint8List? _pendingPhotoBytes;
+  bool _removePhoto = false;
+  bool _isSavingPhoto = false;
+
+  bool get _isAdmin {
+    final authStore = context.read<AuthStore?>();
+    final rbacStore = context.read<RBACStore?>();
+    if (authStore == null || rbacStore == null) return false;
+    return isCurrentUserAdmin(authStore, rbacStore);
+  }
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.student.name);
     _rollController = TextEditingController(text: widget.student.rollNumber);
+    _fatherNameController = TextEditingController(
+      text: widget.student.fatherName,
+    );
     _classId = widget.student.classId;
   }
 
@@ -768,16 +862,75 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   void dispose() {
     _nameController.dispose();
     _rollController.dispose();
+    _fatherNameController.dispose();
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    String? updatedPhotoPath = widget.student.photoPath;
+    final linkedUser = widget.student.userId == null
+        ? null
+        : context
+              .read<UserStore?>()
+              ?.users
+              .where((user) => user.id == widget.student.userId)
+              .firstOrNull;
+    final existingPhotoPath = linkedUser?.photoPath ?? widget.student.photoPath;
+    if (_isAdmin && (_pendingPhotoBytes != null || _removePhoto)) {
+      setState(() => _isSavingPhoto = true);
+      final linkedUserId = widget.student.userId;
+      final PhotoUploadResult photoResult;
+      if (_pendingPhotoBytes != null) {
+        photoResult = (linkedUserId != null && linkedUserId.isNotEmpty)
+            ? await ProfilePhotoService.instance.uploadUserPhoto(
+                userId: linkedUserId,
+                rawBytes: _pendingPhotoBytes!,
+              )
+            : await ProfilePhotoService.instance.uploadStudentPhoto(
+                studentId: widget.student.id,
+                rawBytes: _pendingPhotoBytes!,
+              );
+      } else {
+        photoResult = (linkedUserId != null && linkedUserId.isNotEmpty)
+            ? await ProfilePhotoService.instance.removeUserPhoto(
+                userId: linkedUserId,
+                photoPath: existingPhotoPath,
+              )
+            : await ProfilePhotoService.instance.removeStudentPhoto(
+                studentId: widget.student.id,
+                photoPath: widget.student.photoPath,
+              );
+      }
+      if (!mounted) return;
+      setState(() => _isSavingPhoto = false);
+      if (photoResult.success) {
+        updatedPhotoPath = photoResult.photoPath;
+        if (linkedUser != null) {
+          final authStore = context.read<AuthStore?>();
+          if (authStore?.currentUser?.id == linkedUser.id) {
+            authStore!.updateCurrentUserPhotoPath(photoResult.photoPath);
+          }
+          await context.read<UserStore?>()?.loadUsers();
+        }
+      } else if (photoResult.warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(photoResult.warning!),
+            backgroundColor: Colors.orange.shade800,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+    if (!mounted) return;
     Navigator.of(context).pop(
       widget.student.copyWith(
         name: _nameController.text.trim(),
         rollNumber: _rollController.text.trim(),
+        fatherName: _fatherNameController.text.trim(),
         classId: _classId,
+        photoPath: updatedPhotoPath,
       ),
     );
   }
@@ -785,6 +938,14 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final linkedUser = widget.student.userId == null
+        ? null
+        : context
+              .read<UserStore?>()
+              ?.users
+              .where((user) => user.id == widget.student.userId)
+              .firstOrNull;
+    final existingPhotoPath = linkedUser?.photoPath ?? widget.student.photoPath;
     final classItems = <String, SchoolClass>{
       for (final schoolClass in widget.classes) schoolClass.id: schoolClass,
     }.values.toList();
@@ -806,6 +967,33 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_isAdmin) ...[
+                    ProfilePhotoPicker(
+                      displayName: _nameController.text.trim().isNotEmpty
+                          ? _nameController.text.trim()
+                          : widget.student.name,
+                      existingPhotoPath: existingPhotoPath,
+                      pendingBytes: _pendingPhotoBytes,
+                      markedForRemoval: _removePhoto,
+                      isBusy: _isSavingPhoto,
+                      label: 'Student photo',
+                      onPick: () async {
+                        final bytes = await pickProfilePhotoWithFeedback(
+                          context,
+                        );
+                        if (bytes == null || !mounted) return;
+                        setState(() {
+                          _pendingPhotoBytes = bytes;
+                          _removePhoto = false;
+                        });
+                      },
+                      onRemove: () => setState(() {
+                        _pendingPhotoBytes = null;
+                        _removePhoto = true;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   TextFormField(
                     controller: _nameController,
                     decoration: const InputDecoration(
@@ -822,6 +1010,15 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
                       prefixIcon: Icon(Icons.badge_outlined),
                     ),
                     validator: _required,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _fatherNameController,
+                    decoration: const InputDecoration(
+                      labelText: "Father's Name",
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   AppDropdownButtonFormField<String>(

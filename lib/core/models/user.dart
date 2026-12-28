@@ -6,6 +6,8 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 /// The `id` field is a client-generated v4 UUID that is used as the primary
 /// key in both local SQLite (`users.id TEXT PRIMARY KEY`) and Supabase.
 class User {
+  static const Object _unset = Object();
+
   User({
     String? id,
     required this.username,
@@ -28,6 +30,7 @@ class User {
     this.lastLoginAt,
     this.sessionExpiresAt,
     this.authUserId,
+    this.photoPath,
   })  : id = id ?? UuidUtils.generate(),
         createdAt = createdAt ?? DateTime.now().toUtc(),
         updatedAt = updatedAt ?? DateTime.now().toUtc();
@@ -64,6 +67,8 @@ class User {
   final String? sessionExpiresAt;
   /// Linked Supabase Auth user id (nullable).
   final String? authUserId;
+  /// Storage path in private `profile-photos` bucket (nullable).
+  final String? photoPath;
 
   /// True when [lockedUntil] is set and the lockout window has not elapsed.
   bool get isLocked {
@@ -111,6 +116,7 @@ class User {
       lastLoginAt: map['last_login_at'] as String?,
       sessionExpiresAt: map['session_expires_at'] as String?,
       authUserId: map['auth_user_id'] as String?,
+      photoPath: map['photo_path'] as String?,
     );
   }
 
@@ -139,6 +145,7 @@ class User {
       'last_login_at': lastLoginAt,
       'session_expires_at': sessionExpiresAt,
       'auth_user_id': authUserId,
+      'photo_path': photoPath,
     };
   }
 
@@ -154,6 +161,7 @@ class User {
       'updated_at': updatedAt.toIso8601String(),
       'sync_status': syncStatus.value,
       'is_deleted': isDeleted,
+      'photo_path': photoPath,
     };
   }
 
@@ -179,6 +187,7 @@ class User {
       'failed_login_attempts': failedLoginAttempts,
       'locked_until': lockedUntil,
       'password_changed_at': passwordChangedAt,
+      'photo_path': photoPath,
     };
   }
 
@@ -202,6 +211,7 @@ class User {
     String? lastLoginAt,
     String? sessionExpiresAt,
     String? authUserId,
+    Object? photoPath = _unset,
   }) {
     return User(
       id: id ?? this.id,
@@ -226,6 +236,9 @@ class User {
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,
       sessionExpiresAt: sessionExpiresAt ?? this.sessionExpiresAt,
       authUserId: authUserId ?? this.authUserId,
+      photoPath: identical(photoPath, _unset)
+          ? this.photoPath
+          : photoPath as String?,
     );
   }
 

@@ -2,9 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
+import 'package:attendance_app/core/utils/student_id_card_pdf_service.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/features/dashboard/presentation/widgets/student_id_card_export_dialog.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/core/models/permission.dart';
@@ -211,6 +215,97 @@ class _StudentsContentState extends State<StudentsContent> {
     );
   }
 
+  Future<void> _exportIdCards(
+    InstituteStore store,
+    List<Student> candidates,
+    List<User> users,
+  ) async {
+    final missingPhotos = <String>{};
+    for (final student in candidates) {
+      final linkedUser = student.userId == null
+          ? null
+          : users.where((user) => user.id == student.userId).firstOrNull;
+      final photoPath = linkedUser?.photoPath ?? student.photoPath;
+      if (photoPath == null || photoPath.trim().isEmpty) {
+        missingPhotos.add(student.id);
+      }
+    }
+
+    final firstStudent = candidates.first;
+    final firstClass = store.classById(firstStudent.classId);
+    final initialSession = store.academicSessionById(
+      firstStudent.academicSessionId ?? firstClass?.academicSessionId,
+    );
+    final options = await StudentIdCardExportDialog.show(
+      context: context,
+      students: candidates,
+      initialSession: initialSession ?? store.currentAcademicSession,
+      studentsMissingPhotos: missingPhotos,
+    );
+    if (options == null || !mounted) return;
+
+    try {
+      final cards = await Future.wait(
+        options.students.map((student) async {
+          final cls = store.classById(student.classId);
+          final department = store.departmentById(
+            student.departmentId ?? cls?.departmentId,
+          );
+          final session = store.academicSessionById(
+            student.academicSessionId ?? cls?.academicSessionId,
+          );
+          final linkedUser = student.userId == null
+              ? null
+              : users.where((user) => user.id == student.userId).firstOrNull;
+          final photoBytes = await ProfilePhotoService.instance.getPhotoBytes(
+            linkedUser?.photoPath ?? student.photoPath,
+          );
+          final fallbackYear = DateTime.now().year;
+          final academicYear =
+              session?.name ??
+              store.currentAcademicSession?.name ??
+              '$fallbackYear-${(fallbackYear + 1).toString().substring(2)}';
+          final className = cls?.className.trim().isNotEmpty == true
+              ? cls!.className.trim()
+              : store.classLabel(student.classId);
+          return StudentIdCardData(
+            student: student,
+            departmentCode: department?.code ?? '-',
+            technologyLabel: department?.code ?? department?.name ?? '-',
+            classLabel: '$className - ${student.currentYear}',
+            yearLabel: student.currentYear,
+            academicYear: academicYear,
+            issueDate: options.issueDate,
+            validDate: options.validDate,
+            photoBytes: photoBytes,
+            includeQrCode: options.includeQrCode,
+          );
+        }),
+      );
+      final isBatchExport = candidates.length > 1;
+      final bytes = isBatchExport
+          ? await StudentIdCardPdfService.buildBatchA4Pdf(cards)
+          : await StudentIdCardPdfService.buildSingleCardPdf(cards.single);
+      final fileName = isBatchExport
+          ? 'student_id_cards.pdf'
+          : 'student_id_${cards.single.student.rollNumber}.pdf';
+      if (options.sharePdf) {
+        await StudentIdCardPdfService.sharePdf(bytes, fileName: fileName);
+      } else {
+        await StudentIdCardPdfService.printPdf(bytes, fileName: fileName);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not export ID cards: $error'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -218,6 +313,13 @@ class _StudentsContentState extends State<StudentsContent> {
     final store = context.watch<InstituteStore>();
     final users = context.watch<UserStore>().users;
     final students = _filtered(store);
+    final exportableStudents = students.where((student) {
+      final cls = store.classById(student.classId);
+      return PermissionService.instance.hasPermission(
+        PermissionCodes.studentEdit,
+        departmentId: student.departmentId ?? cls?.departmentId,
+      );
+    }).toList();
 
     return SafeArea(
       child: LayoutBuilder(
@@ -244,6 +346,21 @@ class _StudentsContentState extends State<StudentsContent> {
                     ),
                   ),
                   actions: [
+                    PermissionGuard(
+                      permission: PermissionCodes.studentEdit,
+                      fallback: const SizedBox.shrink(),
+                      child: IconButton(
+                        tooltip: 'Batch Print ID Cards',
+                        onPressed: exportableStudents.isEmpty
+                            ? null
+                            : () => _exportIdCards(
+                                store,
+                                exportableStudents,
+                                users,
+                              ),
+                        icon: const Icon(Icons.print_outlined),
+                      ),
+                    ),
                     PermissionGuard(
                       permission: PermissionCodes.studentCreate,
                       child: FilledButton.icon(
@@ -346,6 +463,24 @@ class _StudentsContentState extends State<StudentsContent> {
                                       .firstOrNull;
 
                             final actionButtons = <Widget>[
+                              PermissionGuard(
+                                permission: PermissionCodes.studentEdit,
+                                departmentId:
+                                    student.departmentId ?? cls?.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Export ID card',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.badge_outlined,
+                                    color: colorScheme.primary,
+                                  ),
+                                  onPressed: () =>
+                                      _exportIdCards(store, [student], users),
+                                ),
+                              ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,
                                 departmentId: student.departmentId,

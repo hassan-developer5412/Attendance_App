@@ -78,7 +78,8 @@ class FreshDatabaseCreator {
         locked_until TEXT,
         password_changed_at TEXT,
         last_login_at TEXT,
-        session_expires_at TEXT
+        session_expires_at TEXT,
+        photo_path TEXT
       )
     ''');
 
@@ -149,6 +150,7 @@ class FreshDatabaseCreator {
         is_deleted INTEGER NOT NULL DEFAULT 0,
         institute_id TEXT NOT NULL DEFAULT '${AppConstants.defaultInstituteId}',
         is_synced INTEGER NOT NULL DEFAULT 0,
+        photo_path TEXT,
         FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE CASCADE
       )
     ''');

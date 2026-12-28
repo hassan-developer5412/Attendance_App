@@ -370,20 +370,29 @@ class _DashboardContentState extends State<DashboardContent> {
               ],
 
               // Today's summary label & Quick Actions
-              ResponsivePageHeader(
-                title: Text(
-                  'Live Overview',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Live Overview',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                subtitle: Text(
-                  DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                actions: [
                   IconButton(
                     onPressed: _loadDashboardData,
                     icon: const Icon(Icons.refresh_rounded),
@@ -393,26 +402,26 @@ class _DashboardContentState extends State<DashboardContent> {
               ),
               const SizedBox(height: 14),
 
-              // 10 Clickable Live Overview Action Cards (5x2 desktop, 3-col tablet, 2-col mobile)
+              // 10 Clickable Live Overview Action Cards (5x2 desktop, 2x5 tablet/mobile)
               LayoutBuilder(
                 builder: (context, gridConstraints) {
                   final width = gridConstraints.maxWidth;
-                  final columns = width >= 1200
-                      ? 5
-                      : width >= 700
-                          ? 3
-                          : 2;
-                  const spacing = 12.0;
-                  final cardWidth =
-                      (width - (spacing * (columns - 1))) / columns;
+                  final columns = width >= 900 ? 5 : 2;
 
-                  return Wrap(
-                    spacing: spacing,
-                    runSpacing: spacing,
-                    children: snapshot.metrics.map((metric) {
+                  return GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: snapshot.metrics.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      mainAxisExtent: 90,
+                    ),
+                    itemBuilder: (context, index) {
+                      final metric = snapshot.metrics[index];
                       return _buildActionKpiCard(
                         metric: metric,
-                        width: cardWidth,
                         theme: theme,
                         colorScheme: colorScheme,
                         onTap: () => LiveOverviewReportDrawer.show(
@@ -426,7 +435,7 @@ class _DashboardContentState extends State<DashboardContent> {
                           onDataChanged: _loadDashboardData,
                         ),
                       );
-                    }).toList(),
+                    },
                   );
                 },
               ),
@@ -1003,7 +1012,6 @@ class _DashboardContentState extends State<DashboardContent> {
 
   Widget _buildActionKpiCard({
     required LiveOverviewMetric metric,
-    required double width,
     required ThemeData theme,
     required ColorScheme colorScheme,
     required VoidCallback onTap,
@@ -1011,111 +1019,89 @@ class _DashboardContentState extends State<DashboardContent> {
     final accent = metric.type.accentColor(colorScheme);
     final isActionable = metric.count > 0 && metric.badgeText != null;
 
-    return SizedBox(
-      width: width,
-      child: Material(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey('kpi-card-${metric.type.name}'),
-          onTap: onTap,
-          hoverColor: accent.withValues(alpha: 0.08),
-          focusColor: accent.withValues(alpha: 0.12),
-          splashColor: accent.withValues(alpha: 0.14),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: isActionable
-                    ? accent.withValues(alpha: 0.45)
-                    : colorScheme.outlineVariant,
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('kpi-card-${metric.type.name}'),
+        onTap: onTap,
+        hoverColor: accent.withValues(alpha: 0.08),
+        focusColor: accent.withValues(alpha: 0.12),
+        splashColor: accent.withValues(alpha: 0.14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isActionable
+                  ? accent.withValues(alpha: 0.45)
+                  : colorScheme.outlineVariant,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 28,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(metric.type.icon, color: accent, size: 16),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${metric.count}',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 22,
+                        height: 1.0,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 16,
+                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                  ),
+                ],
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(metric.type.icon, color: accent, size: 18),
-                    ),
-                    const Spacer(),
-                    if (metric.badgeText != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          metric.badgeText!,
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: accent,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ),
-                  ],
+              const SizedBox(height: 6),
+              Text(
+                metric.type.title,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 12.5,
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                  height: 1.15,
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  '${metric.count}',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 26,
-                    height: 1.1,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                metric.subtext,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: metric.count > 0
+                      ? accent
+                      : colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                  height: 1.15,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  metric.type.title,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        metric.subtext,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: metric.count > 0
-                              ? accent
-                              : colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 16,
-                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
           ),
         ),
       ),

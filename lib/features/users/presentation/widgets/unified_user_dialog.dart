@@ -1,14 +1,19 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/user_provisioning_service.dart';
+import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
@@ -58,6 +63,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   List<String> _departmentIds = [];
   List<String> _subjectIds = [];
   String? _rollNumber;
+  String _fatherName = '';
   String? _linkExistingStudentId;
   String? _linkExistingTeacherId;
   String _lastAutoFilledUsername = '';
@@ -67,6 +73,21 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   bool _obscurePassword = true;
   bool _usernameEditedManually = false;
   int _step = 1;
+  Uint8List? _pendingPhotoBytes;
+
+  bool get _isAdmin {
+    final authStore = context.read<AuthStore?>();
+    final rbacStore = context.read<RBACStore>();
+    if (authStore == null) {
+      return rbacStore.currentUserRoles.any(
+        (r) =>
+            !r.isDeleted &&
+            (r.code == UserRole.admin.code ||
+                r.code == UserRole.superAdmin.code),
+      );
+    }
+    return isCurrentUserAdmin(authStore, rbacStore);
+  }
 
   bool get _canManageRoles {
     final rbac = context.read<RBACStore>();
@@ -287,15 +308,53 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         subjectIds: _subjectIds,
         createStudentRecord: _createStudentRecord,
         rollNumber: _rollNumber,
+        fatherName: _fatherName,
         linkExistingStudentId: _linkExistingStudentId,
       );
 
-      await service.provision(request);
+      final result = await service.provision(request);
+
+      // Upload optional photo AFTER provision-user returns the canonical id.
+      // Failures are non-fatal and must never roll back account creation.
+      String? photoWarning;
+      if (_pendingPhotoBytes != null && _isAdmin) {
+        final photoResult = request.createLoginAccount || result.user != null
+            ? await ProfilePhotoService.instance.uploadUserPhoto(
+                userId: result.userId,
+                rawBytes: _pendingPhotoBytes!,
+              )
+            : (result.studentId != null && result.studentId!.isNotEmpty)
+            ? await ProfilePhotoService.instance.uploadStudentPhoto(
+                studentId: result.studentId!,
+                rawBytes: _pendingPhotoBytes!,
+              )
+            : const PhotoUploadResult(
+                success: false,
+                warning:
+                    'Account created, but no photo target ID was returned.',
+              );
+        if (!photoResult.success) {
+          photoWarning =
+              photoResult.warning ??
+              'Account created, but photo upload failed. You can retry later.';
+        }
+      }
+
       if (!mounted) return;
       await userStore.loadUsers();
       await instituteStore.init();
 
       if (!mounted) return;
+      if (photoWarning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(photoWarning),
+            backgroundColor: Colors.orange.shade800,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
@@ -437,6 +496,25 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
             })
             .toList(),
       ),
+      if (_isAdmin) ...[
+        const SizedBox(height: 12),
+        ProfilePhotoPicker(
+          displayName: _displayNameController.text.trim().isNotEmpty
+              ? _displayNameController.text.trim()
+              : 'User',
+          pendingBytes: _pendingPhotoBytes,
+          isBusy: _isSaving,
+          label: widget.mode == UnifiedUserEntryMode.addStudent
+              ? 'Student photo'
+              : 'Profile photo',
+          onPick: () async {
+            final bytes = await pickProfilePhotoWithFeedback(context);
+            if (bytes == null || !mounted) return;
+            setState(() => _pendingPhotoBytes = bytes);
+          },
+          onRemove: () => setState(() => _pendingPhotoBytes = null),
+        ),
+      ],
       const SizedBox(height: 12),
 
       ListTile(
@@ -712,6 +790,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
               }
               if (selection.enrollment != null) {
                 _rollNumber = selection.enrollment!.rollNumber;
+                _fatherName = selection.enrollment!.fatherName;
                 _primaryClassId = selection.enrollment!.classId;
                 final classId = selection.enrollment!.classId;
                 if (classId != null) {
@@ -742,6 +821,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           onChanged: (result) {
             setState(() {
               _rollNumber = result.rollNumber;
+              _fatherName = result.fatherName;
               _primaryClassId = result.classId;
               _createLoginAccount = result.createLogin;
               if (result.classId != null) {

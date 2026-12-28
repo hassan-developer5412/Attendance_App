@@ -4,6 +4,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v16.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -21,6 +22,7 @@ void main() {
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV15.execute(db);
+    await SchemaMigrationV16.execute(db);
     DatabaseHelper.setTestDatabase(db);
     repository = StudentRepository(dbHelper: DatabaseHelper.forTesting(db));
     PermissionService.instance
@@ -79,4 +81,16 @@ void main() {
       expect(await repository.unlinkedStudents(), hasLength(2));
     },
   );
+
+  test('persists student photoPath when updating a record', () async {
+    final initial = await repository.getById('student-1');
+    expect(initial, isNotNull);
+
+    await repository.update(
+      initial!.copyWith(photoPath: 'inst/students/student-1.jpg'),
+    );
+
+    final updated = await repository.getById('student-1');
+    expect(updated?.photoPath, 'inst/students/student-1.jpg');
+  });
 }
