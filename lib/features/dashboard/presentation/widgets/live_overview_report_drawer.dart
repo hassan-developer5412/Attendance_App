@@ -228,14 +228,14 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
         : departments.where((d) => d.id == _selectedDepartmentId).firstOrNull;
     final deptLabel = selectedDept != null
         ? (selectedDept.code.isNotEmpty
-            ? '${selectedDept.code} — ${selectedDept.name}'
+            ? '${selectedDept.code} - ${selectedDept.name}'
             : selectedDept.name)
         : 'All Departments';
     final queryLabel =
-        _searchQuery.trim().isNotEmpty ? ' • Search: "${_searchQuery.trim()}"' : '';
+        _searchQuery.trim().isNotEmpty ? ' | Search: "${_searchQuery.trim()}"' : '';
     final dateLabel =
         DateFormat('EEEE, d MMMM yyyy').format(widget.snapshot.generatedAt);
-    final subtitle = '$dateLabel • $deptLabel$queryLabel';
+    final subtitle = '$dateLabel | $deptLabel$queryLabel';
 
     List<String> headers;
     final tableRows = <List<String>>[];
@@ -280,7 +280,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.subjectLabel,
             r.status.label,
             r.formattedCheckIn,
-            r.minutesLate?.toString() ?? '—',
+            r.minutesLate?.toString() ?? '-',
           ]);
         }
         kpis.add(PdfKpiItem(
@@ -675,7 +675,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                     (d) => DropdownMenuItem<String?>(
                       value: d.id,
                       child: Text(
-                        d.code.isNotEmpty ? '${d.code} — ${d.name}' : d.name,
+                        d.code.isNotEmpty ? '${d.code} - ${d.name}' : d.name,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -868,14 +868,14 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Roll: ${row.rollNumber} • ${row.className}',
+                  'Roll: ${row.rollNumber} | ${row.className}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${row.departmentName} • ${row.subjectLabel} • ${row.formattedCheckIn}',
+                  '${row.departmentName} | ${row.subjectLabel} | ${row.formattedCheckIn}',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -920,7 +920,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${row.departmentName} • ${row.request.leaveType} • ${row.request.dateRange}',
+            '${row.departmentName} | ${row.request.leaveType} | ${row.request.dateRange}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
@@ -1030,14 +1030,14 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ),
           const SizedBox(height: 2),
           Text(
-            '${row.className} • ${row.departmentName}',
+            '${row.className} | ${row.departmentName}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 2),
           Text(
-            'Faculty: ${row.teacherName}${row.slot.roomName.isNotEmpty ? " • Room: ${row.slot.roomName}" : ""}',
+            'Faculty: ${row.teacherName}${row.slot.roomName.isNotEmpty ? " | Room: ${row.slot.roomName}" : ""}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: isAbsentFacultyCard ? accent : colorScheme.onSurfaceVariant,
               fontWeight:
@@ -1103,7 +1103,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Roll: ${row.rollNumber} • ${row.className} • ${row.departmentName}',
+                  'Roll: ${row.rollNumber} | ${row.className} | ${row.departmentName}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -1156,14 +1156,14 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${row.subjectName} • ${row.className} • ${row.departmentName}',
+            '${row.subjectName} | ${row.className} | ${row.departmentName}',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 2),
           Text(
-            'Test Date: ${row.test.testDate} • Faculty: ${row.teacherName}',
+            'Test Date: ${row.test.testDate} | Faculty: ${row.teacherName}',
             style: theme.textTheme.labelSmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),

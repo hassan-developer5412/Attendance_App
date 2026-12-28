@@ -520,16 +520,26 @@ class _DashboardShellState extends State<DashboardShell> {
           ),
           child: Row(
             children: [
-              ProfileAvatar(
-                displayName: displayName,
-                photoPath: authStore.currentUser?.photoPath,
-                radius: 18,
-                backgroundColor: colorScheme.primary,
-                foregroundColor: Colors.white,
-                initialsStyle: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
+              Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: colorScheme.outlineVariant,
+                    width: 1,
+                  ),
+                ),
+                child: ProfileAvatar(
+                  displayName: displayName,
+                  photoPath: authStore.currentUser?.photoPath,
+                  radius: 18,
+                  backgroundColor: colorScheme.primaryContainer,
+                  foregroundColor: colorScheme.onPrimaryContainer,
+                  initialsStyle: TextStyle(
+                    color: colorScheme.onPrimaryContainer,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),

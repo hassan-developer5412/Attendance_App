@@ -289,7 +289,7 @@ class _DashboardContentState extends State<DashboardContent> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Academic Session & Institute Header
-              Container(
+                            Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -306,15 +306,30 @@ class _DashboardContentState extends State<DashboardContent> {
                 ),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: colorScheme.primary,
-                      child: const Icon(
-                        Icons.account_balance_rounded,
-                        color: Colors.white,
-                        size: 24,
+                    Container(
+                        width: 66, // was 48
+                        height: 66, // was 48
+                        decoration: BoxDecoration(
+                          color: colorScheme.surfaceContainerLowest,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: colorScheme.outlineVariant,
+                            width: 1,
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'assets/images/GILT_Original.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) {
+                            return Icon(
+                              Icons.account_balance_rounded,
+                              color: colorScheme.onPrimaryContainer,
+                              size: 24,
+                            );
+                          },
+                        ),
                       ),
-                    ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(

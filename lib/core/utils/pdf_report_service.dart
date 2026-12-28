@@ -29,7 +29,7 @@ class PdfReportService {
   PdfReportService._();
 
   // Exact case-sensitive asset paths on disk.
-  static const String tevtaLogoAsset = 'assets/images/tevta_logo_light.png';
+  static const String tevtaLogoAsset = 'assets/images/tevta_logo.png';
   static const String giltLogoAsset =
       'assets/images/header_logo_horizontal_brown_transparent.png';
 
@@ -528,11 +528,11 @@ class PdfReportService {
 
     for (var i = 0; i < summaryRows.length; i++) {
       final row = summaryRows[i];
-      final rollNo = row['roll_number'] as String? ?? '—';
+      final rollNo = row['roll_number'] as String? ?? '-';
       final name = row['name'] as String? ?? '';
-      final className = row['className'] as String? ?? '—';
-      final deptCode = row['departmentCode'] as String? ?? '—';
-      final year = row['current_year'] as String? ?? '—';
+      final className = row['className'] as String? ?? '-';
+      final deptCode = row['departmentCode'] as String? ?? '-';
+      final year = row['current_year'] as String? ?? '-';
       final totalSessions = row['totalSessions'] as int? ?? 0;
       final attendedSessions = row['attendedSessions'] as int? ?? 0;
       final absentSessions = totalSessions - attendedSessions;
