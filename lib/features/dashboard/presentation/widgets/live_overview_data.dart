@@ -39,7 +39,7 @@ enum LiveOverviewMetricType {
       case LiveOverviewMetricType.pendingLeaveRequests:
         return 'Pending Leave Requests';
       case LiveOverviewMetricType.lowAttendanceAlerts:
-        return 'Low Attendance Alerts';
+        return 'Low Attendance (<75%)';
       case LiveOverviewMetricType.absentFaculty:
         return 'Absent Faculty';
       case LiveOverviewMetricType.activeLecturesNow:

@@ -431,7 +431,7 @@ class _DashboardContentState extends State<DashboardContent> {
                       crossAxisCount: columns,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
-                      mainAxisExtent: 90,
+                      mainAxisExtent: 104,
                     ),
                     itemBuilder: (context, index) {
                       final metric = snapshot.metrics[index];
@@ -1041,80 +1041,99 @@ class _DashboardContentState extends State<DashboardContent> {
       child: InkWell(
         key: ValueKey('kpi-card-${metric.type.name}'),
         onTap: onTap,
-        hoverColor: accent.withValues(alpha: 0.08),
-        focusColor: accent.withValues(alpha: 0.12),
-        splashColor: accent.withValues(alpha: 0.14),
+        hoverColor: colorScheme.onSurface.withValues(alpha: 0.06),
+        focusColor: colorScheme.onSurface.withValues(alpha: 0.09),
+        splashColor: colorScheme.onSurface.withValues(alpha: 0.12),
+        highlightColor: colorScheme.onSurface.withValues(alpha: 0.05),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isActionable
-                  ? accent.withValues(alpha: 0.45)
-                  : colorScheme.outlineVariant,
-            ),
+            border: Border.all(color: colorScheme.outlineVariant),
           ),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              // Top row: KPI count (+ optional subtle badge) | bare icon.
               Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(metric.type.icon, color: accent, size: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        metric.count.toString(),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 27,
+                          height: 1.0,
+                          color: colorScheme.onSurface,
+                        ).copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (isActionable) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            metric.badgeText!,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 8),
+                  // Bare icon — no tinted background, box, or circle.
+                  Icon(
+                    metric.type.icon,
+                    color: accent,
+                    size: 23,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              // Bottom row: card title | chevron (right-aligned with the icon above).
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
                   Expanded(
                     child: Text(
-                      '${metric.count}',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 22,
-                        height: 1.0,
+                      metric.type.title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface,
+                        height: 1.2,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Icon(
                     Icons.chevron_right_rounded,
-                    size: 16,
+                    size: 18,
                     color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                   ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                metric.type.title,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 12.5,
-                  color: colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  height: 1.15,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 1),
-              Text(
-                metric.subtext,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: metric.count > 0
-                      ? accent
-                      : colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                  height: 1.15,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),

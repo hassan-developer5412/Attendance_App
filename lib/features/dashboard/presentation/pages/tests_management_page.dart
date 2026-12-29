@@ -916,21 +916,13 @@ class _TestsManagementPageState extends State<TestsManagementPage>
           // Header + Quick Create Action
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: ResponsivePageHeader(
-              title: Text(
-                'Tests & Exams',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              subtitle: Text(
-                'Schedule class tests & exams, map syllabus topics, and notify students & parents',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              actions: [
-                IconButton(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final isMobile = AppResponsive.isMobileWidth(constraints.maxWidth);
+
+                // Extracted header actions so they can be positioned
+                // independently of the title/subtitle on narrow screens.
+                final refreshButton = IconButton(
                   tooltip: 'Refresh',
                   onPressed: _isRefreshing ? null : _refreshData,
                   icon: _isRefreshing
@@ -940,8 +932,9 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh_rounded),
-                ),
-                PermissionGuard(
+                );
+
+                final scheduleTestButton = PermissionGuard(
                   permission: PermissionCodes.testManage,
                   fallback: const SizedBox.shrink(),
                   child: FilledButton.icon(
@@ -950,8 +943,74 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('Schedule Test'),
                   ),
-                ),
-              ],
+                );
+
+                final titleText = Text(
+                  'Tests & Exams',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                );
+
+                final subtitleText = Text(
+                  'Schedule class tests & exams, map syllabus topics, and '
+                  'notify students & parents',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                );
+
+                final titleBlock = Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    titleText,
+                    const SizedBox(height: 2),
+                    subtitleText,
+                  ],
+                );
+
+                if (isMobile) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Title and refresh icon share the top row; the icon
+                      // stays at the top-right instead of dropping below.
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: titleText),
+                          refreshButton,
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      subtitleText,
+                      const SizedBox(height: 12),
+                      scheduleTestButton,
+                    ],
+                  );
+                }
+
+                // Desktop: title + subtitle on the left, refresh icon and
+                // Schedule Test button together on the right (unchanged).
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: titleBlock),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      flex: 0,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [refreshButton, scheduleTestButton],
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
 
