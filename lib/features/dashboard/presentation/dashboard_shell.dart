@@ -11,7 +11,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
 import 'package:attendance_app/core/widgets/profile_avatar.dart';
-import 'package:attendance_app/features/auth/presentation/login_screen.dart';
+import 'package:attendance_app/core/widgets/skeleton_loader.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/attendance_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/dashboard_content.dart';
@@ -34,7 +34,43 @@ export 'package:attendance_app/core/widgets/portal_switcher_menu.dart'
 /// Responsive dashboard shell with permission-driven navigation and role-aware routing.
 /// Visible navigation items are derived purely from [RBACStore.hasPermission].
 class DashboardShell extends StatefulWidget {
-  const DashboardShell({super.key});
+  const DashboardShell({super.key, this.waitForInitialHydration = false});
+
+  /// When `true` (e.g., immediately after a fresh login), displays the
+  /// role-matched skeleton until the initial Supabase sync pull completes.
+  final bool waitForInitialHydration;
+
+  /// Staff dashboard permissions that distinguish administrative operations
+  /// from student/parent self-service.
+  static const List<String> staffDashboardPermissions = [
+    PermissionCodes.attendanceMark,
+    PermissionCodes.attendanceEdit,
+    PermissionCodes.attendanceDelete,
+    PermissionCodes.studentView,
+    PermissionCodes.studentCreate,
+    PermissionCodes.studentEdit,
+    PermissionCodes.studentDelete,
+    PermissionCodes.teacherView,
+    PermissionCodes.teacherCreate,
+    PermissionCodes.teacherEdit,
+    PermissionCodes.teacherDelete,
+    PermissionCodes.classManage,
+    PermissionCodes.userView,
+    PermissionCodes.userCreate,
+    PermissionCodes.userEdit,
+    PermissionCodes.userDelete,
+    PermissionCodes.userManageRoles,
+    PermissionCodes.reportView,
+    PermissionCodes.settingManage,
+    PermissionCodes.labView,
+    PermissionCodes.labManage,
+    PermissionCodes.leaveApprove,
+    PermissionCodes.feeView,
+    PermissionCodes.feeManage,
+    PermissionCodes.timetableManage,
+    PermissionCodes.testManage,
+    PermissionCodes.noticeManage,
+  ];
 
   /// Returns the permitted menu IDs for a given role according to RBAC layout policies.
   /// Retained for backward compatibility and test access.
@@ -93,36 +129,8 @@ class _DashboardShellState extends State<DashboardShell> {
   static const double _kBreakpoint = AppResponsive.desktopBreakpoint;
   static const double _kSidebarWidth = 270;
 
-  /// Staff dashboard permissions that distinguish administrative operations from student/parent self-service.
-  static const List<String> _staffDashboardPermissions = [
-    PermissionCodes.attendanceMark,
-    PermissionCodes.attendanceEdit,
-    PermissionCodes.attendanceDelete,
-    PermissionCodes.studentView,
-    PermissionCodes.studentCreate,
-    PermissionCodes.studentEdit,
-    PermissionCodes.studentDelete,
-    PermissionCodes.teacherView,
-    PermissionCodes.teacherCreate,
-    PermissionCodes.teacherEdit,
-    PermissionCodes.teacherDelete,
-    PermissionCodes.classManage,
-    PermissionCodes.userView,
-    PermissionCodes.userCreate,
-    PermissionCodes.userEdit,
-    PermissionCodes.userDelete,
-    PermissionCodes.userManageRoles,
-    PermissionCodes.reportView,
-    PermissionCodes.settingManage,
-    PermissionCodes.labView,
-    PermissionCodes.labManage,
-    PermissionCodes.leaveApprove,
-    PermissionCodes.feeView,
-    PermissionCodes.feeManage,
-    PermissionCodes.timetableManage,
-    PermissionCodes.testManage,
-    PermissionCodes.noticeManage,
-  ];
+  static const List<String> _staffDashboardPermissions =
+      DashboardShell.staffDashboardPermissions;
 
   int _selectedIndex = 0;
   String? _preselectedClassId;
@@ -234,14 +242,31 @@ class _DashboardShellState extends State<DashboardShell> {
     }
   }
 
+  bool _isHydrating = false;
+
   @override
   void initState() {
     super.initState();
-    // Runs SyncService in the background without blocking the UI
-    if (SupabaseConfig.isReady) {
+    if (widget.waitForInitialHydration && SupabaseConfig.isReady) {
+      _isHydrating = true;
+      unawaited(_hydrateAndFinish());
+    } else if (SupabaseConfig.isReady) {
+      // Runs SyncService in the background without blocking the UI
       unawaited(SyncService.instance.pullAll().catchError((e) {
         debugPrint('DashboardShell background sync failed: $e');
       }));
+    }
+  }
+
+  Future<void> _hydrateAndFinish() async {
+    try {
+      await SyncService.instance.pullAll().catchError((e) {
+        debugPrint('DashboardShell initial hydration sync failed: $e');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isHydrating = false);
+      }
     }
   }
 
@@ -396,11 +421,8 @@ class _DashboardShellState extends State<DashboardShell> {
       } catch (e) {
         debugPrint('Logout failed in DashboardShell: $e');
       }
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
-        (route) => false,
-      );
+      // AttendanceApp reacts to authStore.logout() and transitions back to
+      // LoginScreen via AnimatedSwitcher.
     }
   }
 
@@ -696,6 +718,8 @@ class _DashboardShellState extends State<DashboardShell> {
     }
 
     final holdsStudent = _holdsStudentRole(authStore, rbacStore);
+    final holdsParentOnly =
+        rbacStore.currentUserRoles.any((r) => r.code == 'parent');
     final hasStaff = _hasStaffDashboardPermissions(rbacStore);
     final eligiblePortals = <ActivePortal>[
       if (hasStaff) ActivePortal.staff,
@@ -710,24 +734,60 @@ class _DashboardShellState extends State<DashboardShell> {
                 : ActivePortal.staff);
 
     final staffRoleLabel = _resolvePrimaryStaffRoleName(authStore, rbacStore);
+    final activeItems = _getActiveItems(rbacStore);
+    final safeIndex = activeItems.isEmpty
+        ? 0
+        : _selectedIndex.clamp(0, activeItems.length - 1);
+    final currentItem = activeItems.isNotEmpty ? activeItems[safeIndex] : null;
 
-    if (effectivePortal == ActivePortal.student && holdsStudent) {
-      return StudentSelfViewContent(
+    final Widget content;
+    if (_isHydrating) {
+      final isPortalOnly = (holdsStudent || holdsParentOnly) && !hasStaff;
+      content = isPortalOnly
+          ? const PortalSkeletonView(key: ValueKey('shell_portal_skeleton'))
+          : const DashboardSkeletonView(
+              key: ValueKey('shell_dashboard_skeleton'),
+            );
+    } else if (effectivePortal == ActivePortal.student && holdsStudent) {
+      content = StudentSelfViewContent(
+        key: const ValueKey('shell_student_portal'),
         availablePortals: eligiblePortals,
         activePortal: effectivePortal,
         onSwitchPortal: _switchPortal,
         staffRoleLabel: staffRoleLabel,
       );
+    } else {
+      content = KeyedSubtree(
+        key: const ValueKey('shell_staff_dashboard'),
+        child: _buildStaffShell(
+          context: context,
+          activeItems: activeItems,
+          safeIndex: safeIndex,
+          currentItem: currentItem,
+          eligiblePortals: eligiblePortals,
+          effectivePortal: effectivePortal,
+          staffRoleLabel: staffRoleLabel,
+        ),
+      );
     }
 
+    return AnimatedSwitcher(
+      duration: kSkeletonFadeDuration,
+      child: content,
+    );
+  }
+
+  Widget _buildStaffShell({
+    required BuildContext context,
+    required List<_MenuItem> activeItems,
+    required int safeIndex,
+    required _MenuItem? currentItem,
+    required List<ActivePortal> eligiblePortals,
+    required ActivePortal effectivePortal,
+    required String staffRoleLabel,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final activeItems = _getActiveItems(rbacStore);
-    final safeIndex = activeItems.isEmpty
-        ? 0
-        : _selectedIndex.clamp(0, activeItems.length - 1);
-
-    final currentItem = activeItems.isNotEmpty ? activeItems[safeIndex] : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {

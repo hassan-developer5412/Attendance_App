@@ -4,10 +4,12 @@ import 'package:attendance_app/features/dashboard/presentation/dashboard_shell.d
 
 /// Home screen that delegates to the responsive [DashboardShell].
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.hydrateOnEnter = false});
+
+  final bool hydrateOnEnter;
 
   @override
   Widget build(BuildContext context) {
-    return const DashboardShell();
+    return DashboardShell(waitForInitialHydration: hydrateOnEnter);
   }
 }

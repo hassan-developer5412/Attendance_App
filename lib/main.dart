@@ -23,8 +23,10 @@ import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/theme/theme_notifier.dart';
+import 'package:attendance_app/core/widgets/skeleton_loader.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
+import 'package:attendance_app/features/dashboard/presentation/dashboard_shell.dart';
 import 'package:attendance_app/features/home/presentation/home_screen.dart';
 
 Future<void> main() async {
@@ -62,146 +64,189 @@ class AttendanceBootstrap extends StatefulWidget {
 }
 
 class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
-  late Future<AttendanceApp> _appFuture;
+  Object? _startupError;
+  bool _authReady = false;
+  bool _isHydrating = false;
+
+  AuthStore? _authStore;
+  InstituteStore? _instituteStore;
+  LabInventoryStore? _labInventoryStore;
+  NoticeStore? _noticeStore;
+  TimetableStore? _timetableStore;
+  SyllabusStore? _syllabusStore;
+  ScheduledTestStore? _scheduledTestStore;
+  AttendanceStore? _attendanceStore;
+  LeaveStore? _leaveStore;
+  RBACStore? _rbacStore;
+  UserStore? _userStore;
+  ThemeNotifier? _themeNotifier;
 
   @override
   void initState() {
     super.initState();
-    _appFuture = _initializeApp();
+    unawaited(_initializeApp());
   }
 
-  Future<AttendanceApp> _initializeApp() async {
-    await configureDatabase();
-
-    // Initialize the database (creates tables on first launch).
-    await DatabaseHelper.instance.database;
-
-    // Initialize stores from the database.
-    final rbacStore = RBACStore();
-    final authStore = AuthStore();
-    authStore.attachRbacStore(rbacStore);
-    await authStore.init();
-
-    final instituteStore = InstituteStore();
-    await instituteStore.init();
-
-    final labInventoryStore = LabInventoryStore();
-    await labInventoryStore.init();
-
-    final noticeStore = NoticeStore();
-    await noticeStore.init();
-
-    final timetableStore = TimetableStore();
-    await timetableStore.init();
-
-    final syllabusStore = SyllabusStore();
-    await syllabusStore.init();
-
-    final scheduledTestStore = ScheduledTestStore();
-    await scheduledTestStore.init();
-
-    final attendanceStore = AttendanceStore();
-
-    final leaveStore = LeaveStore();
-    await leaveStore.loadAll();
-
-    // Initialize UserStore for managing users and staff.
-    final userStore = UserStore();
-    UserProvisioningService.refreshStoresAfterProvisioning = () async {
-      await Future.wait([
-        userStore.loadUsers(),
-        instituteStore.init(),
-        rbacStore.refresh(),
-      ]);
-    };
-    final themeNotifier = ThemeNotifier();
-
-    // When Supabase pulls remote changes into SQLite (via pullAll), reload
-    // every active store from the local database so the UI reflects the
-    // canonical data. Set this before start() so the periodic timer also
-    // triggers store reloads.
-    SyncService.instance.onPullCompleted = () async {
-      await instituteStore.init();
-      await labInventoryStore.init();
-      await noticeStore.init();
-      await timetableStore.init();
-      await syllabusStore.init();
-      await scheduledTestStore.init();
-      await leaveStore.loadAll();
-      await userStore.loadUsers();
-      await rbacStore.refresh();
-      await attendanceStore.reload();
-    };
-
-    // Kick off background Supabase sync (no-op unless Supabase is configured
-    // and initialized). Failures never block app startup.
+  Future<void> _initializeApp() async {
     try {
-      if (SupabaseConfig.isReady) {
-        unawaited(SyncService.instance.start());
-      }
-    } catch (e, s) {
-      debugPrint('Failed to start background sync: $e');
-      debugPrintStack(stackTrace: s);
-    }
+      await configureDatabase();
 
-    return AttendanceApp(
-      authStore: authStore,
-      instituteStore: instituteStore,
-      labInventoryStore: labInventoryStore,
-      noticeStore: noticeStore,
-      timetableStore: timetableStore,
-      syllabusStore: syllabusStore,
-      scheduledTestStore: scheduledTestStore,
-      attendanceStore: attendanceStore,
-      leaveStore: leaveStore,
-      rbacStore: rbacStore,
-      userStore: userStore,
-      themeNotifier: themeNotifier,
-    );
+      // Initialize the database (creates tables on first launch).
+      await DatabaseHelper.instance.database;
+
+      // Phase 1: brief local auth read to determine session validity & role
+      // before displaying any role-specific skeleton or LoginScreen.
+      final rbacStore = RBACStore();
+      final authStore = AuthStore();
+      authStore.attachRbacStore(rbacStore);
+      await authStore.init();
+
+      final instituteStore = InstituteStore();
+      final labInventoryStore = LabInventoryStore();
+      final noticeStore = NoticeStore();
+      final timetableStore = TimetableStore();
+      final syllabusStore = SyllabusStore();
+      final scheduledTestStore = ScheduledTestStore();
+      final attendanceStore = AttendanceStore();
+      final leaveStore = LeaveStore();
+      final userStore = UserStore();
+      final themeNotifier = ThemeNotifier();
+
+      UserProvisioningService.refreshStoresAfterProvisioning = () async {
+        await Future.wait([
+          userStore.loadUsers(),
+          instituteStore.init(),
+          rbacStore.refresh(),
+        ]);
+      };
+
+      // When Supabase pulls remote changes into SQLite (via pullAll), reload
+      // every active store from the local database so the UI reflects the
+      // canonical data. Set this before start() so the periodic timer also
+      // triggers store reloads.
+      SyncService.instance.onPullCompleted = () async {
+        await instituteStore.init();
+        await labInventoryStore.init();
+        await noticeStore.init();
+        await timetableStore.init();
+        await syllabusStore.init();
+        await scheduledTestStore.init();
+        await leaveStore.loadAll();
+        await userStore.loadUsers();
+        await rbacStore.refresh();
+        await attendanceStore.reload();
+      };
+
+      if (!mounted) return;
+      final hasActiveSession = authStore.isLoggedIn;
+      setState(() {
+        _authStore = authStore;
+        _instituteStore = instituteStore;
+        _labInventoryStore = labInventoryStore;
+        _noticeStore = noticeStore;
+        _timetableStore = timetableStore;
+        _syllabusStore = syllabusStore;
+        _scheduledTestStore = scheduledTestStore;
+        _attendanceStore = attendanceStore;
+        _leaveStore = leaveStore;
+        _rbacStore = rbacStore;
+        _userStore = userStore;
+        _themeNotifier = themeNotifier;
+        _authReady = true;
+        // Only show a role-matched skeleton when restoring an active session.
+        _isHydrating = hasActiveSession;
+      });
+
+      // Phase 2: hydrate local stores from SQLite and kick off background sync.
+      try {
+        await Future.wait([
+          instituteStore.init(),
+          labInventoryStore.init(),
+          noticeStore.init(),
+          timetableStore.init(),
+          syllabusStore.init(),
+          scheduledTestStore.init(),
+          leaveStore.loadAll(),
+        ]);
+
+        // Kick off background Supabase sync (no-op unless Supabase is configured
+        // and initialized). Failures never block app startup.
+        try {
+          if (SupabaseConfig.isReady) {
+            unawaited(SyncService.instance.start());
+          }
+        } catch (e, s) {
+          debugPrint('Failed to start background sync: $e');
+          debugPrintStack(stackTrace: s);
+        }
+      } finally {
+        if (mounted && _isHydrating) {
+          setState(() {
+            _isHydrating = false;
+          });
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _startupError = e;
+      });
+    }
   }
 
   void _retry() {
     setState(() {
-      _appFuture = _initializeApp();
+      _startupError = null;
+      _authReady = false;
+      _isHydrating = false;
     });
+    unawaited(_initializeApp());
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<AttendanceApp>(
-      future: _appFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const MaterialApp(
-            debugShowCheckedModeBanner: false,
-            home: Scaffold(
-              body: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text(' GILT Management System is Loading '),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }
+    if (_startupError != null) {
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: ThemeMode.system,
+        home: _StartupErrorScreen(
+          error: _startupError!,
+          onRetry: _retry,
+        ),
+      );
+    }
 
-        if (snapshot.hasError) {
-          return MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light,
-            home: _StartupErrorScreen(
-              error: snapshot.error!,
-              onRetry: _retry,
-            ),
-          );
-        }
+    if (!_authReady) {
+      // Brief initial storage read before session validity & role are known:
+      // render a neutral theme-matched surface to avoid flashing the wrong
+      // role's skeleton or LoginScreen.
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: ThemeMode.system,
+        home: const Scaffold(
+          body: SizedBox.shrink(),
+        ),
+      );
+    }
 
-        return snapshot.data!;
-      },
+    return AttendanceApp(
+      authStore: _authStore!,
+      instituteStore: _instituteStore!,
+      labInventoryStore: _labInventoryStore!,
+      noticeStore: _noticeStore!,
+      timetableStore: _timetableStore!,
+      syllabusStore: _syllabusStore!,
+      scheduledTestStore: _scheduledTestStore!,
+      attendanceStore: _attendanceStore!,
+      leaveStore: _leaveStore!,
+      rbacStore: _rbacStore!,
+      userStore: _userStore!,
+      themeNotifier: _themeNotifier!,
+      isHydrating: _isHydrating,
     );
   }
 }
@@ -278,6 +323,7 @@ class AttendanceApp extends StatelessWidget {
     required this.rbacStore,
     required this.userStore,
     required this.themeNotifier,
+    this.isHydrating = false,
   });
 
   final AuthStore authStore;
@@ -292,6 +338,19 @@ class AttendanceApp extends StatelessWidget {
   final RBACStore rbacStore;
   final UserStore userStore;
   final ThemeNotifier themeNotifier;
+  final bool isHydrating;
+
+  bool _isPortalOnlyUser(AuthStore auth, RBACStore rbac) {
+    final holdsStudentOrParent =
+        auth.currentUserRole == UserRole.student ||
+        rbac.currentUserRoles.any(
+          (r) => r.code == 'student' || r.code == 'parent',
+        );
+    final hasStaffPermissions = rbac.hasAnyPermission(
+      DashboardShell.staffDashboardPermissions,
+    );
+    return holdsStudentOrParent && !hasStaffPermissions;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -310,19 +369,38 @@ class AttendanceApp extends StatelessWidget {
         ChangeNotifierProvider.value(value: rbacStore),
         ChangeNotifierProvider.value(value: themeNotifier),
       ],
-      child: Consumer<ThemeNotifier>(
-        builder: (_, theme, _) => MaterialApp(
-          title: AppConstants.appName,
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: theme.themeMode,
-          home: authStore.isLoggedIn
-              ? (authStore.requirePasswordChange
-                  ? const PasswordChangeScreen()
-                  : const HomeScreen())
-              : const LoginScreen(),
-        ),
+      child: Consumer3<ThemeNotifier, AuthStore, RBACStore>(
+        builder: (_, theme, auth, rbac, _) {
+          final hydrating = isHydrating || auth.isHydrating;
+          final Widget resolvedHome;
+          if (!auth.isLoggedIn) {
+            resolvedHome = const LoginScreen(key: ValueKey('login_screen'));
+          } else if (hydrating) {
+            resolvedHome = _isPortalOnlyUser(auth, rbac)
+                ? const PortalSkeletonView(key: ValueKey('portal_skeleton'))
+                : const DashboardSkeletonView(
+                    key: ValueKey('dashboard_skeleton'),
+                  );
+          } else if (auth.requirePasswordChange) {
+            resolvedHome = const PasswordChangeScreen(
+              key: ValueKey('password_change_screen'),
+            );
+          } else {
+            resolvedHome = const HomeScreen(key: ValueKey('home_screen'));
+          }
+
+          return MaterialApp(
+            title: AppConstants.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: theme.themeMode,
+            home: AnimatedSwitcher(
+              duration: kSkeletonFadeDuration,
+              child: resolvedHome,
+            ),
+          );
+        },
       ),
     );
   }

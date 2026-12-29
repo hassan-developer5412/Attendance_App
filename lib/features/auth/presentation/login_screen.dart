@@ -7,8 +7,6 @@ import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/dev_data_seeder.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
-import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
-import 'package:attendance_app/features/home/presentation/home_screen.dart';
 
 /// One entry per predefined system role, mirrored from
 /// `MigrationHelpers._kRoles` / `Role._kPredefined` so every role in the
@@ -89,7 +87,6 @@ class _LoginScreenState extends State<LoginScreen> {
     debugPrint('[DEV_LOGIN] 1. Starting quick sign-in for role: $roleCode');
 
     final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
     final authStore = context.read<AuthStore>();
 
     setState(() => _isLoading = true);
@@ -106,21 +103,12 @@ class _LoginScreenState extends State<LoginScreen> {
       debugPrint('[DEV_LOGIN] 4. Showing sign-in snackbar');
       messenger.showSnackBar(
         SnackBar(
-          content: Text('Ã¢Å¡Â¡ Signed in as ${user.displayName} (${user.role.value})'),
+          content: Text('⚡ Signed in as ${user.displayName} (${user.role.value})'),
           backgroundColor: Colors.teal.shade700,
           behavior: SnackBarBehavior.floating,
         ),
       );
-
-      if (!mounted) return;
-
-      debugPrint('[DEV_LOGIN] 5. Navigating to HomeScreen');
-      navigator.pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => const HomeScreen(),
-        ),
-      );
-      debugPrint('[DEV_LOGIN] 6. Navigation to HomeScreen triggered');
+      // AttendanceApp reacts to authStore.isLoggedIn via AnimatedSwitcher.
     } catch (e, stackTrace) {
       debugPrint('[DEV_LOGIN] ERROR during dev sign-in: $e');
       debugPrint('[DEV_LOGIN] StackTrace: $stackTrace');
@@ -228,28 +216,12 @@ class _LoginScreenState extends State<LoginScreen> {
             behavior: SnackBarBehavior.floating,
           ),
         );
-
-        if (!mounted) return;
-
-        // Default-password accounts must change their password before the
-        // dashboard becomes accessible.
-        if (authStore.requirePasswordChange) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(
-              builder: (_) => const PasswordChangeScreen(),
-            ),
-          );
-        } else {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(
-              builder: (_) => const HomeScreen(),
-            ),
-          );
-        }
+        // AttendanceApp immediately swaps LoginScreen for the role-matched
+        // skeleton (while authStore.isHydrating is true) and then fades into
+        // PasswordChangeScreen or HomeScreen once hydration completes.
       } else {
         if (kDebugMode && identifier.toLowerCase() == 'admin') {
           final messenger = ScaffoldMessenger.of(context);
-          final navigator = Navigator.of(context);
           final devUser = await authStore.devBypassLogin();
           if (!mounted) return;
           messenger.showSnackBar(
@@ -258,9 +230,6 @@ class _LoginScreenState extends State<LoginScreen> {
               backgroundColor: Colors.teal.shade700,
               behavior: SnackBarBehavior.floating,
             ),
-          );
-          navigator.pushReplacement(
-            MaterialPageRoute<void>(builder: (_) => const HomeScreen()),
           );
           return;
         }

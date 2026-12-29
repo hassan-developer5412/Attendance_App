@@ -245,10 +245,19 @@ class AuthStore extends ChangeNotifier {
 
   User? _currentUser;
   bool _isLoading = false;
+  bool _isHydrating = false;
   String? _errorMessage;
 
   /// Whether an authentication or session data loading operation is in progress.
   bool get isLoading => _isLoading;
+
+  /// Whether post-login remote data hydration is running in the background.
+  ///
+  /// Flips to `true` only after authentication succeeds (when cloud sync is
+  /// ready) and returns to `false` in a `finally` block once background pulls
+  /// complete, driving the skeleton loader transition without holding the
+  /// Sign In button spinner.
+  bool get isHydrating => _isHydrating;
 
   /// General error message for store operations.
   String? get errorMessage => _errorMessage;
@@ -549,7 +558,8 @@ class AuthStore extends ChangeNotifier {
 
       _currentUser = user;
 
-      // Load the signed-in user's RBAC grants (roles, departments, permissions).
+      // Load the signed-in user's local RBAC grants so the root shell can
+      // choose between PortalSkeletonView and DashboardSkeletonView immediately.
       final rbacSw = Stopwatch()..start();
       try {
         await _rbacStore
@@ -602,52 +612,14 @@ class AuthStore extends ChangeNotifier {
         await _clearSecureSessionKeys();
       }
 
-      // Seed cloud sync under the newly verified session. On a fresh-install
-      // cloud login, await only the lightweight bootstrap so RBAC roles,
-      // permissions, and institute records hydrate locally; the full pullAll
-      // runs in the background once inside DashboardShell.initState.
+      // Decoupled post-auth hydration: mark isHydrating = true before returning
+      // so the root app immediately swaps LoginScreen for the role-matched
+      // skeleton while Supabase sync pulls run non-blocking in the background.
       if (_cloudGateway.isReady) {
-        if (signedInViaCloud) {
-          final bootstrapSw = Stopwatch()..start();
-          try {
-            await _cloudGateway.pullAuthBootstrap();
-            bootstrapSw.stop();
-            if (kDebugMode) {
-              debugPrint(
-                '[AuthStore timing] pullAuthBootstrap (post-cloud-login): '
-                '${bootstrapSw.elapsedMilliseconds}ms',
-              );
-            }
-            final rbacReloadSw = Stopwatch()..start();
-            try {
-              await _rbacStore
-                  ?.loadForUser(user.id, fallbackRole: user.role)
-                  .timeout(const Duration(seconds: 10));
-            } finally {
-              rbacReloadSw.stop();
-              if (kDebugMode) {
-                debugPrint(
-                  '[AuthStore timing] rbacStore.loadForUser (post-bootstrap): '
-                  '${rbacReloadSw.elapsedMilliseconds}ms',
-                );
-              }
-            }
-          } catch (e) {
-            if (bootstrapSw.isRunning) {
-              bootstrapSw.stop();
-              if (kDebugMode) {
-                debugPrint(
-                  '[AuthStore timing] pullAuthBootstrap (post-cloud-login): '
-                  '${bootstrapSw.elapsedMilliseconds}ms',
-                );
-              }
-            }
-            debugPrint('SyncService.pullAuthBootstrap after cloud login failed: $e');
-          }
-        } else {
-          unawaited(_cloudGateway.flushSyncQueue());
-          unawaited(_cloudGateway.pullAll());
-        }
+        _isHydrating = true;
+        unawaited(
+          _hydratePostLogin(user, signedInViaCloud: signedInViaCloud),
+        );
       }
 
       return _currentUser;
@@ -664,6 +636,58 @@ class AuthStore extends ChangeNotifier {
         );
       }
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Runs heavy post-login Supabase hydration non-blocking while [isHydrating]
+  /// is `true`, so the UI shows a role-matched skeleton instead of holding the
+  /// Sign In button spinner. Always resets [isHydrating] to `false` in `finally`.
+  Future<void> _hydratePostLogin(
+    User user, {
+    required bool signedInViaCloud,
+  }) async {
+    try {
+      if (signedInViaCloud) {
+        final bootstrapSw = Stopwatch()..start();
+        try {
+          await _cloudGateway.pullAuthBootstrap();
+        } catch (e) {
+          debugPrint('SyncService.pullAuthBootstrap after cloud login failed: $e');
+        } finally {
+          bootstrapSw.stop();
+          if (kDebugMode) {
+            debugPrint(
+              '[AuthStore timing] post-login pullAuthBootstrap: '
+              '${bootstrapSw.elapsedMilliseconds}ms',
+            );
+          }
+        }
+        final rbacReloadSw = Stopwatch()..start();
+        try {
+          await _rbacStore
+              ?.loadForUser(user.id, fallbackRole: user.role)
+              .timeout(const Duration(seconds: 10));
+        } catch (e) {
+          debugPrint('Post-bootstrap RBAC reload error: $e');
+        } finally {
+          rbacReloadSw.stop();
+          if (kDebugMode) {
+            debugPrint(
+              '[AuthStore timing] post-login rbacStore.loadForUser: '
+              '${rbacReloadSw.elapsedMilliseconds}ms',
+            );
+          }
+        }
+      } else {
+        unawaited(_cloudGateway.flushSyncQueue());
+      }
+
+      await _cloudGateway.pullAll().catchError((Object e) {
+        debugPrint('Post-login pullAll failed: $e');
+      });
+    } finally {
+      _isHydrating = false;
       notifyListeners();
     }
   }
@@ -1204,6 +1228,7 @@ class AuthStore extends ChangeNotifier {
     }
 
     _currentUser = null;
+    _isHydrating = false;
     _rbacStore?.clear();
     PermissionService.instance.reset();
     if (clearSecure) {
