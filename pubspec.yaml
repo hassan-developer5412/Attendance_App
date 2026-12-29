@@ -79,24 +79,25 @@ flutter_launcher_icons:
   android: true
   ios: true
   remove_alpha_ios: true
-  image_path: "assets/icon/app_icon_dark_1024.png"
-  adaptive_icon_background: "#5B3716"
+  image_path: "assets/icon/APP_icon_final.png"
+  adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: "assets/icon/ic_launcher_foreground_1024.png"
   adaptive_icon_monochrome: "assets/icon/ic_launcher_monochrome_1024.png"
   web:
     generate: true
-    image_path: "assets/icon/app_icon_dark_1024.png"
-    background_color: "#5B3716"
-    theme_color: "#5B3716"
+    image_path: "assets/icon/APP_icon_final.png"
+    background_color: "#FFFFFF"
+
+
 
   windows:
 generate: true
-image_path: assets/icon/app_icon_dark_1024.png
+image_path: assets/icon/APP_icon_final.png
 icon_size: 256
 flutter_native_splash:
-  color: "#5B3716"
+  color: "#FFFFFF"
   image: assets/images/splash_screen_mobile_1080x1920.png
-  color_web: "#5B3716"
+  color_web: "#f8f6ef"
   image_web: assets/images/splash_screen_web_1920x1080.png
   web_image_mode: contain
   android: true
