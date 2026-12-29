@@ -42,6 +42,8 @@
   
   
   
+  
+  
   <style id="splash-screen-style">
     html {
       height: 100%
@@ -63,19 +65,11 @@
       transform: translate(-50%, -50%);
     }
 
-           .contain {
-      display: block;
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      height: 60vh;
-      width: auto;
-      max-width: 90vw;
+    .contain {
+      display:block;
+      width:100%; height:100%;
       object-fit: contain;
     }
-
-
 
     .stretch {
       display:block;
@@ -122,6 +116,7 @@
       <source srcset="splash/img/dark-1x.png 1x, splash/img/dark-2x.png 2x, splash/img/dark-3x.png 3x, splash/img/dark-4x.png 4x" media="(prefers-color-scheme: dark)">
       <img class="contain" aria-hidden="true" src="splash/img/light-1x.png" alt="">
   </picture>
+  
   
   
   
