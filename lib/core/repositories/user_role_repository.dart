@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user_role.dart';
@@ -89,8 +90,8 @@ class UserRoleRepository {
     String? instituteId,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
-
     final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     final institute = instituteId ?? 'default_institute';
@@ -164,6 +165,7 @@ class UserRoleRepository {
     String roleId, {
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
 
     final db = executor ?? await _dbHelper.database;
@@ -191,6 +193,7 @@ class UserRoleRepository {
 
   /// Revokes every role from [userId].
   Future<void> revokeAllRolesForUser(String userId) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
 
     final db = await _dbHelper.database;
@@ -232,8 +235,8 @@ class UserRoleRepository {
     required Iterable<String> departmentIds,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
-
     final ids = Set<String>.from(departmentIds);
     final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();

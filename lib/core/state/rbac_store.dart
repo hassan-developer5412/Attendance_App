@@ -109,8 +109,23 @@ class RBACStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  String _grantSnapshotFor(String userId) {
+    final roleSignature = _currentUserRoles
+        .map((r) => '${r.id}|${r.code}|${r.name}|${r.isInstituteWide}|${r.isDeleted}')
+        .join(',');
+    final deptSignature = _currentUserDepartmentIds.join(',');
+    final permList = PermissionService.instance.permissionsForUser(userId).toList()
+      ..sort();
+    final permSignature = permList.join(',');
+    return '$userId|$_isSuspended|$_isLoaded|$_overrideIsLoaded|$roleSignature|$deptSignature|$permSignature';
+  }
+
   /// Loads the roles, department scopes and permission grants for [userId]
   /// into the [PermissionService] cache and notifies listeners.
+  ///
+  /// When [silent] is `true`, keeps existing loaded state active while
+  /// refreshing in the background and skips [notifyListeners] when the user's
+  /// roles, department scopes, permissions, and suspension status are unchanged.
   ///
   /// [fallbackRole] is used when neither local SQLite nor Supabase can supply
   /// role assignments — e.g. on Flutter Web where `sqflite` is unavailable, or
@@ -123,11 +138,15 @@ class RBACStore extends ChangeNotifier {
     User? user,
     bool isSuspended = false,
     UserRole? fallbackRole,
+    bool silent = false,
   }) async {
+    final previousSnapshot = silent ? _grantSnapshotFor(userId) : null;
     _currentUserId = userId;
     PermissionService.instance.currentUserId = userId;
-    _overrideIsLoaded = false;
-    _isLoaded = false;
+    if (!silent) {
+      _overrideIsLoaded = false;
+      _isLoaded = false;
+    }
 
     // Check user suspension status
     bool userSuspended = isSuspended || (user?.isSuspended ?? false);
@@ -149,7 +168,9 @@ class RBACStore extends ChangeNotifier {
       _currentUserDepartmentIds = const [];
       _isLoaded = true;
       _overrideIsLoaded = null;
-      notifyListeners();
+      if (!silent || previousSnapshot != _grantSnapshotFor(userId)) {
+        notifyListeners();
+      }
       return;
     }
 
@@ -185,7 +206,9 @@ class RBACStore extends ChangeNotifier {
 
     _isLoaded = true;
     _overrideIsLoaded = null;
-    notifyListeners();
+    if (!silent || previousSnapshot != _grantSnapshotFor(userId)) {
+      notifyListeners();
+    }
   }
 
   /// Loads RBAC grants from local SQLite (desktop/mobile). This is the
@@ -376,9 +399,13 @@ class RBACStore extends ChangeNotifier {
     }
   }
 
-  /// Re-loads grants for the current user. No-op when no user is loaded.
-  Future<void> refresh() async {
-    if (_currentUserId != null) await loadForUser(_currentUserId!);
+  /// Re-loads grants for the current user silently, skipping
+  /// [notifyListeners] when roles, department scopes, permissions, and
+  /// suspension status are unchanged. No-op when no user is loaded.
+  Future<void> refresh({bool silent = true}) async {
+    if (_currentUserId != null) {
+      await loadForUser(_currentUserId!, silent: silent);
+    }
   }
 
   /// Clears cached grants. Call on logout.

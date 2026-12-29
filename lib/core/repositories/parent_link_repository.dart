@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/parent_link.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -66,6 +67,7 @@ class ParentLinkRepository {
     required String instituteId,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentEdit();
     final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -115,6 +117,7 @@ class ParentLinkRepository {
     required String studentId,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentEdit();
     final db = executor ?? await _dbHelper.database;
     final existing = await db.query(
@@ -147,6 +150,7 @@ class ParentLinkRepository {
     required String instituteId,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentEdit();
     final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();

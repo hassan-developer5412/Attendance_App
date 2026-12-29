@@ -48,60 +48,78 @@ class _SyncStatusPillState extends State<SyncStatusPill> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final service = SyncService.instance;
     final state = service.syncState;
+    final isOffline = !service.isOnline || state == SyncState.offline;
     final pending = service.pendingCount;
     final failed = service.failedCount;
 
-    Color color;
+    Color fgColor;
+    Color bgColor;
+    Color borderColor;
     IconData icon;
     String label;
     bool spinning;
 
-    switch (state) {
-      case SyncState.syncing:
-        color = Colors.blue;
-        icon = Icons.sync;
-        label = 'Syncing...';
-        spinning = true;
-      case SyncState.offline:
-        color = Colors.amber;
-        icon = pending > 0 ? Icons.cloud_off : Icons.wifi_off;
-        label = pending > 0 ? '$pending pending offline' : 'Offline';
-        spinning = false;
-      case SyncState.error:
-        color = Colors.red;
-        icon = Icons.error_outline;
-        label = failed > 0 ? '$failed sync errors' : 'Sync error';
-        spinning = false;
-      case SyncState.idle:
-        if (failed > 0) {
+    if (isOffline) {
+      fgColor = colorScheme.onSurfaceVariant;
+      bgColor = colorScheme.surfaceContainerHighest;
+      borderColor = colorScheme.outlineVariant;
+      icon = Icons.wifi_off_rounded;
+      label = 'No Internet';
+      spinning = false;
+    } else {
+      Color color;
+      switch (state) {
+        case SyncState.syncing:
+          color = Colors.blue;
+          icon = Icons.sync;
+          label = 'Syncing...';
+          spinning = true;
+        case SyncState.offline:
+          color = colorScheme.onSurfaceVariant;
+          icon = Icons.wifi_off_rounded;
+          label = 'No Internet';
+          spinning = false;
+        case SyncState.error:
           color = Colors.red;
           icon = Icons.error_outline;
-          label = '$failed sync errors';
-        } else if (pending > 0) {
-          color = Colors.amber;
-          icon = Icons.cloud_off;
-          label = '$pending pending';
-        } else {
-          color = Colors.green;
-          icon = Icons.check_circle;
-          label = 'Synced';
-        }
-        spinning = false;
+          label = failed > 0 ? '$failed sync errors' : 'Sync error';
+          spinning = false;
+        case SyncState.idle:
+          if (failed > 0) {
+            color = Colors.red;
+            icon = Icons.error_outline;
+            label = '$failed sync errors';
+          } else if (pending > 0) {
+            color = Colors.amber;
+            icon = Icons.cloud_off;
+            label = '$pending pending';
+          } else {
+            color = Colors.green;
+            icon = Icons.check_circle;
+            label = 'Synced';
+          }
+          spinning = false;
+      }
+      fgColor = color;
+      bgColor = color.withValues(alpha: 0.12);
+      borderColor = color.withValues(alpha: 0.40);
     }
 
     return Tooltip(
-      message:
-          'Tap to view the offline sync queue and run a manual push/pull sync',
+      message: isOffline
+          ? 'No internet connection. Tap to view queued offline records.'
+          : 'Tap to view the offline sync queue and run a manual push/pull sync',
       child: InkWell(
         onTap: _showSheet,
         borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            border: Border.all(color: color.withValues(alpha: 0.40)),
+            color: bgColor,
+            border: Border.all(color: borderColor),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
@@ -113,16 +131,16 @@ class _SyncStatusPillState extends State<SyncStatusPill> {
                   dimension: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.0,
-                    color: color,
+                    color: fgColor,
                   ),
                 )
               else
-                Icon(icon, size: 16, color: color),
+                Icon(icon, size: 16, color: fgColor),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
-                  color: color,
+                  color: fgColor,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
@@ -153,7 +171,18 @@ class _SyncQueueSheetState extends State<_SyncQueueSheet> {
   @override
   void initState() {
     super.initState();
+    _service.addListener(_onSyncChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    _service.removeListener(_onSyncChanged);
+    super.dispose();
+  }
+
+  void _onSyncChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _reload() async {
@@ -348,6 +377,8 @@ class _SyncQueueSheetState extends State<_SyncQueueSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isOffline =
+        !_service.isOnline || _service.syncState == SyncState.offline;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -403,7 +434,7 @@ class _SyncQueueSheetState extends State<_SyncQueueSheet> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: _syncing ? null : _syncNow,
+                      onPressed: (_syncing || isOffline) ? null : _syncNow,
                       icon: _syncing
                           ? SizedBox.square(
                               dimension: 16,
@@ -412,8 +443,13 @@ class _SyncQueueSheetState extends State<_SyncQueueSheet> {
                                 color: colorScheme.primary,
                               ),
                             )
-                          : const Icon(Icons.refresh, size: 18),
-                      label: Text(_syncing ? 'Syncing...' : 'Sync Now'),
+                          : Icon(
+                              isOffline ? Icons.wifi_off_rounded : Icons.refresh,
+                              size: 18,
+                            ),
+                      label: Text(
+                        _syncing ? 'Syncing...' : 'Sync Now',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),

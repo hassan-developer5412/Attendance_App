@@ -14,6 +14,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 
 /// Teacher page: enter marks + per-topic readiness for all students of a
 /// [ScheduledTest], then publish results + topic assessments via
@@ -435,25 +436,27 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
           if (_visibleStudents.isNotEmpty) ...[
             SizedBox(
               width: double.infinity,
-              child: FilledButton.icon(
-                key: const ValueKey('publish_results_button'),
-                onPressed: _isPublishing ? null : _publishResults,
-                icon: _isPublishing
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.publish_rounded, size: 18),
-                label: Text(
-                  _isPublishing
-                      ? 'Publishing...'
-                      : _alreadyPublished
-                          ? 'Update Results'
-                          : 'Publish Results',
-                ),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              child: OnlineActionGuard.builder(
+                builder: (context, isOnline) => FilledButton.icon(
+                  key: const ValueKey('publish_results_button'),
+                  onPressed: (_isPublishing || !isOnline) ? null : _publishResults,
+                  icon: _isPublishing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.publish_rounded, size: 18),
+                  label: Text(
+                    _isPublishing
+                        ? 'Publishing...'
+                        : _alreadyPublished
+                            ? 'Update Results'
+                            : 'Publish Results',
+                  ),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
                 ),
               ),
             ),
@@ -504,6 +507,7 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
   };
 
   Future<void> _publishResults() async {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? true)) {
       return;
     }

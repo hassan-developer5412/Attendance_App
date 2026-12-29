@@ -97,8 +97,10 @@ void main() {
 
       Map<String, Object?>? queriedKeys;
       var pullCompletedCalls = 0;
-      SyncService.instance.onPullCompleted = () async {
+      Set<String>? receivedTables;
+      SyncService.instance.onPullCompleted = (changedTables) async {
         pullCompletedCalls++;
+        receivedTables = changedTables;
       };
       addTearDown(() => SyncService.instance.onPullCompleted = null);
 
@@ -121,6 +123,7 @@ void main() {
 
       expect(queriedKeys, {'user_id': 'u-1', 'role_id': 'r-teacher'});
       expect(pullCompletedCalls, 1);
+      expect(receivedTables, {'user_roles'});
 
       final rows = await db.query(
         'user_roles',

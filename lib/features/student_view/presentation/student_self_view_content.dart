@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
@@ -23,6 +24,7 @@ import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/utils/student_id_card_pdf_service.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/student_id_card_export_dialog.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
@@ -978,6 +980,7 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
   }
 
   Future<void> _submit() async {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() => _isUploadingAttachment = true);
@@ -990,16 +993,21 @@ class _ApplyLeaveBottomSheetState extends State<_ApplyLeaveBottomSheet> {
           bytes: _attachedFileBytes!,
           contentType: _imageContentType(_attachedFileName!),
         );
+      } on OfflineWriteException catch (e) {
+        if (!mounted) return;
+        setState(() => _isUploadingAttachment = false);
+        OnlineActionGuard.showOfflineSnackBar(context, e.message);
+        return;
       } catch (e) {
-        // Fallback to queue via sync service if unexpected exception occurs
-        final storagePath =
-            'leaves/${DateTime.now().millisecondsSinceEpoch}_$_attachedFileName';
-        await SyncService.instance.queueStorageUpload(
-          bucket: 'leave-attachments',
-          fileName: _attachedFileName!,
-          bytes: _attachedFileBytes!,
+        if (!mounted) return;
+        setState(() => _isUploadingAttachment = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Attachment upload failed: $e'),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
-        attachmentUrl = 'offline_queued://$storagePath';
+        return;
       }
     }
 

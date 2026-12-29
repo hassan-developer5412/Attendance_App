@@ -22,6 +22,7 @@ import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_data.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_report_drawer.dart';
@@ -523,10 +524,12 @@ class _DashboardContentState extends State<DashboardContent> {
             PermissionGuard(
               permission: PermissionCodes.noticeManage,
               fallback: const SizedBox.shrink(),
-              child: FilledButton.icon(
-                onPressed: () => _onPublishNotice(authStore),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Publish Notice'),
+              child: OnlineActionGuard.builder(
+                builder: (context, isOnline) => FilledButton.icon(
+                  onPressed: isOnline ? () => _onPublishNotice(authStore) : null,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Publish Notice'),
+                ),
               ),
             ),
           ],

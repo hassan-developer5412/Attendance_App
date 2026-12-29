@@ -168,7 +168,7 @@ class _FastRefreshInstituteStore extends InstituteStore {
   });
 
   @override
-  Future<void> init() async {}
+  Future<void> init({bool silent = false}) async {}
 }
 
 class _FastRefreshUserStore extends UserStore {
@@ -180,7 +180,7 @@ class _FastRefreshUserStore extends UserStore {
   List<User> get users => List.unmodifiable(testUsers);
 
   @override
-  Future<void> loadUsers() async {}
+  Future<void> loadUsers({bool silent = false}) async {}
 }
 
 class _CapturingProvisioningService extends UserProvisioningService {

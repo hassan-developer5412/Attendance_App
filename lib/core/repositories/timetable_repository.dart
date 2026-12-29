@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -152,6 +153,7 @@ class TimetableRepository {
   /// institute-wide authority manages any department; department-scoped roles
   /// must be assigned to that class's department.
   Future<TimetableSlot> insert(TimetableSlot slot) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final departmentId = await _departmentIdForClassId(db, slot.classId);
     await _requireTimetableManage(departmentId: departmentId);
@@ -173,6 +175,7 @@ class TimetableRepository {
   /// departments illegally. Institute-wide authority manages any department;
   /// department-scoped roles must be assigned to every involved department.
   Future<void> update(TimetableSlot slot) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final existing = await db.query(
       'timetable_slots',
@@ -219,6 +222,7 @@ class TimetableRepository {
   ///
   /// Permission is checked against the department of the slot's class.
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final rows = await db.query(
       'timetable_slots',

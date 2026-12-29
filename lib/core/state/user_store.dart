@@ -19,19 +19,45 @@ class UserStore extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
-  /// Loads all users from the local database.
-  Future<void> loadUsers() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  bool _usersEqual(List<User> a, List<User> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].toMap(), b[i].toMap())) return false;
+    }
+    return true;
+  }
 
+  /// Loads all users from the local database.
+  ///
+  /// When [silent] is `true`, keeps `_isLoading` unchanged and retains existing
+  /// users while loading, and only calls [notifyListeners] if the loaded
+  /// dataset actually changed.
+  Future<void> loadUsers({bool silent = false}) async {
+    final prevError = _errorMessage;
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    } else {
+      _errorMessage = null;
+    }
+
+    var changed = false;
     try {
-      _users = await _userRepository.getAll();
+      final loaded = await _userRepository.getAll();
+      if (silent) {
+        changed = !_usersEqual(_users, loaded);
+      }
+      _users = loaded;
     } catch (e) {
       _errorMessage = 'Failed to load users: $e';
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!silent) {
+        _isLoading = false;
+        notifyListeners();
+      } else if (changed || _errorMessage != prevError) {
+        notifyListeners();
+      }
     }
   }
 

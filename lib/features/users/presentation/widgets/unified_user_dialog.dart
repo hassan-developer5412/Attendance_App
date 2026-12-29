@@ -13,6 +13,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
@@ -247,6 +248,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   }
 
   Future<void> _submit() async {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!_formKey.currentState!.validate()) return;
     final isLoginStudent =
         _createLoginAccount && _selectedRoleCodes.contains('student');

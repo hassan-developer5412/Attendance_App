@@ -8,6 +8,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/subject_outline_page.dart';
@@ -148,10 +149,12 @@ class _SubjectsContentState extends State<SubjectsContent> {
       floatingActionButton: PermissionGuard(
         permission: PermissionCodes.classManage,
         departmentId: widget.schoolClass.departmentId,
-        child: FloatingActionButton.extended(
-          onPressed: () => _showAddSubjectDialog(store),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Add Subject'),
+        child: OnlineActionGuard.builder(
+          builder: (context, isOnline) => FloatingActionButton.extended(
+            onPressed: isOnline ? () => _showAddSubjectDialog(store) : null,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Add Subject'),
+          ),
         ),
       ),
       body: SafeArea(
@@ -331,17 +334,20 @@ class _SubjectsContentState extends State<SubjectsContent> {
                               permission: PermissionCodes.classManage,
                               departmentId: widget.schoolClass.departmentId,
                               fallback: const SizedBox.shrink(),
-                              child: IconButton(
-                                tooltip: 'Delete subject',
-                                visualDensity: isMobile
-                                    ? VisualDensity.compact
-                                    : VisualDensity.standard,
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: colorScheme.error,
+                              child: OnlineActionGuard.builder(
+                                builder: (context, isOnline) => IconButton(
+                                  tooltip: 'Delete subject',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: colorScheme.error,
+                                  ),
+                                  onPressed: isOnline
+                                      ? () => _confirmDelete(store, subject)
+                                      : null,
                                 ),
-                                onPressed: () =>
-                                    _confirmDelete(store, subject),
                               ),
                             ),
                           ];

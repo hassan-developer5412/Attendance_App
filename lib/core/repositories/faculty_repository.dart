@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -92,6 +93,7 @@ class FacultyRepository {
     String designation = 'Instructor',
     String? departmentId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireTeacherCreate(departmentId: departmentId);
 
     final db = await _dbHelper.database;
@@ -132,6 +134,7 @@ class FacultyRepository {
   }
 
   Future<void> update(Teacher teacher, {DatabaseExecutor? executor}) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireTeacherEdit(departmentId: teacher.departmentId);
 
     final db = executor ?? await _dbHelper.database;
@@ -165,6 +168,7 @@ class FacultyRepository {
   }
 
   Future<void> softDelete(String id, {DatabaseExecutor? executor}) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = executor ?? await _dbHelper.database;
     final rows = await db.query(
       'teachers',

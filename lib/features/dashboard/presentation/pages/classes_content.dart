@@ -6,6 +6,7 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/subjects_content.dart';
@@ -171,10 +172,12 @@ class _ClassesContentState extends State<ClassesContent> {
                     PermissionGuard(
                       permission: PermissionCodes.classManage,
                       fallback: const SizedBox.shrink(),
-                      child: FilledButton.icon(
-                        onPressed: () => _showAddDialog(store),
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Add class'),
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => FilledButton.icon(
+                          onPressed: isOnline ? () => _showAddDialog(store) : null,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Add class'),
+                        ),
                       ),
                     ),
                   ],
@@ -310,17 +313,20 @@ class _ClassesContentState extends State<ClassesContent> {
                                     PermissionGuard(
                                       permission: PermissionCodes.classManage,
                                       fallback: const SizedBox.shrink(),
-                                      child: IconButton(
-                                        tooltip: 'Delete class',
-                                        visualDensity: isMobile
-                                            ? VisualDensity.compact
-                                            : VisualDensity.standard,
-                                        icon: Icon(
-                                          Icons.delete_outline_rounded,
-                                          color: colorScheme.error,
+                                      child: OnlineActionGuard.builder(
+                                        builder: (context, isOnline) => IconButton(
+                                          tooltip: 'Delete class',
+                                          visualDensity: isMobile
+                                              ? VisualDensity.compact
+                                              : VisualDensity.standard,
+                                          icon: Icon(
+                                            Icons.delete_outline_rounded,
+                                            color: colorScheme.error,
+                                          ),
+                                          onPressed: isOnline
+                                              ? () => _confirmDelete(store, item)
+                                              : null,
                                         ),
-                                        onPressed: () =>
-                                            _confirmDelete(store, item),
                                       ),
                                     ),
                                     Icon(

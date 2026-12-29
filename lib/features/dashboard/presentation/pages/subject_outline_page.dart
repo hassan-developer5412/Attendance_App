@@ -10,6 +10,7 @@ import 'package:attendance_app/core/models/subject_outline_models.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -530,10 +531,12 @@ class _SubjectOutlinePageState extends State<SubjectOutlinePage> {
         },
       ),
       floatingActionButton: canEdit
-          ? FloatingActionButton.extended(
-              onPressed: () => _showChapterDialog(),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Chapter'),
+          ? OnlineActionGuard.builder(
+              builder: (context, isOnline) => FloatingActionButton.extended(
+                onPressed: isOnline ? () => _showChapterDialog() : null,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add Chapter'),
+              ),
             )
           : null,
     );

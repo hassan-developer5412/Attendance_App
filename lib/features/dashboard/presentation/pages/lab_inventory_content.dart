@@ -8,6 +8,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/lab_inventory_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
 
@@ -307,11 +308,15 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                 actions: [
                   PermissionGuard(
                     permission: PermissionCodes.labManage,
-                    child: FilledButton.icon(
-                      key: const Key('labInventoryAddButton'),
-                      onPressed: () => _showAddDialog(labStore, departments),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add Equipment / Item'),
+                    child: OnlineActionGuard.builder(
+                      builder: (context, isOnline) => FilledButton.icon(
+                        key: const Key('labInventoryAddButton'),
+                        onPressed: isOnline
+                            ? () => _showAddDialog(labStore, departments)
+                            : null,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add Equipment / Item'),
+                      ),
                     ),
                   ),
                 ],
@@ -486,23 +491,31 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                         children: [
                           PermissionGuard(
                             permission: PermissionCodes.labManage,
-                            child: IconButton(
-                              key: Key('labInventoryEdit${item.id}'),
-                              tooltip: 'Edit',
-                              icon: Icon(Icons.edit_rounded,
-                                  color: colorScheme.primary),
-                              onPressed: () =>
-                                  _showEditDialog(store, departments, item),
+                            child: OnlineActionGuard.builder(
+                              builder: (context, isOnline) => IconButton(
+                                key: Key('labInventoryEdit${item.id}'),
+                                tooltip: 'Edit',
+                                icon: Icon(Icons.edit_rounded,
+                                    color: colorScheme.primary),
+                                onPressed: isOnline
+                                    ? () =>
+                                        _showEditDialog(store, departments, item)
+                                    : null,
+                              ),
                             ),
                           ),
                           PermissionGuard(
                             permission: PermissionCodes.labManage,
-                            child: IconButton(
-                              key: Key('labInventoryDelete${item.id}'),
-                              tooltip: 'Delete',
-                              icon: Icon(Icons.delete_outline_rounded,
-                                  color: colorScheme.error),
-                              onPressed: () => _confirmDelete(store, item),
+                            child: OnlineActionGuard.builder(
+                              builder: (context, isOnline) => IconButton(
+                                key: Key('labInventoryDelete${item.id}'),
+                                tooltip: 'Delete',
+                                icon: Icon(Icons.delete_outline_rounded,
+                                    color: colorScheme.error),
+                                onPressed: isOnline
+                                    ? () => _confirmDelete(store, item)
+                                    : null,
+                              ),
                             ),
                           ),
                         ],
@@ -625,25 +638,33 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                   children: [
                     PermissionGuard(
                       permission: PermissionCodes.labManage,
-                      child: IconButton(
-                        key: Key('labInventoryEdit${item.id}'),
-                        tooltip: 'Edit',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.edit_rounded,
-                            color: colorScheme.primary, size: 20),
-                        onPressed: () =>
-                            _showEditDialog(store, departments, item),
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => IconButton(
+                          key: Key('labInventoryEdit${item.id}'),
+                          tooltip: 'Edit',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.edit_rounded,
+                              color: colorScheme.primary, size: 20),
+                          onPressed: isOnline
+                              ? () =>
+                                  _showEditDialog(store, departments, item)
+                              : null,
+                        ),
                       ),
                     ),
                     PermissionGuard(
                       permission: PermissionCodes.labManage,
-                      child: IconButton(
-                        key: Key('labInventoryDelete${item.id}'),
-                        tooltip: 'Delete',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.delete_outline_rounded,
-                            color: colorScheme.error, size: 20),
-                        onPressed: () => _confirmDelete(store, item),
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => IconButton(
+                          key: Key('labInventoryDelete${item.id}'),
+                          tooltip: 'Delete',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.delete_outline_rounded,
+                              color: colorScheme.error, size: 20),
+                          onPressed: isOnline
+                              ? () => _confirmDelete(store, item)
+                              : null,
+                        ),
                       ),
                     ),
                   ],

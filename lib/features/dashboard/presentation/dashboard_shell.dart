@@ -247,21 +247,21 @@ class _DashboardShellState extends State<DashboardShell> {
   @override
   void initState() {
     super.initState();
+    // Startup and post-login pulls are owned by AttendanceBootstrap
+    // (SyncService.instance.start) and AuthStore._hydratePostLogin().
+    // DashboardShell only runs a pull when explicitly requested via
+    // waitForInitialHydration.
     if (widget.waitForInitialHydration && SupabaseConfig.isReady) {
       _isHydrating = true;
       unawaited(_hydrateAndFinish());
-    } else if (SupabaseConfig.isReady) {
-      // Runs SyncService in the background without blocking the UI
-      unawaited(SyncService.instance.pullAll().catchError((e) {
-        debugPrint('DashboardShell background sync failed: $e');
-      }));
     }
   }
 
   Future<void> _hydrateAndFinish() async {
     try {
-      await SyncService.instance.pullAll().catchError((e) {
+      await SyncService.instance.pullAll().catchError((Object e) {
         debugPrint('DashboardShell initial hydration sync failed: $e');
+        return const <String>{};
       });
     } finally {
       if (mounted) {

@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/models/role.dart';
@@ -219,6 +220,7 @@ class UserProvisioningService {
 
   /// Provisions a user account and/or related profiles atomically.
   Future<UnifiedUserResult> provision(UnifiedUserRequest request) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     if (request.displayName.trim().isEmpty) {
       throw ArgumentError('displayName is required.');
     }

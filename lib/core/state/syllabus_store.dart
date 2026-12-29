@@ -80,13 +80,36 @@ class SyllabusStore extends ChangeNotifier {
     return covered / subjectTopics.length;
   }
 
+  bool _listsEqual<T>(
+    List<T> a,
+    List<T> b,
+    Map<String, dynamic> Function(T item) toMap,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(toMap(a[i]), toMap(b[i]))) return false;
+    }
+    return true;
+  }
+
   /// Loads all active chapters, topics, and test coverage counts from SQLite.
-  Future<void> init() async {
+  ///
+  /// When [silent] is `true`, only calls [notifyListeners] if the loaded
+  /// chapters, topics, or coverage counts actually changed.
+  Future<void> init({bool silent = false}) async {
     final loadedChapters = await _repository.getAllChapters();
     final loadedCoverage = await _repository.getAllTopicCoverage();
     final loadedTopics = loadedCoverage.isNotEmpty
         ? loadedCoverage.map((c) => c.topic).toList()
         : await _repository.getAllTopics();
+    final loadedCounts = <String, int>{
+      for (final c in loadedCoverage) c.topic.id: c.testCount,
+    };
+
+    final changed = !silent ||
+        !_listsEqual(_chapters, loadedChapters, (c) => c.toMap()) ||
+        !_listsEqual(_topics, loadedTopics, (t) => t.toMap()) ||
+        !mapEquals(_testCountByTopicId, loadedCounts);
 
     _chapters
       ..clear()
@@ -96,14 +119,14 @@ class SyllabusStore extends ChangeNotifier {
       ..addAll(loadedTopics);
     _testCountByTopicId
       ..clear()
-      ..addEntries(
-        loadedCoverage.map((c) => MapEntry(c.topic.id, c.testCount)),
-      );
-    notifyListeners();
+      ..addAll(loadedCounts);
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   /// Refreshes syllabus data from SQLite (e.g. after scheduled test updates or sync).
-  Future<void> reload() => init();
+  Future<void> reload({bool silent = false}) => init(silent: silent);
 
   /// Refreshes coverage counts for [subjectId] directly from SQLite.
   Future<List<TopicCoverageInfo>> refreshSubjectCoverage(String subjectId) async {

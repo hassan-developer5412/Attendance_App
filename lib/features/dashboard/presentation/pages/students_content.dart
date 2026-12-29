@@ -14,6 +14,7 @@ import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Student roster with admin add, promote/move, and delete actions.
@@ -363,10 +364,13 @@ class _StudentsContentState extends State<StudentsContent> {
                     ),
                     PermissionGuard(
                       permission: PermissionCodes.studentCreate,
-                      child: FilledButton.icon(
-                        onPressed: () => _showAddDialog(store),
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Add student'),
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => FilledButton.icon(
+                          onPressed:
+                              isOnline ? () => _showAddDialog(store) : null,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Add student'),
+                        ),
                       ),
                     ),
                   ],
@@ -485,19 +489,24 @@ class _StudentsContentState extends State<StudentsContent> {
                                 permission: PermissionCodes.studentEdit,
                                 departmentId: student.departmentId,
                                 fallback: const SizedBox.shrink(),
-                                child: IconButton(
-                                  tooltip: 'Edit student',
-                                  visualDensity: isMobile
-                                      ? VisualDensity.compact
-                                      : VisualDensity.standard,
-                                  icon: Icon(
-                                    Icons.edit_outlined,
-                                    color: colorScheme.primary,
-                                  ),
-                                  onPressed: () => _showEditDialog(
-                                    store,
-                                    student,
-                                    loginUsername: linkedUser?.username,
+                                child: OnlineActionGuard.builder(
+                                  builder: (context, isOnline) => IconButton(
+                                    tooltip: 'Edit student',
+                                    visualDensity: isMobile
+                                        ? VisualDensity.compact
+                                        : VisualDensity.standard,
+                                    icon: Icon(
+                                      Icons.edit_outlined,
+                                      color: colorScheme.primary,
+                                    ),
+                                    onPressed: isOnline
+                                        ? () => _showEditDialog(
+                                              store,
+                                              student,
+                                              loginUsername:
+                                                  linkedUser?.username,
+                                            )
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -505,34 +514,41 @@ class _StudentsContentState extends State<StudentsContent> {
                                 permission: PermissionCodes.studentEdit,
                                 departmentId: student.departmentId,
                                 fallback: const SizedBox.shrink(),
-                                child: IconButton(
-                                  tooltip: 'Promote / Change Year',
-                                  visualDensity: isMobile
-                                      ? VisualDensity.compact
-                                      : VisualDensity.standard,
-                                  icon: Icon(
-                                    Icons.upgrade_rounded,
-                                    color: colorScheme.primary,
+                                child: OnlineActionGuard.builder(
+                                  builder: (context, isOnline) => IconButton(
+                                    tooltip: 'Promote / Change Year',
+                                    visualDensity: isMobile
+                                        ? VisualDensity.compact
+                                        : VisualDensity.standard,
+                                    icon: Icon(
+                                      Icons.upgrade_rounded,
+                                      color: colorScheme.primary,
+                                    ),
+                                    onPressed: isOnline
+                                        ? () =>
+                                            _showPromoteDialog(store, student)
+                                        : null,
                                   ),
-                                  onPressed: () =>
-                                      _showPromoteDialog(store, student),
                                 ),
                               ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentDelete,
                                 departmentId: student.departmentId,
                                 fallback: const SizedBox.shrink(),
-                                child: IconButton(
-                                  tooltip: 'Delete student',
-                                  visualDensity: isMobile
-                                      ? VisualDensity.compact
-                                      : VisualDensity.standard,
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    color: colorScheme.error,
+                                child: OnlineActionGuard.builder(
+                                  builder: (context, isOnline) => IconButton(
+                                    tooltip: 'Delete student',
+                                    visualDensity: isMobile
+                                        ? VisualDensity.compact
+                                        : VisualDensity.standard,
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      color: colorScheme.error,
+                                    ),
+                                    onPressed: isOnline
+                                        ? () => _confirmDelete(store, student)
+                                        : null,
                                   ),
-                                  onPressed: () =>
-                                      _confirmDelete(store, student),
                                 ),
                               ),
                             ];

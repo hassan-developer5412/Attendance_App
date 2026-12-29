@@ -130,12 +130,34 @@ class InstituteStore extends ChangeNotifier {
   int get activeTeacherCount => _teachers.where((t) => t.isActive).length;
   int get activeStudentCount => _students.where((s) => s.isActive).length;
 
-  /// Loads all data from the database. Call once during app startup.
-  Future<void> init() async {
-    _isLoading = true;
-    _errorMessage = null;
-    notifyListeners();
+  bool _listsEqual<T>(
+    List<T> a,
+    List<T> b,
+    Map<String, dynamic> Function(T item) toMap,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(toMap(a[i]), toMap(b[i]))) return false;
+    }
+    return true;
+  }
 
+  /// Loads all data from the database. Call once during app startup.
+  ///
+  /// When [silent] is `true`, keeps `_isLoading` unchanged and retains existing
+  /// lists in memory while loading from SQLite, and only calls
+  /// [notifyListeners] if the loaded dataset actually changed.
+  Future<void> init({bool silent = false}) async {
+    final prevError = _errorMessage;
+    if (!silent) {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+    } else {
+      _errorMessage = null;
+    }
+
+    var changed = false;
     try {
       // 1. Departments
       var depts = await _departmentRepository.getAll().timeout(
@@ -151,9 +173,6 @@ class InstituteStore extends ChangeNotifier {
           const Duration(seconds: 10),
         );
       }
-      _departments
-        ..clear()
-        ..addAll(depts);
 
       // 2. Academic Sessions
       var sessions = await _academicSessionRepository.getAll().timeout(
@@ -169,56 +188,74 @@ class InstituteStore extends ChangeNotifier {
           const Duration(seconds: 10),
         );
       }
+
+      // 3. Classes
+      final classes = await _classRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
+
+      // 4. Teachers
+      final teachers = await _facultyRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
+
+      // 5. Students
+      final students = await _studentRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
+
+      // 6. Parent-child links
+      final parentLinks = await _loadActiveParentLinks().timeout(
+        const Duration(seconds: 10),
+      );
+
+      // 7. Subjects
+      final subjects = await _subjectRepository.getAll().timeout(
+        const Duration(seconds: 10),
+      );
+
+      if (silent) {
+        changed =
+            !_listsEqual(_departments, depts, (d) => d.toMap()) ||
+            !_listsEqual(_academicSessions, sessions, (s) => s.toMap()) ||
+            !_listsEqual(_classes, classes, (c) => c.toMap()) ||
+            !_listsEqual(_teachers, teachers, (t) => t.toMap()) ||
+            !_listsEqual(_students, students, (s) => s.toMap()) ||
+            !_listsEqual(_parentLinks, parentLinks, (p) => p.toMap()) ||
+            !_listsEqual(_subjects, subjects, (s) => s.toMap());
+      }
+
+      _departments
+        ..clear()
+        ..addAll(depts);
       _academicSessions
         ..clear()
         ..addAll(sessions);
-
-      // 3. Classes
       _classes
         ..clear()
-        ..addAll(
-          await _classRepository.getAll().timeout(const Duration(seconds: 10)),
-        );
-
-      // 4. Teachers
+        ..addAll(classes);
       _teachers
         ..clear()
-        ..addAll(
-          await _facultyRepository.getAll().timeout(
-            const Duration(seconds: 10),
-          ),
-        );
-
-      // 5. Students
+        ..addAll(teachers);
       _students
         ..clear()
-        ..addAll(
-          await _studentRepository.getAll().timeout(
-            const Duration(seconds: 10),
-          ),
-        );
-
-      // 6. Parent-child links
+        ..addAll(students);
       _parentLinks
         ..clear()
-        ..addAll(
-          await _loadActiveParentLinks().timeout(const Duration(seconds: 10)),
-        );
-
-      // 7. Subjects
+        ..addAll(parentLinks);
       _subjects
         ..clear()
-        ..addAll(
-          await _subjectRepository.getAll().timeout(
-            const Duration(seconds: 10),
-          ),
-        );
+        ..addAll(subjects);
     } catch (e, stack) {
       _errorMessage = 'Failed to load institute data: $e';
       debugPrint('InstituteStore.init error: $e\n$stack');
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (!silent) {
+        _isLoading = false;
+        notifyListeners();
+      } else if (changed || _errorMessage != prevError) {
+        notifyListeners();
+      }
     }
   }
 

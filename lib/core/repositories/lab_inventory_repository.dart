@@ -1,5 +1,6 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -67,6 +68,7 @@ class LabInventoryRepository {
   }
 
   Future<LabInventory> insert(LabInventory item) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireLabManage(departmentId: item.departmentId);
     final db = await _dbHelper.database;
     await db.insert('lab_inventory', item.toMap());
@@ -79,6 +81,7 @@ class LabInventoryRepository {
   }
 
   Future<void> update(LabInventory item) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireLabManage(departmentId: item.departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -100,6 +103,7 @@ class LabInventoryRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final deptRow = await db.query(
       'lab_inventory',

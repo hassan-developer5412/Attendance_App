@@ -97,18 +97,30 @@ class LabInventoryStore extends ChangeNotifier {
     }
   }
 
+  bool _itemsEqual(List<LabInventory> a, List<LabInventory> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].toMap(), b[i].toMap())) return false;
+    }
+    return true;
+  }
+
   /// Loads inventory items from the local database.
   ///
   /// When [departmentId] is provided, only items for that department are
-  /// loaded; otherwise all items are loaded.
-  Future<void> init({String? departmentId}) async {
+  /// loaded; otherwise all items are loaded. When [silent] is `true`, only
+  /// calls [notifyListeners] if the loaded items actually changed.
+  Future<void> init({String? departmentId, bool silent = false}) async {
     final loaded = departmentId == null || departmentId.isEmpty
         ? await _repository.getAll()
         : await _repository.getByDepartment(departmentId);
+    final changed = !silent || !_itemsEqual(_items, loaded);
     _items
       ..clear()
       ..addAll(loaded);
-    notifyListeners();
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   /// Creates a new inventory item.

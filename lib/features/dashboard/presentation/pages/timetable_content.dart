@@ -11,6 +11,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/timetable_view_config.dart';
 
@@ -1377,26 +1378,33 @@ class _TimetableContentState extends State<TimetableContent> {
                 ),
                 actions: [
                   if (config.canManageAny)
-                    FilledButton.icon(
-                      key: const ValueKey('add_timetable_slot_button'),
-                      onPressed: () => _openAddEditDialog(
-                        config: config,
-                        presetClassId: activeMode == TimetableViewMode.byClass
-                            ? _selectedClassId
+                    OnlineActionGuard.builder(
+                      builder: (context, isOnline) => FilledButton.icon(
+                        key: const ValueKey('add_timetable_slot_button'),
+                        onPressed: isOnline
+                            ? () => _openAddEditDialog(
+                                  config: config,
+                                  presetClassId:
+                                      activeMode == TimetableViewMode.byClass
+                                          ? _selectedClassId
+                                          : null,
+                                  presetTeacherId:
+                                      activeMode == TimetableViewMode.byTeacher
+                                          ? _selectedTeacherId
+                                          : (activeMode ==
+                                                  TimetableViewMode.mySchedule
+                                              ? config.linkedTeacher?.id
+                                              : null),
+                                  presetRoomName:
+                                      activeMode == TimetableViewMode.room
+                                          ? _selectedRoomName
+                                          : null,
+                                  presetDayOfWeek: _days[_selectedDayIndex],
+                                )
                             : null,
-                        presetTeacherId:
-                            activeMode == TimetableViewMode.byTeacher
-                                ? _selectedTeacherId
-                                : (activeMode == TimetableViewMode.mySchedule
-                                    ? config.linkedTeacher?.id
-                                    : null),
-                        presetRoomName: activeMode == TimetableViewMode.room
-                            ? _selectedRoomName
-                            : null,
-                        presetDayOfWeek: _days[_selectedDayIndex],
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add Slot'),
                       ),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add Slot'),
                     ),
                 ],
               ),

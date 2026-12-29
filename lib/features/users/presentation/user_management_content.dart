@@ -19,6 +19,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
@@ -1156,13 +1157,17 @@ class _UserManagementContentState extends State<UserManagementContent> {
                     PermissionGuard(
                       permission: PermissionCodes.userCreate,
                       fallback: const SizedBox.shrink(),
-                      child: FilledButton.icon(
-                        onPressed: () => _showCreateUserDialog(
-                          context,
-                          canManageRoles: canManageRoles,
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => FilledButton.icon(
+                          onPressed: isOnline
+                              ? () => _showCreateUserDialog(
+                                    context,
+                                    canManageRoles: canManageRoles,
+                                  )
+                              : null,
+                          icon: const Icon(Icons.person_add_rounded),
+                          label: const Text('Create User'),
                         ),
-                        icon: const Icon(Icons.person_add_rounded),
-                        label: const Text('Create User'),
                       ),
                     ),
                   ],

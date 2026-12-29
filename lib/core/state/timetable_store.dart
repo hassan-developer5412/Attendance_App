@@ -186,13 +186,27 @@ class TimetableStore extends ChangeNotifier {
     }
   }
 
+  bool _slotsEqual(List<TimetableSlot> a, List<TimetableSlot> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].toMap(), b[i].toMap())) return false;
+    }
+    return true;
+  }
+
   /// Loads all non-deleted timetable slots from the local database.
-  Future<void> init() async {
+  ///
+  /// When [silent] is `true`, only calls [notifyListeners] if the loaded slots
+  /// actually changed.
+  Future<void> init({bool silent = false}) async {
     final loaded = await _repository.getAll();
+    final changed = !silent || !_slotsEqual(_slots, loaded);
     _slots
       ..clear()
       ..addAll(loaded);
-    notifyListeners();
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   /// Creates a new timetable slot.

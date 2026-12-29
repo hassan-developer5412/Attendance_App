@@ -13,6 +13,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
@@ -248,6 +249,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final prog = _programController.text.trim();
     final finalName = _nameController.text.trim().isNotEmpty
@@ -541,6 +543,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   }
 
   Future<void> _submit() async {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final linkedUser = widget.teacher.userId == null
         ? null
@@ -867,6 +870,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   }
 
   Future<void> _submit() async {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     String? updatedPhotoPath = widget.student.photoPath;
     final linkedUser = widget.student.userId == null
@@ -1125,6 +1129,7 @@ class _PromoteStudentDialogState extends State<PromoteStudentDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     final selectedClass = widget.classes
         .where((c) => c.id == _selectedClassId)
         .firstOrNull;
@@ -1273,6 +1278,7 @@ class _AddAcademicSessionDialogState extends State<AddAcademicSessionDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop(
       AddAcademicSessionResult(
@@ -1363,6 +1369,7 @@ class _AddDepartmentDialogState extends State<AddDepartmentDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop(
       AddDepartmentResult(
@@ -1490,6 +1497,7 @@ class _EditDepartmentDialogState extends State<EditDepartmentDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop(
       EditDepartmentResult(
@@ -1615,6 +1623,7 @@ class _EditAcademicSessionDialogState extends State<EditAcademicSessionDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
     Navigator.of(context).pop(
       EditAcademicSessionResult(

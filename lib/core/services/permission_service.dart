@@ -141,37 +141,42 @@ class PermissionService {
     _userDepartments.clear();
     _suspendedUserIds.clear();
     currentUserId = null;
-    _syncBypassActive = false;
+    _syncBypassDepth = 0;
   }
 
   // -----------------------------------------------------------------------
   // Sync bypass (SyncService only)
   // -----------------------------------------------------------------------
 
-  /// `true` only while [SyncService] is applying a remote RBAC pull inside
-  /// [withSyncBypass]. While set, RBAC write guards ([canManageRoles]) do not
-  /// reject the sync writer: Supabase is the source of truth for RBAC data,
-  /// so a teacher/student device may still persist remotely-pulled roles,
-  /// permissions and assignments even though the logged-in device user
-  /// lacks admin write permissions.
+  /// Re-entrant depth counter incremented while [SyncService] is applying a
+  /// remote RBAC pull inside [withSyncBypass]. While `>= 1`, RBAC write guards
+  /// ([canManageRoles]) do not reject the sync writer: Supabase is the source
+  /// of truth for RBAC data, so a teacher/student device may still persist
+  /// remotely-pulled roles, permissions and assignments even though the
+  /// logged-in device user lacks admin write permissions.
   ///
-  /// Normal app code cannot lower the write guards through this API, and the
-  /// flag is always reset in a `finally` block, so ordinary writes remain
-  /// strictly fail-closed.
-  bool _syncBypassActive = false;
+  /// Using a depth counter (instead of a single boolean) ensures concurrent
+  /// `Future.wait` table pulls in `pullTier` keep the bypass active until the
+  /// **last** caller exits. Normal app code cannot lower the write guards
+  /// through this API, and each entry is always balanced in a `finally` block
+  /// (clamped at `>= 0`), so ordinary writes remain strictly fail-closed.
+  int _syncBypassDepth = 0;
 
   /// Whether a sync-bypass run is currently in progress (read-only).
-  bool get isSyncBypassActive => _syncBypassActive;
+  bool get isSyncBypassActive => _syncBypassDepth >= 1;
 
-  /// Runs [action] with the sync-bypass flag held and **always** resets it in
-  /// a `finally` block, even if [action] throws. Only [SyncService] may call
-  /// this, and only while pulling/upserting remote RBAC tables.
+  /// Runs [action] with the sync-bypass depth incremented and **always**
+  /// decrements it in a `finally` block (clamped at `>= 0`), even if [action]
+  /// throws. Only [SyncService] may call this, and only while pulling/upserting
+  /// remote RBAC tables.
   Future<T> withSyncBypass<T>(Future<T> Function() action) async {
-    _syncBypassActive = true;
+    _syncBypassDepth++;
     try {
       return await action();
     } finally {
-      _syncBypassActive = false;
+      if (_syncBypassDepth > 0) {
+        _syncBypassDepth--;
+      }
     }
   }
 
@@ -403,9 +408,9 @@ class PermissionService {
     // Trusted sync writer: remote RBAC pulls are persisted even when the
     // logged-in device user is a teacher or student without admin write
     // permissions — Supabase is the source of truth for RBAC data. Outside of
-    // a sync cycle [_syncBypassActive] is false and the fail-closed evaluation
+    // a sync cycle [isSyncBypassActive] is false and the fail-closed evaluation
     // below applies.
-    if (_syncBypassActive) return true;
+    if (isSyncBypassActive) return true;
 
     final roleIds = _userRoles[uid];
     if (roleIds == null || roleIds.isEmpty) return false;

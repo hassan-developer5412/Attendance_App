@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 /// Result returned by [NoticeFormDialog.showPublishDialog].
@@ -91,6 +92,7 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
   }
 
   void _submit() {
+    if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     final attachmentUrl = _attachmentController.text.trim();

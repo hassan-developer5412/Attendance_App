@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/migration_helpers.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -191,6 +192,7 @@ class LeaveRepository {
   Future<LeaveRequest> insert(LeaveRequest request, {
     String? requestingUserId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final uid = _effectiveUserId(requestingUserId: requestingUserId);
     if (uid == null) {
       // Fail-closed: submission requires an authenticated user. leave.view is
@@ -255,6 +257,7 @@ class LeaveRepository {
     String? requestingUserId,
     String? departmentId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final currentUserId = _effectiveUserId(requestingUserId: requestingUserId);
 
     if (currentUserId == null ||
@@ -315,6 +318,7 @@ class LeaveRepository {
     String? requestingUserId,
     String? departmentId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final uid = _effectiveUserId(requestingUserId: requestingUserId);
     if (uid == null) {
       throw PermissionDeniedException(

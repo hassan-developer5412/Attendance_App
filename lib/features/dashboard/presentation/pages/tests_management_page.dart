@@ -22,6 +22,7 @@ import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/syllabus_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/test_results_entry_page.dart';
@@ -937,11 +938,13 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                 final scheduleTestButton = PermissionGuard(
                   permission: PermissionCodes.testManage,
                   fallback: const SizedBox.shrink(),
-                  child: FilledButton.icon(
-                    key: const ValueKey('tests_page_schedule_button'),
-                    onPressed: _openCreateDialog,
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Schedule Test'),
+                  child: OnlineActionGuard.builder(
+                    builder: (context, isOnline) => FilledButton.icon(
+                      key: const ValueKey('tests_page_schedule_button'),
+                      onPressed: isOnline ? _openCreateDialog : null,
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Schedule Test'),
+                    ),
                   ),
                 );
 

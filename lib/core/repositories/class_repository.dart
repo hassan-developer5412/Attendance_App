@@ -1,4 +1,5 @@
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -80,6 +81,7 @@ class ClassRepository {
     String? className,
     String currentYear = '',
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireClassManage(departmentId: departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -114,6 +116,7 @@ class ClassRepository {
   }
 
   Future<void> update(SchoolClass schoolClass) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireClassManage(departmentId: schoolClass.departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -141,6 +144,7 @@ class ClassRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final deptRow = await db.query(
       'classes',

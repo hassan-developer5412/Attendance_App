@@ -8,6 +8,7 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/features/rbac/presentation/create_custom_role_dialog.dart';
 
 /// Filter options for the permission editor list.
@@ -467,21 +468,25 @@ class _RoleManagementScreenState extends State<RoleManagementScreen> {
       appBar: AppBar(
         title: const Text('Role & Permission Management'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: 'Create custom role',
-            onPressed: () async {
-              final result = await showDialog<bool>(
-                context: context,
-                builder: (_) => CreateCustomRoleDialog(
-                  roleRepository: _roleRepository,
-                  rbacStore: rbac,
-                ),
-              );
-              if (result == true) {
-                _loadData();
-              }
-            },
+          OnlineActionGuard.builder(
+            builder: (context, isOnline) => IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: 'Create custom role',
+              onPressed: isOnline
+                  ? () async {
+                      final result = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => CreateCustomRoleDialog(
+                          roleRepository: _roleRepository,
+                          rbacStore: rbac,
+                        ),
+                      );
+                      if (result == true) {
+                        _loadData();
+                      }
+                    }
+                  : null,
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -834,15 +839,17 @@ class _RoleCard extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       if (onDelete != null) ...[
-                        IconButton(
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            color: colorScheme.error,
-                            size: 20,
+                        OnlineActionGuard.builder(
+                          builder: (context, isOnline) => IconButton(
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              color: colorScheme.error,
+                              size: 20,
+                            ),
+                            tooltip: 'Delete Role',
+                            onPressed: isOnline ? onDelete : null,
+                            visualDensity: VisualDensity.compact,
                           ),
-                          tooltip: 'Delete Role',
-                          onPressed: onDelete,
-                          visualDensity: VisualDensity.compact,
                         ),
                         const SizedBox(width: 4),
                       ],

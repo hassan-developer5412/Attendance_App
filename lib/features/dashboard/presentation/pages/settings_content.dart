@@ -14,6 +14,7 @@ import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/profile_avatar.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
@@ -556,11 +557,15 @@ class _SettingsContentState extends State<SettingsContent> {
                           ),
                         ),
                         actions: [
-                          TextButton.icon(
-                            onPressed: () =>
-                                _showAddAcademicSessionDialog(instituteStore),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('Add Session'),
+                          OnlineActionGuard.builder(
+                            builder: (context, isOnline) => TextButton.icon(
+                              onPressed: isOnline
+                                  ? () => _showAddAcademicSessionDialog(
+                                      instituteStore)
+                                  : null,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Add Session'),
+                            ),
                           ),
                         ],
                       ),
@@ -736,11 +741,15 @@ class _SettingsContentState extends State<SettingsContent> {
                           ),
                         ),
                         actions: [
-                          TextButton.icon(
-                            onPressed: () =>
-                                _showAddDepartmentDialog(instituteStore),
-                            icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('Add Department'),
+                          OnlineActionGuard.builder(
+                            builder: (context, isOnline) => TextButton.icon(
+                              onPressed: isOnline
+                                  ? () =>
+                                      _showAddDepartmentDialog(instituteStore)
+                                  : null,
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Add Department'),
+                            ),
                           ),
                         ],
                       ),

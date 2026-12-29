@@ -8,6 +8,7 @@ import 'package:attendance_app/features/users/presentation/widgets/unified_user_
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Staff directory for teachers with admin add, edit, and delete actions,
@@ -333,32 +334,42 @@ class _TeachersContentState extends State<TeachersContent> {
                     permission: PermissionCodes.teacherEdit,
                     departmentId: teacher.departmentId,
                     fallback: const SizedBox.shrink(),
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.edit_outlined,
-                        color: colorScheme.primary,
+                    child: OnlineActionGuard.builder(
+                      builder: (context, isOnline) => ListTile(
+                        enabled: isOnline,
+                        leading: Icon(
+                          Icons.edit_outlined,
+                          color: colorScheme.primary,
+                        ),
+                        title: const Text('Edit teacher profile'),
+                        onTap: isOnline
+                            ? () {
+                                Navigator.of(ctx).pop();
+                                _showEditDialog(store, teacher);
+                              }
+                            : null,
                       ),
-                      title: const Text('Edit teacher profile'),
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        _showEditDialog(store, teacher);
-                      },
                     ),
                   ),
                   PermissionGuard(
                     permission: PermissionCodes.teacherDelete,
                     departmentId: teacher.departmentId,
                     fallback: const SizedBox.shrink(),
-                    child: ListTile(
-                      leading: Icon(
-                        Icons.delete_outline_rounded,
-                        color: colorScheme.error,
+                    child: OnlineActionGuard.builder(
+                      builder: (context, isOnline) => ListTile(
+                        enabled: isOnline,
+                        leading: Icon(
+                          Icons.delete_outline_rounded,
+                          color: colorScheme.error,
+                        ),
+                        title: const Text('Delete teacher'),
+                        onTap: isOnline
+                            ? () {
+                                Navigator.of(ctx).pop();
+                                _confirmDelete(store, teacher);
+                              }
+                            : null,
                       ),
-                      title: const Text('Delete teacher'),
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        _confirmDelete(store, teacher);
-                      },
                     ),
                   ),
                 ],
@@ -430,10 +441,13 @@ class _TeachersContentState extends State<TeachersContent> {
                   actions: [
                     PermissionGuard(
                       permission: PermissionCodes.teacherCreate,
-                      child: FilledButton.icon(
-                        onPressed: () => _showAddDialog(store),
-                        icon: const Icon(Icons.add_rounded),
-                        label: const Text('Add teacher'),
+                      child: OnlineActionGuard.builder(
+                        builder: (context, isOnline) => FilledButton.icon(
+                          onPressed:
+                              isOnline ? () => _showAddDialog(store) : null,
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Add teacher'),
+                        ),
                       ),
                     ),
                   ],

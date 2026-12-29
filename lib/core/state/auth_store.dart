@@ -666,7 +666,7 @@ class AuthStore extends ChangeNotifier {
         final rbacReloadSw = Stopwatch()..start();
         try {
           await _rbacStore
-              ?.loadForUser(user.id, fallbackRole: user.role)
+              ?.loadForUser(user.id, fallbackRole: user.role, silent: true)
               .timeout(const Duration(seconds: 10));
         } catch (e) {
           debugPrint('Post-bootstrap RBAC reload error: $e');
@@ -1231,6 +1231,7 @@ class AuthStore extends ChangeNotifier {
     _isHydrating = false;
     _rbacStore?.clear();
     PermissionService.instance.reset();
+    SyncService.instance.resetCursorCache();
     if (clearSecure) {
       await _clearSecureSessionKeys();
     } else {
@@ -1470,6 +1471,7 @@ class AuthStore extends ChangeNotifier {
   Future<void> _adoptInstituteId(String instituteId) async {
     if (instituteId == SupabaseConfig.instituteId) return;
     SupabaseConfig.instituteId = instituteId;
+    SyncService.instance.resetCursorCache();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(AppConstants.prefInstituteId, instituteId);
   }

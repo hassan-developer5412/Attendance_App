@@ -176,7 +176,18 @@ class AttendanceStore extends ChangeNotifier {
 
   /// Clears the in-memory attendance session state so the UI re-fetches from
   /// SQLite on next access. Called when Supabase pulls new data into SQLite.
-  Future<void> reload() async {
+  ///
+  /// When [silent] is `true`, skips [notifyListeners] if there was no loaded
+  /// session state to clear.
+  Future<void> reload({bool silent = false}) async {
+    final hadState =
+        _records.isNotEmpty ||
+        _currentSessionId != null ||
+        _isSessionLoaded ||
+        _isPreviouslySaved ||
+        _isSessionLocked ||
+        _sessionRemarks.isNotEmpty ||
+        _draftStatuses.isNotEmpty;
     _records = [];
     _currentSessionId = null;
     _isSessionLoaded = false;
@@ -184,7 +195,9 @@ class AttendanceStore extends ChangeNotifier {
     _isSessionLocked = false;
     _sessionRemarks = '';
     _draftStatuses.clear();
-    notifyListeners();
+    if (!silent || hadState) {
+      notifyListeners();
+    }
   }
 
   /// Inserts or updates an attendance record (upsert on student_id + date).

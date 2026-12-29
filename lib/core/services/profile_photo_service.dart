@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 
 /// Result returned by [ProfilePhotoService] upload / remove operations.
@@ -246,6 +247,14 @@ class ProfilePhotoService with ChangeNotifier {
     required Uint8List rawBytes,
     String? instituteId,
   }) {
+    if (!SyncService.instance.isOnline) {
+      return Future.value(
+        const PhotoUploadResult(
+          success: false,
+          warning: OfflineWriteException.defaultMessage,
+        ),
+      );
+    }
     final resolvedInstituteId =
         (instituteId != null && instituteId.trim().isNotEmpty)
         ? instituteId.trim()
@@ -271,6 +280,14 @@ class ProfilePhotoService with ChangeNotifier {
     required Uint8List rawBytes,
     String? instituteId,
   }) {
+    if (!SyncService.instance.isOnline) {
+      return Future.value(
+        const PhotoUploadResult(
+          success: false,
+          warning: OfflineWriteException.defaultMessage,
+        ),
+      );
+    }
     final resolvedInstituteId =
         (instituteId != null && instituteId.trim().isNotEmpty)
         ? instituteId.trim()
@@ -294,14 +311,34 @@ class ProfilePhotoService with ChangeNotifier {
   Future<PhotoUploadResult> removeUserPhoto({
     required String userId,
     String? photoPath,
-  }) => _removePhoto(table: 'users', id: userId, photoPath: photoPath);
+  }) {
+    if (!SyncService.instance.isOnline) {
+      return Future.value(
+        const PhotoUploadResult(
+          success: false,
+          warning: OfflineWriteException.defaultMessage,
+        ),
+      );
+    }
+    return _removePhoto(table: 'users', id: userId, photoPath: photoPath);
+  }
 
   /// Removes a student's photo from Storage (best-effort), clears
   /// `students.photo_path`, evicts the cache, and notifies avatars.
   Future<PhotoUploadResult> removeStudentPhoto({
     required String studentId,
     String? photoPath,
-  }) => _removePhoto(table: 'students', id: studentId, photoPath: photoPath);
+  }) {
+    if (!SyncService.instance.isOnline) {
+      return Future.value(
+        const PhotoUploadResult(
+          success: false,
+          warning: OfflineWriteException.defaultMessage,
+        ),
+      );
+    }
+    return _removePhoto(table: 'students', id: studentId, photoPath: photoPath);
+  }
 
   /// Evicts [photoPath] (or all entries if null) from memory and disk caches.
   Future<void> clearCache({String? photoPath}) async {

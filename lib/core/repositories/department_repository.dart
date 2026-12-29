@@ -1,4 +1,5 @@
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/department.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -64,6 +65,7 @@ class DepartmentRepository {
   }
 
   Future<Department> insert(Department department) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     await db.insert('departments', department.toMap());
@@ -76,6 +78,7 @@ class DepartmentRepository {
   }
 
   Future<void> update(Department department) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     final updated = department.copyWith(
@@ -95,6 +98,7 @@ class DepartmentRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     await db.update(
       'departments',
@@ -110,6 +114,7 @@ class DepartmentRepository {
   }
 
   Future<void> restore(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     await db.update(
       'departments',

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 
 /// Dialog shown when Admin/Principal chooses to create a new custom role.
@@ -78,6 +79,7 @@ class _CreateCustomRoleDialogState extends State<CreateCustomRoleDialog> {
         ),
         FilledButton(
           onPressed: () async {
+            if (!OnlineActionGuard.ensureOnline(context)) return;
             final name = _nameController.text.trim();
             final code = _codeController.text.trim().toLowerCase();
             final description = _descriptionController.text.trim();

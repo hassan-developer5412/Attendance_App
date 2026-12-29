@@ -2,6 +2,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -97,6 +98,7 @@ class SubjectRepository {
     double contactHours = 0,
     String? teacherId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireClassManage(departmentId: departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -136,6 +138,7 @@ class SubjectRepository {
   }
 
   Future<void> update(Subject subject, {DatabaseExecutor? executor}) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireClassManage(departmentId: subject.departmentId);
     final db = executor ?? await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -168,6 +171,7 @@ class SubjectRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final deptRow = await db.query(
       'subjects',

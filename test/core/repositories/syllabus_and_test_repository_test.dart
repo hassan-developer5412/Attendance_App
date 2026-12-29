@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -13,6 +14,7 @@ import 'package:attendance_app/core/models/subject_outline_models.dart';
 import 'package:attendance_app/core/repositories/scheduled_test_repository.dart';
 import 'package:attendance_app/core/repositories/syllabus_repository.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 
@@ -29,6 +31,27 @@ void main() {
   });
 
   setUp(() async {
+    final onlineConnectivity = ConnectivityService.forTesting(
+      checkConnectivity: () async => <ConnectivityResult>[
+        ConnectivityResult.wifi,
+      ],
+      onConnectivityChanged: const Stream<List<ConnectivityResult>>.empty(),
+      reachabilityProbe: () async => true,
+      debounceDuration: Duration.zero,
+    );
+    await onlineConnectivity.start();
+    SyncService.instance.setConnectivityServiceForTesting(
+      onlineConnectivity,
+      bypassEnabledCheck: true,
+    );
+    addTearDown(() {
+      onlineConnectivity.dispose();
+      SyncService.instance.setConnectivityServiceForTesting(
+        ConnectivityService.instance,
+        bypassEnabledCheck: false,
+      );
+    });
+
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await db.execute('PRAGMA foreign_keys = ON;');
     await FreshDatabaseCreator.createAndSeed(db);

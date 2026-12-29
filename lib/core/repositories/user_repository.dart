@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -190,6 +191,7 @@ class UserRepository {
   /// default-password flag, records the change timestamp, and flags the row
   /// for sync.
   Future<void> updatePassword(String userId, String newPassword) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
@@ -293,6 +295,7 @@ class UserRepository {
     required String displayName,
     required String email,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserEdit();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -311,6 +314,7 @@ class UserRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -350,6 +354,7 @@ class UserRepository {
     bool createStudentRecord = false,
     String? linkedTeacherId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserCreate();
     final db = await _dbHelper.database;
     final id = UuidUtils.generate();
@@ -529,6 +534,7 @@ class UserRepository {
     required bool suspend,
     String? reason,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -553,6 +559,7 @@ class UserRepository {
   /// [userId]. This does **not** touch `user_roles`, so multi-role assignments
   /// are preserved. Use this for the "Edit User" legacy role column sync.
   Future<void> updateLegacyRoleColumn(String userId, UserRole newRole) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -587,6 +594,7 @@ class UserRepository {
     String? departmentId,
     String? classId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
 

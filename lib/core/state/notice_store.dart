@@ -64,15 +64,29 @@ class NoticeStore extends ChangeNotifier {
   // Lifecycle
   // ---------------------------------------------------------------------------
 
+  bool _noticesEqual(List<Notice> a, List<Notice> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].toMap(), b[i].toMap())) return false;
+    }
+    return true;
+  }
+
   /// Loads all non-deleted notices from SQLite into memory and notifies
-  /// listeners. Called at startup and after every Supabase pull cycle via
+  /// listeners. Called at startup and after Supabase pull cycles via
   /// [SyncService.onPullCompleted].
-  Future<void> init() async {
+  ///
+  /// When [silent] is `true`, only calls [notifyListeners] if the loaded
+  /// notices actually changed.
+  Future<void> init({bool silent = false}) async {
     final loaded = await _repository.getAll();
+    final changed = !silent || !_noticesEqual(_notices, loaded);
     _notices
       ..clear()
       ..addAll(loaded);
-    notifyListeners();
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   // ---------------------------------------------------------------------------

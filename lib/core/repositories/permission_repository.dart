@@ -1,4 +1,5 @@
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -57,6 +58,7 @@ class PermissionRepository {
     required String description,
     String? instituteId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final existing = await getByCode(code);
     if (existing != null) return existing.id;
 
@@ -87,6 +89,7 @@ class PermissionRepository {
   }
 
   Future<void> update(Permission permission) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
@@ -110,6 +113,7 @@ class PermissionRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
@@ -132,6 +136,7 @@ class PermissionRepository {
   ///
   /// Returns the list of permission codes that were removed.
   Future<List<String>> deleteGrantsForRole(String roleId) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = await _dbHelper.database;
     final rows = await db.query(
       'role_permissions',

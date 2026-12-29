@@ -88,17 +88,38 @@ class ScheduledTestStore extends ChangeNotifier {
     }).toList();
   }
 
+  bool _testsEqual(
+    List<ScheduledTestWithTopics> a,
+    List<ScheduledTestWithTopics> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].test.toMap(), b[i].test.toMap()) ||
+          !listEquals(a[i].topicIds, b[i].topicIds) ||
+          !listEquals(a[i].topicTitles, b[i].topicTitles)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// Loads all non-deleted tests and their attached topics from SQLite.
-  Future<void> init() async {
+  ///
+  /// When [silent] is `true`, only calls [notifyListeners] if the loaded tests
+  /// actually changed.
+  Future<void> init({bool silent = false}) async {
     final loaded = await _repository.getAllWithTopics();
+    final changed = !silent || !_testsEqual(_tests, loaded);
     _tests
       ..clear()
       ..addAll(loaded);
-    notifyListeners();
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   /// Alias for [init], used when refreshing after a sync pull.
-  Future<void> reload() => init();
+  Future<void> reload({bool silent = false}) => init(silent: silent);
 
   /// Creates and publishes a new scheduled test with optional [topicIds].
   ///

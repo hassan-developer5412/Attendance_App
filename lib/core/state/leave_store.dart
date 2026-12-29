@@ -103,15 +103,28 @@ class LeaveStore extends ChangeNotifier {
   int get rejectedCount =>
       _requests.where((r) => r.status == LeaveStatus.rejected).length;
 
+  bool _requestsEqual(List<LeaveRequest> a, List<LeaveRequest> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!mapEquals(a[i].toMap(), b[i].toMap())) return false;
+    }
+    return true;
+  }
+
   /// Loads leave requests from the database.
   /// If [studentId] is specified, only that student's records are loaded.
   ///
   /// On failure the previously loaded [_requests] are kept intact (no state
-  /// corruption) and [errorMessage] is set instead.
-  Future<void> loadAll({String? studentId}) async {
+  /// corruption) and [errorMessage] is set instead. When [silent] is `true`,
+  /// only calls [notifyListeners] if the loaded requests or error changed.
+  Future<void> loadAll({String? studentId, bool silent = false}) async {
+    final prevError = _errorMessage;
     _clearError();
+    var changed = false;
     try {
-      _requests = await _repository.getAll(studentId: studentId);
+      final loaded = await _repository.getAll(studentId: studentId);
+      changed = !silent || !_requestsEqual(_requests, loaded);
+      _requests = loaded;
     } on PermissionDeniedException catch (e) {
       _setError(e);
     } catch (e, s) {
@@ -119,7 +132,9 @@ class LeaveStore extends ChangeNotifier {
       debugPrint('LeaveStore.loadAll failed: $e');
       debugPrintStack(stackTrace: s);
     }
-    notifyListeners();
+    if (!silent || changed || _errorMessage != prevError) {
+      notifyListeners();
+    }
   }
 
   /// Loads leave requests for a single student.

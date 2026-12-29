@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postgrest/postgrest.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -6,6 +8,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v17.dart';
 import 'package:attendance_app/core/models/attendance_session.dart';
 import 'package:attendance_app/core/models/lab_inventory.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
@@ -35,11 +38,15 @@ void main() {
     db = await databaseFactory.openDatabase(inMemoryDatabasePath);
     await FreshDatabaseCreator.createAndSeed(db);
     await SchemaMigrationV15.execute(db);
+    await SchemaMigrationV17.execute(db);
     DatabaseHelper.setTestDatabase(db);
     dbHelper = DatabaseHelper.forTesting(db);
   });
 
   tearDown(() async {
+    SyncService.instance.stop();
+    SyncService.instance.clearLocalColumnCacheForTesting();
+    SyncService.instance.resetStatusForTesting();
     PermissionService.instance.reset();
     DatabaseHelper.setTestDatabase(null);
     await db.close();
@@ -1483,4 +1490,546 @@ void main() {
       );
     });
   });
+
+  group('Column cache & periodic sync guards', () {
+    test('getLocalColumnNamesForTesting caches PRAGMA table_info per table', () async {
+      SyncService.instance.clearLocalColumnCacheForTesting();
+      final executor = _PragmaCountingExecutor(db);
+
+      final firstNotices = await SyncService.instance
+          .getLocalColumnNamesForTesting(executor, 'notices');
+      final secondNotices = await SyncService.instance
+          .getLocalColumnNamesForTesting(executor, 'notices');
+      final firstUsers = await SyncService.instance
+          .getLocalColumnNamesForTesting(executor, 'users');
+      final secondUsers = await SyncService.instance
+          .getLocalColumnNamesForTesting(executor, 'users');
+
+      expect(firstNotices, contains('id'));
+      expect(secondNotices, equals(firstNotices));
+      expect(firstUsers, contains('id'));
+      expect(secondUsers, equals(firstUsers));
+      expect(executor.pragmaCallsByTable['notices'], 1);
+      expect(executor.pragmaCallsByTable['users'], 1);
+    });
+
+    test('periodic tick is skipped while a flush or pull is already running', () async {
+      var drainCalls = 0;
+      var pullCalls = 0;
+      final observedStates = <SyncState>[];
+      void listener() => observedStates.add(SyncService.instance.syncState);
+
+      SyncService.instance.resetStatusForTesting(state: SyncState.idle);
+      SyncService.instance.addListener(listener);
+      addTearDown(() => SyncService.instance.removeListener(listener));
+
+      // Guard 1: _flushing == true
+      SyncService.instance.setFlushingForTesting(true);
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async => drainCalls++,
+        pullFn: () async => pullCalls++,
+      );
+      expect(drainCalls, 0);
+      expect(pullCalls, 0);
+      expect(observedStates, isEmpty);
+
+      // Guard 2: _inFlightPull != null
+      SyncService.instance.setFlushingForTesting(false);
+      final pullCompleter = Completer<Set<String>>();
+      SyncService.instance.setInFlightPullForTesting(pullCompleter.future);
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async => drainCalls++,
+        pullFn: () async => pullCalls++,
+      );
+      pullCompleter.complete(const <String>{});
+      expect(drainCalls, 0);
+      expect(pullCalls, 0);
+      expect(observedStates, isEmpty);
+    });
+
+    test('silent 0-row periodic tick stays idle and offline ticks do not bounce through syncing', () async {
+      final observedStates = <SyncState>[];
+      var notifyCount = 0;
+      void listener() {
+        notifyCount++;
+        observedStates.add(SyncService.instance.syncState);
+      }
+
+      SyncService.instance.resetStatusForTesting(state: SyncState.idle);
+      SyncService.instance.addListener(listener);
+      addTearDown(() => SyncService.instance.removeListener(listener));
+
+      // 0-row healthy background poll: never flashes SyncState.syncing.
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async {},
+        pullFn: () async {},
+      );
+      expect(SyncService.instance.syncState, SyncState.idle);
+      expect(observedStates, isNot(contains(SyncState.syncing)));
+      expect(notifyCount, 0);
+
+      // First offline tick: transitions idle -> error in a single notification,
+      // never passing through syncing.
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async => throw StateError('network unreachable'),
+        pullFn: () async {},
+      );
+      expect(SyncService.instance.syncState, SyncState.error);
+      expect(notifyCount, 1);
+      expect(observedStates, [SyncState.error]);
+
+      // Repeated offline tick with same error: stays error with 0 notifications
+      // and never bounces through syncing.
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async => throw StateError('network unreachable'),
+        pullFn: () async {},
+      );
+      expect(SyncService.instance.syncState, SyncState.error);
+      expect(notifyCount, 1);
+      expect(observedStates, [SyncState.error]);
+
+      // Recovery tick: transitions error -> idle in a single notification.
+      await SyncService.instance.runPeriodicTickForTesting(
+        drainFn: () async {},
+        pullFn: () async {},
+      );
+      expect(SyncService.instance.syncState, SyncState.idle);
+      expect(SyncService.instance.lastError, isNull);
+      expect(notifyCount, 2);
+      expect(observedStates, [SyncState.error, SyncState.idle]);
+    });
+  });
+
+  group('Per-table server-driven sync cursors & paginated delta pulls', () {
+    test('SchemaMigrationV17 creates sync_cursors idempotently with composite PK', () async {
+      await SchemaMigrationV17.execute(db);
+
+      final cols = await db.rawQuery("PRAGMA table_info('sync_cursors')");
+      final colNames = cols.map((r) => r['name'] as String).toList();
+      expect(
+        colNames,
+        containsAll(<String>[
+          'institute_id',
+          'table_name',
+          'last_server_updated_at',
+          'last_id',
+        ]),
+      );
+
+      final pkCols = cols
+          .where((r) => (r['pk'] as int? ?? 0) > 0)
+          .toList()
+        ..sort((a, b) => (a['pk'] as int).compareTo(b['pk'] as int));
+      expect(
+        pkCols.map((r) => r['name']).toList(),
+        <String>['institute_id', 'table_name'],
+      );
+    });
+
+    test('all 5 previously excluded tables are in _tablesWithUpdatedAt and keyset filters quote ISO timestamps', () {
+      final tables = SyncService.tablesWithUpdatedAtForTesting;
+      expect(
+        tables,
+        containsAll(<String>[
+          'institutes',
+          'profiles',
+          'role_permissions',
+          'scheduled_test_topics',
+          'user_departments',
+        ]),
+      );
+
+      final singleFilter = SyncService.buildKeysetOrFilterForTesting(
+        table: 'notices',
+        timestamp: '2025-05-01T12:34:56.789012Z',
+        lastId: 'notice-42',
+      );
+      expect(
+        singleFilter,
+        'updated_at.gt."2025-05-01T12:34:56.789012Z",'
+        'and(updated_at.eq."2025-05-01T12:34:56.789012Z",id.gt."notice-42")',
+      );
+
+      final compositeFilter = SyncService.buildKeysetOrFilterForTesting(
+        table: 'role_permissions',
+        timestamp: '2025-05-01T12:34:56.789012Z',
+        lastId: 'role-1:perm-2',
+      );
+      expect(
+        compositeFilter,
+        'updated_at.gt."2025-05-01T12:34:56.789012Z",'
+        'and(updated_at.eq."2025-05-01T12:34:56.789012Z",role_id.gt."role-1"),'
+        'and(updated_at.eq."2025-05-01T12:34:56.789012Z",role_id.eq."role-1",permission_id.gt."perm-2")',
+      );
+    });
+
+    test('a table that throws during pull does not advance its cursor while siblings do', () async {
+      const instituteId = 'inst-cursor-test';
+
+      // Seed an existing cursor for the failing table so we verify it stays untouched.
+      await db.insert('sync_cursors', <String, Object?>{
+        'institute_id': instituteId,
+        'table_name': 'departments',
+        'last_server_updated_at': '2024-01-01T00:00:00.000000Z',
+        'last_id': 'dept-old',
+      });
+
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-a',
+        tiers: <List<String>>[
+          <String>['departments', 'notices'],
+        ],
+        pageSize: 2,
+        pageFetcher: ({
+          required String table,
+          required bool hasUpdatedAt,
+          required SyncCursor? cursor,
+          required int offset,
+          required int pageSize,
+          required List<String> orderColumns,
+        }) async {
+          if (table == 'departments') {
+            throw const PostgrestException(message: 'boom', code: '500');
+          }
+          if (table == 'notices' && offset == 0) {
+            return <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'notice-sibling-1',
+                'institute_id': instituteId,
+                'title': 'Sibling Notice',
+                'body': 'Body',
+                'published_by': 'u1',
+                'is_pinned': false,
+                'is_deleted': false,
+                'created_at': '2024-06-10T08:30:00.000000Z',
+                'updated_at': '2024-06-10T08:30:00.123456Z',
+              },
+            ];
+          }
+          return <Map<String, dynamic>>[];
+        },
+      );
+
+      final deptCursor = await SyncService.instance.getCursorForTesting(
+        'departments',
+        instituteId: instituteId,
+      );
+      expect(deptCursor?.lastServerUpdatedAt, '2024-01-01T00:00:00.000000Z');
+      expect(deptCursor?.lastId, 'dept-old');
+
+      final noticesCursor = await SyncService.instance.getCursorForTesting(
+        'notices',
+        instituteId: instituteId,
+      );
+      expect(noticesCursor?.lastServerUpdatedAt, '2024-06-10T08:30:00.123456Z');
+      expect(noticesCursor?.lastId, 'notice-sibling-1');
+    });
+
+    test('a table that fails on page 2 leaves its cursor untouched', () async {
+      const instituteId = 'inst-page2-fail';
+
+      await db.insert('sync_cursors', <String, Object?>{
+        'institute_id': instituteId,
+        'table_name': 'notices',
+        'last_server_updated_at': '2024-01-01T00:00:00.000000Z',
+        'last_id': 'notice-0',
+      });
+
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-a',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 2,
+        pageFetcher: ({
+          required String table,
+          required bool hasUpdatedAt,
+          required SyncCursor? cursor,
+          required int offset,
+          required int pageSize,
+          required List<String> orderColumns,
+        }) async {
+          if (offset == 0) {
+            return <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'notice-1',
+                'institute_id': instituteId,
+                'title': 'Page 1A',
+                'body': 'Body',
+                'published_by': 'u1',
+                'is_pinned': false,
+                'is_deleted': false,
+                'created_at': '2024-02-01T00:00:00.000000Z',
+                'updated_at': '2024-02-01T00:00:00.000000Z',
+              },
+              <String, dynamic>{
+                'id': 'notice-2',
+                'institute_id': instituteId,
+                'title': 'Page 1B',
+                'body': 'Body',
+                'published_by': 'u1',
+                'is_pinned': false,
+                'is_deleted': false,
+                'created_at': '2024-02-02T00:00:00.000000Z',
+                'updated_at': '2024-02-02T00:00:00.000000Z',
+              },
+            ];
+          }
+          throw StateError('transient error on page 2');
+        },
+      );
+
+      final cursor = await SyncService.instance.getCursorForTesting(
+        'notices',
+        instituteId: instituteId,
+      );
+      expect(cursor?.lastServerUpdatedAt, '2024-01-01T00:00:00.000000Z');
+      expect(cursor?.lastId, 'notice-0');
+    });
+
+    test('pagination fetches multiple batches until < pageSize and stores max server updated_at', () async {
+      const instituteId = 'inst-paginate';
+      final remoteRows = List<Map<String, dynamic>>.generate(5, (i) {
+        final ts = '2024-03-0${i + 1}T10:00:00.00000${i}Z';
+        return <String, dynamic>{
+          'id': 'notice-p$i',
+          'institute_id': instituteId,
+          'title': 'Notice $i',
+          'body': 'Body $i',
+          'published_by': 'u1',
+          'is_pinned': false,
+          'is_deleted': false,
+          'created_at': ts,
+          'updated_at': ts,
+        };
+      });
+
+      final requestedOffsets = <int>[];
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-a',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 2,
+        pageFetcher: ({
+          required String table,
+          required bool hasUpdatedAt,
+          required SyncCursor? cursor,
+          required int offset,
+          required int pageSize,
+          required List<String> orderColumns,
+        }) async {
+          requestedOffsets.add(offset);
+          if (offset >= remoteRows.length) return <Map<String, dynamic>>[];
+          final end = (offset + pageSize).clamp(0, remoteRows.length);
+          return remoteRows.sublist(offset, end);
+        },
+      );
+
+      // 5 rows with pageSize=2 -> offsets 0 (2 rows), 2 (2 rows), 4 (1 row < 2 -> stop).
+      expect(requestedOffsets, <int>[0, 2, 4]);
+
+      final localRows = await db.query('notices');
+      expect(localRows, hasLength(5));
+
+      final cursor = await SyncService.instance.getCursorForTesting(
+        'notices',
+        instituteId: instituteId,
+      );
+      expect(cursor?.lastServerUpdatedAt, '2024-03-05T10:00:00.000004Z');
+      expect(cursor?.lastId, 'notice-p4');
+
+      // Ensure lastSyncedAt reflects the server timestamp, never DateTime.now().
+      expect(
+        SyncService.instance.lastSyncedAt,
+        DateTime.parse('2024-03-05T10:00:00.000004Z').toUtc(),
+      );
+    });
+
+    test('second pull immediately after login with no remote changes fetches 0 rows', () async {
+      const instituteId = 'inst-second-pull';
+      final serverRows = <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'n-1',
+          'institute_id': instituteId,
+          'title': 'One',
+          'body': 'Body 1',
+          'published_by': 'u1',
+          'is_pinned': false,
+          'is_deleted': false,
+          'created_at': '2025-01-10T09:00:00.000000Z',
+          'updated_at': '2025-01-10T09:00:00.000000Z',
+        },
+        <String, dynamic>{
+          'id': 'n-2',
+          'institute_id': instituteId,
+          'title': 'Two',
+          'body': 'Body 2',
+          'published_by': 'u1',
+          'is_pinned': false,
+          'is_deleted': false,
+          'created_at': '2025-01-10T09:00:00.000000Z',
+          'updated_at': '2025-01-10T09:00:00.000000Z',
+        },
+      ];
+
+      var fetchedOnCurrentPull = 0;
+      Future<List<Map<String, dynamic>>> fakeServer({
+        required String table,
+        required bool hasUpdatedAt,
+        required SyncCursor? cursor,
+        required int offset,
+        required int pageSize,
+        required List<String> orderColumns,
+      }) async {
+        final filtered = serverRows.where((row) {
+          if (cursor == null || cursor.isEmpty) return true;
+          final tsCmp = DateTime.parse(row['updated_at'] as String)
+              .toUtc()
+              .compareTo(
+                DateTime.parse(cursor.lastServerUpdatedAt!).toUtc(),
+              );
+          if (tsCmp > 0) return true;
+          if (tsCmp < 0) return false;
+          return (row['id'] as String).compareTo(cursor.lastId ?? '') > 0;
+        }).toList()
+          ..sort((a, b) {
+            final cmp = (a['updated_at'] as String).compareTo(
+              b['updated_at'] as String,
+            );
+            if (cmp != 0) return cmp;
+            return (a['id'] as String).compareTo(b['id'] as String);
+          });
+
+        if (offset >= filtered.length) return <Map<String, dynamic>>[];
+        final end = (offset + pageSize).clamp(0, filtered.length);
+        final batch = filtered.sublist(offset, end);
+        fetchedOnCurrentPull += batch.length;
+        return batch;
+      }
+
+      // First pull (login bootstrap / initial pull).
+      fetchedOnCurrentPull = 0;
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-1',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 500,
+        pageFetcher: fakeServer,
+      );
+      expect(fetchedOnCurrentPull, 2);
+
+      // Second pull immediately after with no remote changes -> 0 rows fetched.
+      fetchedOnCurrentPull = 0;
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-1',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 500,
+        pageFetcher: fakeServer,
+      );
+      expect(fetchedOnCurrentPull, 0);
+
+      // Cursor remains anchored at the last committed server row (n-2).
+      final cursor = await SyncService.instance.getCursorForTesting(
+        'notices',
+        instituteId: instituteId,
+      );
+      expect(cursor?.lastServerUpdatedAt, '2025-01-10T09:00:00.000000Z');
+      expect(cursor?.lastId, 'n-2');
+
+      // Different institute on same device starts with null cursor (never skips older rows).
+      SyncCursor? observedInst2Cursor;
+      await SyncService.instance.pullAllForTesting(
+        instituteId: 'inst-other',
+        userId: 'user-2',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 500,
+        pageFetcher: ({
+          required String table,
+          required bool hasUpdatedAt,
+          required SyncCursor? cursor,
+          required int offset,
+          required int pageSize,
+          required List<String> orderColumns,
+        }) async {
+          observedInst2Cursor = cursor;
+          return <Map<String, dynamic>>[];
+        },
+      );
+      expect(observedInst2Cursor, isNull);
+    });
+
+    test('resetCursorCache clears cached state on logout', () async {
+      const instituteId = 'inst-logout';
+      await SyncService.instance.pullAllForTesting(
+        instituteId: instituteId,
+        userId: 'user-a',
+        tiers: <List<String>>[
+          <String>['notices'],
+        ],
+        pageSize: 500,
+        pageFetcher: ({
+          required String table,
+          required bool hasUpdatedAt,
+          required SyncCursor? cursor,
+          required int offset,
+          required int pageSize,
+          required List<String> orderColumns,
+        }) async => <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'n-logout',
+            'institute_id': instituteId,
+            'title': 'Before Logout',
+            'body': 'Body',
+            'published_by': 'u1',
+            'is_pinned': false,
+            'is_deleted': false,
+            'created_at': '2025-02-01T00:00:00.000000Z',
+            'updated_at': '2025-02-01T00:00:00.000000Z',
+          },
+        ],
+      );
+      expect(SyncService.instance.lastSyncedAt, isNotNull);
+
+      SyncService.instance.resetCursorCache();
+      expect(SyncService.instance.lastSyncedAt, isNull);
+    });
+  });
+}
+
+/// Minimal [DatabaseExecutor] wrapper that counts `PRAGMA table_info(...)` calls.
+class _PragmaCountingExecutor implements DatabaseExecutor {
+  _PragmaCountingExecutor(this._delegate);
+
+  final Database _delegate;
+  final Map<String, int> pragmaCallsByTable = <String, int>{};
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(
+    String sql, [
+    List<Object?>? arguments,
+  ]) {
+    final match = RegExp(r'^PRAGMA table_info\((.+)\)$').firstMatch(sql);
+    if (match != null) {
+      final table = match.group(1)!;
+      pragmaCallsByTable[table] = (pragmaCallsByTable[table] ?? 0) + 1;
+    }
+    return _delegate.rawQuery(sql, arguments);
+  }
+
+  @override
+  Database get database => _delegate;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

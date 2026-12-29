@@ -8,6 +8,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
 /// Leave management page backed by the database.
@@ -96,10 +97,12 @@ class _LeaveContentState extends State<LeaveContent> {
               actions: [
                 PermissionGuard(
                   permission: PermissionCodes.leaveView,
-                  child: FilledButton.icon(
-                    onPressed: _showApplyDialog,
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Apply Leave'),
+                  child: OnlineActionGuard.builder(
+                    builder: (context, isOnline) => FilledButton.icon(
+                      onPressed: isOnline ? _showApplyDialog : null,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Apply Leave'),
+                    ),
                   ),
                 ),
               ],
@@ -297,24 +300,30 @@ class _LeaveContentState extends State<LeaveContent> {
                                   PermissionGuard(
                                     permission: PermissionCodes.leaveApprove,
                                     fallback: const SizedBox.shrink(),
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
-                                      children: [
-                                        OutlinedButton(
-                                          onPressed: () =>
-                                              _updateStatus(item, LeaveStatus.rejected),
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: Colors.red,
+                                    child: OnlineActionGuard.builder(
+                                      builder: (context, isOnline) => Row(
+                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        children: [
+                                          OutlinedButton(
+                                            onPressed: isOnline
+                                                ? () => _updateStatus(
+                                                    item, LeaveStatus.rejected)
+                                                : null,
+                                            style: OutlinedButton.styleFrom(
+                                              foregroundColor: Colors.red,
+                                            ),
+                                            child: const Text('Reject'),
                                           ),
-                                          child: const Text('Reject'),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        FilledButton(
-                                          onPressed: () =>
-                                              _updateStatus(item, LeaveStatus.approved),
-                                          child: const Text('Approve'),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 8),
+                                          FilledButton(
+                                            onPressed: isOnline
+                                                ? () => _updateStatus(
+                                                    item, LeaveStatus.approved)
+                                                : null,
+                                            child: const Text('Approve'),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],

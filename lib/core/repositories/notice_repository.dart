@@ -1,5 +1,6 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/notice.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -127,6 +128,7 @@ class NoticeRepository {
 
   /// Inserts [notice] into SQLite and queues a Supabase push.
   Future<Notice> insert(Notice notice) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireNoticeManage();
     return _persistNotice(notice);
   }
@@ -135,6 +137,7 @@ class NoticeRepository {
   /// Supabase push. Permitted for users holding [PermissionCodes.noticeManage]
   /// or [PermissionCodes.testManage].
   Future<Notice> insertTestNotice(Notice notice) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireNoticeOrTestManage(departmentId: notice.departmentId);
     return _persistNotice(notice);
   }
@@ -153,6 +156,7 @@ class NoticeRepository {
   /// Updates [notice] in SQLite (stamping a fresh `updated_at` and marking it
   /// `PENDING` sync) and queues a Supabase push.
   Future<void> update(Notice notice) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireNoticeManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -176,6 +180,7 @@ class NoticeRepository {
 
   /// Soft-deletes the notice with [id] and queues a Supabase push.
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireNoticeManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();

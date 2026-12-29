@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -108,6 +109,7 @@ class StudentRepository {
     required String? userId,
     DatabaseExecutor? executor,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final db = executor ?? await _dbHelper.database;
     final studentRows = await db.query(
       'students',
@@ -166,6 +168,7 @@ class StudentRepository {
     required String? newStudentId,
     required String userId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     if (oldStudentId == newStudentId) return;
     final db = await _dbHelper.database;
     await db.transaction((txn) async {
@@ -248,6 +251,7 @@ class StudentRepository {
     String currentYear = '1st Year',
     String status = 'ACTIVE',
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentCreate(departmentId: departmentId);
 
     final db = await _dbHelper.database;
@@ -289,6 +293,7 @@ class StudentRepository {
   }
 
   Future<void> update(Student student) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentEdit(departmentId: student.departmentId);
 
     final db = await _dbHelper.database;
@@ -323,6 +328,7 @@ class StudentRepository {
   }
 
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     final student = await getById(id);
     _requireStudentDelete(departmentId: student?.departmentId);
 

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -12,9 +13,11 @@ import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 /// Thrown when a test operation requires Supabase connectivity but the device
 /// is offline or Supabase is not ready.
-class TestOfflineException implements Exception {
-  final String message;
-  const TestOfflineException(this.message);
+class TestOfflineException extends OfflineWriteException {
+  const TestOfflineException([
+    super.message = OfflineWriteException.defaultMessage,
+  ]);
+
   @override
   String toString() => 'TestOfflineException: $message';
 }
@@ -47,7 +50,8 @@ class ScheduledTestRepository {
       await _ensureOnline();
       return;
     }
-    if (!SyncService.instance.isEnabled ||
+    if (!SyncService.instance.isOnline ||
+        !SyncService.instance.isEnabled ||
         SyncService.instance.syncState == SyncState.offline) {
       throw const TestOfflineException(
         'Cannot create, reschedule, or cancel tests while offline. '

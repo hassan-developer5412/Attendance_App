@@ -1,5 +1,6 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
@@ -117,6 +118,7 @@ class RoleRepository {
     bool isInstituteWide = false,
     String instituteId = AppConstants.defaultInstituteId,
   }) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = await _dbHelper.database;
     final id = UuidUtils.generate();
@@ -162,6 +164,7 @@ class RoleRepository {
 
   /// Updates an existing role's details.
   Future<void> update(Role role) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -216,6 +219,7 @@ class RoleRepository {
   ///    [PermissionService] cache, and enqueues the delete operations into
   ///    [SyncQueueRepository] for Supabase sync.
   Future<void> deleteRole(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final role = await _validateDeletable(id);
 
@@ -265,6 +269,7 @@ class RoleRepository {
 
   /// Soft deletes a role by [id].
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     await _validateDeletable(id);
     final db = await _dbHelper.database;
@@ -310,6 +315,7 @@ class RoleRepository {
 
   /// Grants [permissionCode] to [roleId] and mirrors to cache.
   Future<void> grantPermission(String roleId, String permissionCode) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -328,6 +334,7 @@ class RoleRepository {
 
   /// Revokes [permissionCode] from [roleId] and mirrors to cache.
   Future<void> revokePermission(String roleId, String permissionCode) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = await _dbHelper.database;
 
@@ -345,6 +352,7 @@ class RoleRepository {
     String roleId,
     Iterable<String> permissionCodes,
   ) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();

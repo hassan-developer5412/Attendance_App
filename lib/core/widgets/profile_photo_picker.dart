@@ -6,6 +6,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_avatar.dart';
 
 /// Returns `true` strictly when the active user holds `admin` or `super_admin`.
@@ -106,33 +107,37 @@ class ProfilePhotoPicker extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 4,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: isBusy ? null : onPick,
-                      icon: Icon(
-                        _hasEffectivePhoto
-                            ? Icons.photo_camera_outlined
-                            : Icons.add_a_photo_outlined,
-                        size: 16,
-                      ),
-                      label: Text(_hasEffectivePhoto ? 'Replace' : 'Upload'),
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                    OnlineActionGuard.builder(
+                      builder: (context, isOnline) => OutlinedButton.icon(
+                        onPressed: (isBusy || !isOnline) ? null : onPick,
+                        icon: Icon(
+                          _hasEffectivePhoto
+                              ? Icons.photo_camera_outlined
+                              : Icons.add_a_photo_outlined,
+                          size: 16,
+                        ),
+                        label: Text(_hasEffectivePhoto ? 'Replace' : 'Upload'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
                       ),
                     ),
                     if (_hasEffectivePhoto)
-                      TextButton.icon(
-                        onPressed: isBusy ? null : onRemove,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 16,
-                          color: colorScheme.error,
-                        ),
-                        label: Text(
-                          'Remove',
-                          style: TextStyle(color: colorScheme.error),
-                        ),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
+                      OnlineActionGuard.builder(
+                        builder: (context, isOnline) => TextButton.icon(
+                          onPressed: (isBusy || !isOnline) ? null : onRemove,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 16,
+                            color: colorScheme.error,
+                          ),
+                          label: Text(
+                            'Remove',
+                            style: TextStyle(color: colorScheme.error),
+                          ),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
                         ),
                       ),
                   ],

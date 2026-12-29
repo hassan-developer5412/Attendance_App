@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 // ignore: depend_on_referenced_packages
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cross_file/cross_file.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
@@ -48,6 +50,29 @@ void main() {
   tearDownAll(() async {
     DatabaseHelper.setTestDatabase(null);
     await sharedDb.close();
+  });
+
+  setUp(() async {
+    final onlineConnectivity = ConnectivityService.forTesting(
+      checkConnectivity: () async => <ConnectivityResult>[
+        ConnectivityResult.wifi,
+      ],
+      onConnectivityChanged: const Stream<List<ConnectivityResult>>.empty(),
+      reachabilityProbe: () async => true,
+      debounceDuration: Duration.zero,
+    );
+    await onlineConnectivity.start();
+    SyncService.instance.setConnectivityServiceForTesting(
+      onlineConnectivity,
+      bypassEnabledCheck: true,
+    );
+    addTearDown(() {
+      onlineConnectivity.dispose();
+      SyncService.instance.setConnectivityServiceForTesting(
+        ConnectivityService.instance,
+        bypassEnabledCheck: false,
+      );
+    });
   });
 
   group('LeaveRepository Student Filtering', () {
@@ -150,25 +175,38 @@ void main() {
   });
 
   group('SyncService Supabase Storage & Offline Queuing', () {
-    test('uploadAttachment gracefully enqueues to sync_queue when offline', () async {
+    test('uploadAttachment throws OfflineWriteException when offline without queuing', () async {
+      final offlineConnectivity = ConnectivityService.forTesting(
+        checkConnectivity: () async => <ConnectivityResult>[
+          ConnectivityResult.none,
+        ],
+        onConnectivityChanged: const Stream<List<ConnectivityResult>>.empty(),
+        reachabilityProbe: () async => false,
+        debounceDuration: Duration.zero,
+      );
+      await offlineConnectivity.start();
+      SyncService.instance.setConnectivityServiceForTesting(
+        offlineConnectivity,
+        bypassEnabledCheck: true,
+      );
+      addTearDown(offlineConnectivity.dispose);
+
       final syncQueueRepo = SyncQueueRepository(dbHelper: dbHelper);
       final dummyBytes = utf8.encode('Sample medical certificate content');
 
-      // Direct call to uploadAttachment without cloud credentials queues it offline
-      final uri = await SyncService.instance.uploadAttachment(
-        fileName: 'doctor_note_2026.pdf',
-        bytes: dummyBytes,
-        bucket: 'leave-attachments',
+      await expectLater(
+        SyncService.instance.uploadAttachment(
+          fileName: 'doctor_note_2026.pdf',
+          bytes: dummyBytes,
+          bucket: 'leave-attachments',
+        ),
+        throwsA(isA<Exception>()),
       );
 
-      expect(uri, isNotNull);
-      expect(uri!.startsWith('offline_queued://'), isTrue);
-
-      // Verify that item is placed in sync_queue for background drain
+      // Verify zero non-attendance items enter sync_queue while offline
       final pending = await syncQueueRepo.getPendingItems();
       final queuedStorage = pending.where((i) => i.entityType == 'storage:leave-attachments').toList();
-      expect(queuedStorage.isNotEmpty, isTrue);
-      expect(queuedStorage.first.payload['fileName'], 'doctor_note_2026.pdf');
+      expect(queuedStorage, isEmpty);
     });
   });
 

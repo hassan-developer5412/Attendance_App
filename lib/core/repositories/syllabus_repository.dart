@@ -1,5 +1,6 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/subject_outline_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -58,6 +59,7 @@ class SyllabusRepository {
   }
 
   Future<SubjectChapter> insertChapter(SubjectChapter chapter) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     await db.insert('subject_chapters', chapter.toMap());
@@ -70,6 +72,7 @@ class SyllabusRepository {
   }
 
   Future<void> updateChapter(SubjectChapter chapter) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -92,6 +95,7 @@ class SyllabusRepository {
   }
 
   Future<void> softDeleteChapter(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -268,6 +272,7 @@ class SyllabusRepository {
   }
 
   Future<SubjectTopic> insertTopic(SubjectTopic topic) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     await db.insert('subject_topics', topic.toMap());
@@ -280,6 +285,7 @@ class SyllabusRepository {
   }
 
   Future<void> updateTopic(SubjectTopic topic) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -302,6 +308,7 @@ class SyllabusRepository {
   }
 
   Future<void> softDeleteTopic(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -324,6 +331,7 @@ class SyllabusRepository {
   }
 
   Future<void> setTopicCovered(String topicId, bool covered) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSyllabusManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();

@@ -1,4 +1,5 @@
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/academic_session.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -58,6 +59,7 @@ class AcademicSessionRepository {
   }
 
   Future<AcademicSession> insert(AcademicSession session) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     await db.insert('academic_sessions', session.toMap());
@@ -73,6 +75,7 @@ class AcademicSessionRepository {
   }
 
   Future<void> update(AcademicSession session) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     final updated = session.copyWith(updatedAt: DateTime.now().toUtc());
@@ -94,6 +97,7 @@ class AcademicSessionRepository {
 
   /// Marks [id] as the current session and clears the flag on all others.
   Future<void> setCurrent(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -118,6 +122,7 @@ class AcademicSessionRepository {
 
   /// Soft deletes (archives) a session. Existing records keep referencing it.
   Future<void> softDelete(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     await db.update(
@@ -139,6 +144,7 @@ class AcademicSessionRepository {
   }
 
   Future<void> restore(String id) async {
+    if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireSettingManage();
     final db = await _dbHelper.database;
     await db.update(

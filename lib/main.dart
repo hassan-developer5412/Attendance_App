@@ -121,20 +121,80 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
       };
 
       // When Supabase pulls remote changes into SQLite (via pullAll), reload
-      // every active store from the local database so the UI reflects the
-      // canonical data. Set this before start() so the periodic timer also
-      // triggers store reloads.
-      SyncService.instance.onPullCompleted = () async {
-        await instituteStore.init();
-        await labInventoryStore.init();
-        await noticeStore.init();
-        await timetableStore.init();
-        await syllabusStore.init();
-        await scheduledTestStore.init();
-        await leaveStore.loadAll();
-        await userStore.loadUsers();
-        await rbacStore.refresh();
-        await attendanceStore.reload();
+      // ONLY the stores whose backing tables actually changed, silently so
+      // active views never flash loading spinners or rebuild unnecessarily.
+      SyncService.instance.onPullCompleted = (Set<String> changedTables) async {
+        final tasks = <Future<void>>[];
+
+        const instituteTables = <String>{
+          'departments',
+          'academic_sessions',
+          'classes',
+          'teachers',
+          'students',
+          'parents',
+          'subjects',
+        };
+        const syllabusTables = <String>{
+          'subject_chapters',
+          'subject_topics',
+          'scheduled_tests',
+          'scheduled_test_topics',
+        };
+        const scheduledTestTables = <String>{
+          'scheduled_tests',
+          'scheduled_test_topics',
+          'test_results',
+          'student_test_topic_assessments',
+        };
+        const userTables = <String>{'users', 'profiles'};
+        const rbacTables = <String>{
+          'roles',
+          'permissions',
+          'role_permissions',
+          'user_roles',
+          'user_departments',
+          'users',
+        };
+        const attendanceTables = <String>{
+          'attendance_sessions',
+          'attendance_records',
+        };
+
+        if (changedTables.any(instituteTables.contains)) {
+          tasks.add(instituteStore.init(silent: true));
+        }
+        if (changedTables.contains('lab_inventory')) {
+          tasks.add(labInventoryStore.init(silent: true));
+        }
+        if (changedTables.contains('notices')) {
+          tasks.add(noticeStore.init(silent: true));
+        }
+        if (changedTables.contains('timetable_slots')) {
+          tasks.add(timetableStore.init(silent: true));
+        }
+        if (changedTables.any(syllabusTables.contains)) {
+          tasks.add(syllabusStore.init(silent: true));
+        }
+        if (changedTables.any(scheduledTestTables.contains)) {
+          tasks.add(scheduledTestStore.init(silent: true));
+        }
+        if (changedTables.contains('leave_requests')) {
+          tasks.add(leaveStore.loadAll(silent: true));
+        }
+        if (changedTables.any(userTables.contains)) {
+          tasks.add(userStore.loadUsers(silent: true));
+        }
+        if (changedTables.any(rbacTables.contains)) {
+          tasks.add(rbacStore.refresh());
+        }
+        if (changedTables.any(attendanceTables.contains)) {
+          tasks.add(attendanceStore.reload(silent: true));
+        }
+
+        if (tasks.isNotEmpty) {
+          await Future.wait(tasks);
+        }
       };
 
       if (!mounted) return;

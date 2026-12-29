@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
+import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
 import 'package:attendance_app/core/models/attendance_session.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
@@ -22,6 +22,7 @@ import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/models/sync_queue_item.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
 
@@ -36,7 +37,8 @@ enum SyncState {
   /// A push/pull cycle is in progress.
   syncing,
 
-  /// Supabase is not configured or not initialized (offline-only mode).
+  /// Supabase is not configured, not initialized, or no internet connection
+  /// is available (offline-only mode).
   offline,
 
   /// The last cycle failed; see [SyncService.lastError].
@@ -46,6 +48,49 @@ enum SyncState {
 typedef _SyncRowConverter = FutureOr<Map<String, dynamic>> Function(
   Map<String, dynamic> row,
 );
+
+/// Server-driven delta-pull cursor for a single `(institute_id, table_name)`.
+///
+/// Always stores the exact server-assigned `updated_at` string and matching
+/// tie-breaker key (`id`, or `:`-joined composite PK) from the last row
+/// committed to SQLite — never the local device clock.
+class SyncCursor {
+  const SyncCursor({this.lastServerUpdatedAt, this.lastId});
+
+  final String? lastServerUpdatedAt;
+  final String? lastId;
+
+  bool get isEmpty =>
+      lastServerUpdatedAt == null || lastServerUpdatedAt!.isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SyncCursor &&
+          other.lastServerUpdatedAt == lastServerUpdatedAt &&
+          other.lastId == lastId;
+
+  @override
+  int get hashCode => Object.hash(lastServerUpdatedAt, lastId);
+
+  @override
+  String toString() =>
+      'SyncCursor(lastServerUpdatedAt: $lastServerUpdatedAt, lastId: $lastId)';
+}
+
+/// Fetches a single deterministic page of remote rows for [table].
+///
+/// When [hasUpdatedAt] is `true` and [cursor] is non-empty, returns only rows
+/// strictly after `(cursor.lastServerUpdatedAt, cursor.lastId)`, ordered by
+/// `updated_at ASC, <orderColumns> ASC`, sliced to `[offset, offset + pageSize - 1]`.
+typedef SyncPageFetcher = Future<List<Map<String, dynamic>>> Function({
+  required String table,
+  required bool hasUpdatedAt,
+  required SyncCursor? cursor,
+  required int offset,
+  required int pageSize,
+  required List<String> orderColumns,
+});
 
 /// Pushes local SQLite writes to Supabase and pulls remote changes down.
 /// Supabase is the source of truth; SQLite is the offline cache.
@@ -68,14 +113,21 @@ class SyncService with ChangeNotifier {
   static const int _queueLookupsLimit = 1000;
 
   final SyncQueueRepository _queue = SyncQueueRepository();
+  ConnectivityService _connectivity = ConnectivityService.instance;
+  bool _connectivityListening = false;
+  bool _started = false;
+  bool _wasOnline = SupabaseConfig.isReady && ConnectivityService.instance.isOnline;
+  bool _bypassEnabledForTesting = false;
+  Future<void> Function()? _onReconnectForTesting;
   Timer? _timer;
   bool _flushing = false;
 
   /// Lifecycle state of the sync engine, exposed reactively so the UI can
   /// render a live badge without polling the database.
-  SyncState _state = SupabaseConfig.isReady
-      ? SyncState.idle
-      : SyncState.offline;
+  SyncState _state =
+      (SupabaseConfig.isReady && ConnectivityService.instance.isOnline)
+          ? SyncState.idle
+          : SyncState.offline;
 
   /// Queue rows awaiting push (PENDING, including items in backoff).
   int _pendingCount = 0;
@@ -83,25 +135,44 @@ class SyncService with ChangeNotifier {
   /// Permanently failed (quarantined) queue rows.
   int _failedCount = 0;
 
-  /// Timestamp of the most recent successful pull cycle, persisted locally
-  /// so repeat logins can delta-pull only changed rows.
+  /// Most recent server `updated_at` timestamp observed across committed
+  /// per-table cursors (exposed for [SyncStatusPill]). Never set from
+  /// `DateTime.now()`.
   DateTime? _lastSyncedAt;
 
-  /// Safety overlap subtracted from the cursor to avoid clock-skew misses.
-  /// A 5-second buffer ensures we don't miss rows that were updated between
-  /// the Supabase server clock and the local device clock.
-  static const Duration _safetyOverlap = Duration(seconds: 5);
+  /// Number of rows requested per page during paginated delta pulls.
+  /// Kept below PostgREST's default 1,000-row cap so large tables never
+  /// silently truncate.
+  static const int pullPageSize = 500;
 
-  /// Single SharedPreferences key for the global [`_lastSyncedAt`] watermark.
-  /// Persisted so repeat logins can delta-pull only changed rows instead of
-  /// re-fetching entire tables.
-  static const String _prefsLastSyncedKey = 'last_synced_at';
+  /// In-memory cache of `sync_cursors` rows for the active
+  /// `(_cursorCacheInstituteId, _cursorCacheUserId)` scope.
+  final Map<String, SyncCursor> _cursorCache = <String, SyncCursor>{};
 
-  /// Tables confirmed to have an `updated_at` column (mirrors Supabase schema).
-  /// Tables not in this set (e.g. `institutes`, `profiles`,
-  /// `role_permissions`, `scheduled_test_topics`, `user_departments`) always do
-  /// a full pull because they lack an `updated_at` column.
+  /// Institute scope currently loaded into [_cursorCache].
+  String? _cursorCacheInstituteId;
+
+  /// Authenticated user id currently associated with [_cursorCache].
+  String? _cursorCacheUserId;
+
+  /// Weak reference to the [Database] backing [_cursorCache].
+  WeakReference<Database>? _cursorCacheDb;
+
+  /// Whether [_cursorCache] has been hydrated from SQLite for the active scope.
+  bool _cursorCacheLoaded = false;
+
+  /// Tables confirmed to have a server-maintained `updated_at` column
+  /// (mirrors Supabase schema + `20261230000000_server_updated_at_cursors.sql`).
+  ///
+  /// All 27 pulled tables are included — including the 5 previously excluded
+  /// tables (`institutes`, `profiles`, `role_permissions`,
+  /// `scheduled_test_topics`, `user_departments`).
   static const Set<String> _tablesWithUpdatedAt = <String>{
+    'institutes',
+    'profiles',
+    'role_permissions',
+    'scheduled_test_topics',
+    'user_departments',
     'academic_sessions',
     'roles',
     'permissions',
@@ -126,15 +197,45 @@ class SyncService with ChangeNotifier {
     'student_test_topic_assessments',
   };
 
+  /// Deterministic tie-breaker columns for Supabase tables that have a
+  /// composite primary key and no `id` column. All other tables tie-break on
+  /// `id`.
+  static const Map<String, List<String>> _pullTieBreakerColumns =
+      <String, List<String>>{
+        'role_permissions': <String>['role_id', 'permission_id'],
+        'user_roles': <String>['user_id', 'role_id'],
+        'user_departments': <String>['user_id', 'department_id'],
+      };
+
+  static List<String> _orderColumnsFor(String table) =>
+      _pullTieBreakerColumns[table] ?? const <String>['id'];
+
   /// Error captured during the last failed sync cycle, if any.
   Object? _lastError;
 
   /// Coalesces concurrent count-refresh passes.
   bool _countsRefreshing = false;
 
+  /// Depth counter for batching status notifications within a sync cycle.
+  int _notifyBatchDepth = 0;
+
+  /// Whether any reactive status field changed while batching notifications.
+  bool _notifyPending = false;
+
+  /// Cached column name sets per SQLite table to avoid running
+  /// `PRAGMA table_info($table)` on every row.
+  final Map<String, Set<String>> _localColumnCache = <String, Set<String>>{};
+
+  /// Weak reference to the [Database] instance associated with
+  /// [_localColumnCache] so switching/reopening DBs invalidates stale schemas.
+  WeakReference<Database>? _localColumnCacheDb;
+
   /// In-flight pull cycle, if any. Concurrent callers of [pullAll] await the
   /// same cycle instead of firing duplicate HTTP requests (single-flight).
-  Future<void>? _inFlightPull;
+  Future<Set<String>>? _inFlightPull;
+
+  /// In-flight auth-bootstrap pull cycle, if any.
+  Future<void>? _inFlightBootstrap;
 
   /// Master gate: never touch `Supabase.instance` (it asserts) unless the
   /// app configured credentials AND `Supabase.initialize()` succeeded.
@@ -142,6 +243,15 @@ class SyncService with ChangeNotifier {
 
   /// Public read-only view of whether Supabase is configured and initialized.
   bool get isEnabled => _enabled;
+
+  /// `true` when Supabase is ready AND the device has verified internet
+  /// connectivity (combining `connectivity_plus` and a debounced Supabase
+  /// reachability probe).
+  bool get isOnline =>
+      (_enabled || _bypassEnabledForTesting) && _connectivity.isOnline;
+
+  /// Whether the periodic background pull timer is currently active.
+  bool get isTimerActive => _timer != null;
 
   /// Pushes are only allowed when an authenticated Supabase session exists so
   /// every cloud request carries the signed-in user's JWT (auth.uid()).
@@ -174,10 +284,10 @@ class SyncService with ChangeNotifier {
   /// profile change is picked up on the next drain.
   _TenantContext? _cachedTenantContext;
 
-  /// Callback fired after [pullAll] writes remote changes into SQLite.
-  /// Stores subscribe to this to reload their in-memory state from the local
-  /// database so the UI reflects the canonical (Supabase-synced) data.
-  Future<void> Function()? onPullCompleted;
+  /// Callback fired after [pullAll] actually inserts, updates, or deletes at
+  /// least one row in SQLite. Receives the set of table names that changed so
+  /// stores can selectively reload only the affected datasets.
+  Future<void> Function(Set<String> changedTables)? onPullCompleted;
 
   /// Local primary-key column used to compare-and-set a row as synced.
   static const Map<String, String> _idColumns = <String, String>{
@@ -468,25 +578,84 @@ class SyncService with ChangeNotifier {
   // PUBLIC API
   // ===========================================================================
 
+  /// Tables that are allowed to persist and enqueue writes while offline.
+  static const Set<String> _offlineWritableTables = <String>{
+    'attendance_sessions',
+    'attendance_records',
+  };
+
   /// Fire-and-forget push of the local row identified by
   /// ([idColumn], [idValue]) in [table].
+  ///
+  /// When offline (`!isOnline`), attendance tables (`attendance_sessions`,
+  /// `attendance_records`) are immediately enqueued into `sync_queue` so they
+  /// push parent-first on reconnect. Non-attendance tables are never enqueued
+  /// offline (defense-in-depth alongside repository `OfflineWriteException`
+  /// guards).
   void schedulePush(
     String table, {
     required String idColumn,
     required Object? idValue,
   }) {
+    if (idValue == null) {
+      _log('schedulePush SKIPPED ($table): idValue is null');
+      return;
+    }
+    if (!isOnline) {
+      if (_offlineWritableTables.contains(table)) {
+        _log(
+          'schedulePush OFFLINE ENQUEUE for "$table" ($idColumn=$idValue)',
+        );
+        unawaited(_enqueueLocalRowQuietly(table, idColumn, idValue));
+      } else {
+        _log(
+          'schedulePush BLOCKED OFFLINE for non-attendance table "$table" ($idColumn=$idValue)',
+        );
+      }
+      return;
+    }
     if (!_enabled) {
       _log(
         'schedulePush SKIPPED ($table/$idValue): SupabaseConfig.isReady is FALSE',
       );
       return;
     }
-    if (idValue == null) {
-      _log('schedulePush SKIPPED ($table): idValue is null');
-      return;
-    }
     _log('schedulePush TRIGGERED for table "$table" ($idColumn =$idValue)');
     unawaited(_pushLocalRow(table, idColumn, idValue));
+  }
+
+  /// Reads a local SQLite row by ([idColumn], [idValue]) and enqueues it into
+  /// `sync_queue` without attempting any network call. Used for offline-first
+  /// attendance writes so they are queued immediately and pushed parent-first
+  /// on reconnect.
+  Future<void> _enqueueLocalRowQuietly(
+    String table,
+    String idColumn,
+    Object idValue,
+  ) async {
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final rows = await db.query(
+        table,
+        where: '$idColumn = ?',
+        whereArgs: [idValue],
+      );
+      if (rows.isEmpty) {
+        _log('_enqueueLocalRowQuietly ($table/$idValue): Row not found');
+        return;
+      }
+      final converter = _converters[table];
+      if (converter == null) return;
+      for (final row in rows) {
+        final payload = await converter(Map<String, dynamic>.from(row));
+        await _enqueueQuietly(table, payload);
+      }
+      if (_notifyBatchDepth == 0) {
+        unawaited(_refreshCounts());
+      }
+    } catch (e, s) {
+      _logError('Failed to enqueue local row for $table/$idValue', e, s);
+    }
   }
 
   /// Best-effort deletion of remote rows matching [column] == [value] in [table].
@@ -505,14 +674,17 @@ class SyncService with ChangeNotifier {
   }
 
   /// Uploads an attachment to Supabase Storage.
-  /// If offline or upload fails, gracefully queues the upload into `sync_queue`
-  /// and returns a queued placeholder URI.
+  /// Throws [OfflineWriteException] when offline (`!isOnline`) so no
+  /// non-attendance rows enter `sync_queue`.
   Future<String?> uploadAttachment({
     required String fileName,
     required List<int> bytes,
     String bucket = 'leave-attachments',
     String? contentType,
   }) async {
+    if (!isOnline) {
+      throw const OfflineWriteException();
+    }
     final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
     final storagePath =
         'leaves/${DateTime.now().millisecondsSinceEpoch}_$sanitizedName';
@@ -559,12 +731,16 @@ class SyncService with ChangeNotifier {
   }
 
   /// Enqueues a binary attachment for background upload when connectivity returns.
+  /// Throws [OfflineWriteException] when offline (`!isOnline`).
   Future<void> queueStorageUpload({
     required String bucket,
     required String fileName,
     required List<int> bytes,
     String? contentType,
   }) async {
+    if (!isOnline) {
+      throw const OfflineWriteException();
+    }
     try {
       await _queue.enqueue(
         entityType: 'storage:$bucket',
@@ -584,13 +760,25 @@ class SyncService with ChangeNotifier {
     }
   }
 
-  /// Starts the periodic background flush. Idempotent; no-op when not enabled.
+  /// Starts the periodic background flush. Idempotent; no-op when offline.
   /// Each cycle pushes pending local rows to Supabase (`_drainQueue`) then pulls
   /// remote changes down into SQLite (`pullAll`), making Supabase the source of
   /// truth while SQLite remains the offline cache.
   Future<void> start() async {
-    if (!_enabled) {
+    _started = true;
+    _attachConnectivityListener();
+    await _connectivity.start();
+    _wasOnline = isOnline;
+
+    if (!_enabled && !_bypassEnabledForTesting) {
       _log('start() SKIPPED: SupabaseConfig.isReady is FALSE');
+      _pauseTimer();
+      _setState(SyncState.offline);
+      return;
+    }
+    if (!isOnline) {
+      _log('start() DEFERRED: No internet connectivity');
+      _pauseTimer();
       _setState(SyncState.offline);
       return;
     }
@@ -601,76 +789,465 @@ class SyncService with ChangeNotifier {
     _log(
       'Starting periodic background sync timer (Interval: ${flushInterval.inSeconds}s)',
     );
-    _setState(SyncState.syncing);
-    try {
-      await _drainQueue();
-      await pullAll();
-      if (_state != SyncState.error) _setState(SyncState.idle);
-      unawaited(_refreshCounts());
-    } catch (e, s) {
-      _logError('Initial sync cycle failed', e, s);
-      _setError(e);
-      _setState(SyncState.error);
+    await _runInitialSync();
+    if (_started && isOnline) {
+      _ensureTimerRunning();
     }
-    _timer = Timer.periodic(flushInterval, (_) async {
-      _setState(SyncState.syncing);
-      try {
-        await _drainQueue();
-        await pullAll();
-        if (_state != SyncState.error) _setState(SyncState.idle);
-        unawaited(_refreshCounts());
-      } catch (e, s) {
-        _logError('Background sync cycle failed', e, s);
-        _setError(e);
-        _setState(SyncState.error);
-      }
-    });
   }
 
-  /// Stops the periodic flush (used by tests / shutdown).
-  void stop() {
+  void _attachConnectivityListener() {
+    if (_connectivityListening) return;
+    _connectivity.addListener(_handleConnectivityChanged);
+    _connectivityListening = true;
+  }
+
+  void _detachConnectivityListener() {
+    if (!_connectivityListening) return;
+    _connectivity.removeListener(_handleConnectivityChanged);
+    _connectivityListening = false;
+  }
+
+  void _pauseTimer() {
     if (_timer != null) {
-      _log('Stopping background sync timer');
+      _log('Pausing background sync timer');
       _timer?.cancel();
       _timer = null;
     }
   }
 
-  void _setState(SyncState state) {
-    if (_state == state) return;
-    _state = state;
-    notifyListeners();
+  void _ensureTimerRunning() {
+    if (_timer != null) return;
+    _log(
+      'Resuming periodic background sync timer (Interval: ${flushInterval.inSeconds}s)',
+    );
+    _timer = Timer.periodic(flushInterval, (_) {
+      unawaited(_runPeriodicTick());
+    });
   }
 
-  void _setError(Object? error) {
-    if (_lastError == error) return;
-    _lastError = error;
-    notifyListeners();
+  void _handleConnectivityChanged() {
+    final online = isOnline;
+    final wasOnline = _wasOnline;
+    _wasOnline = online;
+
+    if (!online) {
+      _log('Connectivity lost -> pausing background sync timer');
+      _pauseTimer();
+      _emitStatusUpdate(state: SyncState.offline);
+      return;
+    }
+
+    if (!wasOnline && online) {
+      _log(
+        'Connectivity restored -> resuming timer and flushing offline queue',
+      );
+      if (_started) {
+        _ensureTimerRunning();
+      }
+      if (_state == SyncState.offline) {
+        _emitStatusUpdate(
+          state: SyncState.idle,
+          updateError: true,
+          error: null,
+        );
+      }
+      unawaited(_flushAfterReconnect());
+    }
   }
+
+  Future<void> _flushAfterReconnect() async {
+    final testHook = _onReconnectForTesting;
+    if (testHook != null) {
+      await testHook();
+      return;
+    }
+    if (!_authenticated) {
+      _log('Reconnect flush SKIPPED: no authenticated session');
+      return;
+    }
+    await syncNow();
+  }
+
+  /// Runs the initial sync cycle when [start] is invoked.
+  Future<void> _runInitialSync() async {
+    if (_flushing || _inFlightPull != null || _inFlightBootstrap != null) {
+      _log('Initial sync cycle SKIPPED: cycle already in progress');
+      return;
+    }
+    if (!_authenticated) {
+      _log('Initial sync cycle SKIPPED: no authenticated session');
+      return;
+    }
+    _flushing = true;
+    _cachedTenantContext = null;
+    _emitStatusUpdate(state: SyncState.syncing, updateError: true, error: null);
+    _notifyBatchDepth++;
+    Object? cycleError;
+    try {
+      await _drainQueue();
+      await pullAll();
+    } catch (e, s) {
+      cycleError = e;
+      _logError('Initial sync cycle failed', e, s);
+    } finally {
+      _flushing = false;
+      await _refreshCounts();
+      if (cycleError != null) {
+        _emitStatusUpdate(
+          state: SyncState.error,
+          updateError: true,
+          error: cycleError,
+        );
+      } else if (_state != SyncState.error) {
+        _emitStatusUpdate(state: SyncState.idle);
+      }
+      _notifyBatchDepth--;
+      _flushPendingNotify();
+    }
+  }
+
+  /// Executes a single periodic background sync tick.
+  ///
+  /// Returns early without modifying state if a flush or pull is already
+  /// running so it cannot race with [syncNow] or [pullAll]. Runs silently
+  /// without setting [SyncState.syncing] so 0-row background polls do not
+  /// flash the Sync Pill between green and blue, and offline ticks do not
+  /// bounce between syncing (blue) and error (red).
+  Future<void> _runPeriodicTick({
+    Future<void> Function()? drainFn,
+    Future<void> Function()? pullFn,
+  }) async {
+    if (_flushing || _inFlightPull != null || _inFlightBootstrap != null) {
+      _log('Periodic sync tick SKIPPED: cycle already in progress');
+      return;
+    }
+    if (drainFn == null && pullFn == null) {
+      if (!isOnline) {
+        _pauseTimer();
+        _setState(SyncState.offline);
+        return;
+      }
+      if (!_authenticated) {
+        _log('Periodic sync tick SKIPPED: no authenticated session');
+        return;
+      }
+    }
+    _flushing = true;
+    _cachedTenantContext = null;
+    _notifyBatchDepth++;
+    Object? cycleError;
+    try {
+      await (drainFn ?? _drainQueue)();
+      await (pullFn ?? pullAll)();
+    } catch (e, s) {
+      cycleError = e;
+      _logError('Background sync cycle failed', e, s);
+    } finally {
+      _flushing = false;
+      await _refreshCounts();
+      if (cycleError != null) {
+        final sameError =
+            _state == SyncState.error &&
+            _lastError?.toString() == cycleError.toString();
+        if (!sameError) {
+          _emitStatusUpdate(
+            state: SyncState.error,
+            updateError: true,
+            error: cycleError,
+          );
+        }
+      } else {
+        _emitStatusUpdate(
+          state: SyncState.idle,
+          updateError: true,
+          error: null,
+        );
+      }
+      _notifyBatchDepth--;
+      _flushPendingNotify();
+    }
+  }
+
+  @visibleForTesting
+  Future<void> runPeriodicTickForTesting({
+    Future<void> Function()? drainFn,
+    Future<void> Function()? pullFn,
+  }) => _runPeriodicTick(drainFn: drainFn, pullFn: pullFn);
+
+  @visibleForTesting
+  void setFlushingForTesting(bool value) {
+    _flushing = value;
+  }
+
+  @visibleForTesting
+  void setInFlightPullForTesting(Future<Set<String>>? future) {
+    _inFlightPull = future;
+  }
+
+  @visibleForTesting
+  void setConnectivityServiceForTesting(
+    ConnectivityService service, {
+    bool bypassEnabledCheck = true,
+    Future<void> Function()? onReconnect,
+  }) {
+    _detachConnectivityListener();
+    _connectivity = service;
+    _bypassEnabledForTesting = bypassEnabledCheck;
+    _onReconnectForTesting = onReconnect;
+    _wasOnline = isOnline;
+    _state = isOnline ? SyncState.idle : SyncState.offline;
+    _attachConnectivityListener();
+  }
+
+  @visibleForTesting
+  void resetStatusForTesting({
+    SyncState state = SyncState.idle,
+    Object? lastError,
+    DateTime? lastSyncedAt,
+    int pendingCount = 0,
+    int failedCount = 0,
+  }) {
+    _detachConnectivityListener();
+    _connectivity = ConnectivityService.instance;
+    _bypassEnabledForTesting = false;
+    _onReconnectForTesting = null;
+    _started = false;
+    _wasOnline = state != SyncState.offline;
+    _state = state;
+    _lastError = lastError;
+    _lastSyncedAt = lastSyncedAt;
+    _pendingCount = pendingCount;
+    _failedCount = failedCount;
+    _flushing = false;
+    _inFlightPull = null;
+    _inFlightBootstrap = null;
+    _notifyBatchDepth = 0;
+    _notifyPending = false;
+    _cursorCache.clear();
+    _cursorCacheInstituteId = null;
+    _cursorCacheUserId = null;
+    _cursorCacheDb = null;
+    _cursorCacheLoaded = false;
+  }
+
+  /// Clears the in-memory per-table cursor cache and cached [lastSyncedAt].
+  ///
+  /// Call on logout or when `institute_id` / `user_id` changes so a second
+  /// user logging in on the same device never reuses stale cursors or skips
+  /// older rows.
+  void resetCursorCache() {
+    _cursorCache.clear();
+    _cursorCacheInstituteId = null;
+    _cursorCacheUserId = null;
+    _cursorCacheDb = null;
+    _cursorCacheLoaded = false;
+    _setLastSynced(null);
+  }
+
+  @visibleForTesting
+  static Set<String> get tablesWithUpdatedAtForTesting =>
+      Set<String>.unmodifiable(_tablesWithUpdatedAt);
+
+  @visibleForTesting
+  static String? buildKeysetOrFilterForTesting({
+    required String table,
+    required String timestamp,
+    required String? lastId,
+  }) => _buildKeysetOrFilter(
+    table: table,
+    timestamp: timestamp,
+    lastId: lastId,
+    orderColumns: _orderColumnsFor(table),
+  );
+
+  @visibleForTesting
+  Future<SyncCursor?> getCursorForTesting(
+    String table, {
+    String? instituteId,
+  }) async {
+    final db = await DatabaseHelper.instance.database;
+    final resolvedInstitute = _resolveInstituteId(instituteId);
+    final rows = await db.query(
+      'sync_cursors',
+      columns: const <String>['last_server_updated_at', 'last_id'],
+      where: 'institute_id = ? AND table_name = ?',
+      whereArgs: <Object?>[resolvedInstitute, table],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return SyncCursor(
+      lastServerUpdatedAt: rows.first['last_server_updated_at'] as String?,
+      lastId: rows.first['last_id'] as String?,
+    );
+  }
+
+  /// Stops the periodic flush (used by tests / shutdown).
+  void stop() {
+    _started = false;
+    _pauseTimer();
+    _detachConnectivityListener();
+    _connectivity.stop();
+  }
+
+  /// Atomically updates reactive engine status fields and fires
+  /// [notifyListeners] at most once per cycle transition when batched.
+  void _emitStatusUpdate({
+    SyncState? state,
+    bool updateError = false,
+    Object? error,
+    DateTime? lastSyncedAt,
+    int? pendingCount,
+    int? failedCount,
+  }) {
+    var changed = false;
+    if (state != null && _state != state) {
+      _state = state;
+      changed = true;
+    }
+    if (updateError && _lastError != error) {
+      _lastError = error;
+      changed = true;
+    }
+    if (lastSyncedAt != null && _lastSyncedAt != lastSyncedAt) {
+      _lastSyncedAt = lastSyncedAt;
+      changed = true;
+    }
+    if (pendingCount != null && _pendingCount != pendingCount) {
+      _pendingCount = pendingCount;
+      changed = true;
+    }
+    if (failedCount != null && _failedCount != failedCount) {
+      _failedCount = failedCount;
+      changed = true;
+    }
+    if (!changed) return;
+    if (_notifyBatchDepth > 0) {
+      _notifyPending = true;
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void _flushPendingNotify() {
+    if (_notifyBatchDepth == 0 && _notifyPending) {
+      _notifyPending = false;
+      notifyListeners();
+    }
+  }
+
+  void _setState(SyncState state) => _emitStatusUpdate(state: state);
 
   void _setLastSynced(DateTime? time) {
-    if (_lastSyncedAt == time) return;
-    _lastSyncedAt = time;
-    notifyListeners();
+    if (time == null) {
+      if (_lastSyncedAt == null) return;
+      _lastSyncedAt = null;
+      if (_notifyBatchDepth > 0) {
+        _notifyPending = true;
+      } else {
+        notifyListeners();
+      }
+      return;
+    }
+    _emitStatusUpdate(lastSyncedAt: time);
   }
 
-  /// Loads [_lastSyncedAt] from SharedPreferences on first use so it survives
-  /// restarts and repeat logins. No-op once loaded.
-  Future<void> _ensureLastSyncedLoaded() async {
-    if (_lastSyncedAt != null) return;
+  String _resolveInstituteId([String? override]) {
+    final raw = (override ?? SupabaseConfig.instituteId).trim();
+    return raw.isNotEmpty ? raw : AppConstants.defaultInstituteId;
+  }
+
+  String? _resolveUserId([String? override]) {
+    if (override != null) return override;
+    if (!_enabled) return null;
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final iso = prefs.getString(_prefsLastSyncedKey);
-      if (iso != null && iso.isNotEmpty) {
-        final parsed = DateTime.tryParse(iso);
-        if (parsed != null) {
-          _lastSyncedAt = parsed;
-          _log('Loaded persisted lastSyncedAt: $_lastSyncedAt');
-        }
-      }
-    } catch (e) {
-      _log('Failed to load lastSyncedAt from SharedPreferences: $e');
+      return Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      return null;
     }
+  }
+
+  /// Ensures [_cursorCache] matches `(db, instituteId, userId)` and is loaded
+  /// from SQLite `sync_cursors`. Switching DB, institute, or user clears the
+  /// in-memory cache immediately before reloading.
+  Future<void> _prepareCursorCache(
+    Database db, {
+    required String instituteId,
+    required String? userId,
+  }) async {
+    final scopeChanged =
+        !identical(_cursorCacheDb?.target, db) ||
+        _cursorCacheInstituteId != instituteId ||
+        _cursorCacheUserId != userId;
+    if (scopeChanged) {
+      _cursorCache.clear();
+      _cursorCacheDb = WeakReference<Database>(db);
+      _cursorCacheInstituteId = instituteId;
+      _cursorCacheUserId = userId;
+      _cursorCacheLoaded = false;
+      _lastSyncedAt = null;
+    }
+    if (_cursorCacheLoaded) return;
+
+    try {
+      final rows = await db.query(
+        'sync_cursors',
+        columns: const <String>[
+          'table_name',
+          'last_server_updated_at',
+          'last_id',
+        ],
+        where: 'institute_id = ?',
+        whereArgs: <Object?>[instituteId],
+      );
+      for (final row in rows) {
+        final tableName = row['table_name'] as String?;
+        if (tableName == null || tableName.isEmpty) continue;
+        _cursorCache[tableName] = SyncCursor(
+          lastServerUpdatedAt: row['last_server_updated_at'] as String?,
+          lastId: row['last_id'] as String?,
+        );
+      }
+      _cursorCacheLoaded = true;
+      _refreshLastSyncedFromCursorCache();
+      _log(
+        'Loaded ${_cursorCache.length} sync cursor(s) for institute "$instituteId"',
+      );
+    } catch (e) {
+      _log('Failed to load sync_cursors from SQLite: $e');
+    }
+  }
+
+  Future<void> _saveCursor(
+    DatabaseExecutor db, {
+    required String instituteId,
+    required String table,
+    required SyncCursor cursor,
+  }) async {
+    await db.insert(
+      'sync_cursors',
+      <String, Object?>{
+        'institute_id': instituteId,
+        'table_name': table,
+        'last_server_updated_at': cursor.lastServerUpdatedAt,
+        'last_id': cursor.lastId,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    _cursorCache[table] = cursor;
+  }
+
+  void _refreshLastSyncedFromCursorCache() {
+    DateTime? latest;
+    for (final cursor in _cursorCache.values) {
+      final iso = cursor.lastServerUpdatedAt;
+      if (iso == null || iso.isEmpty) continue;
+      final parsed = DateTime.tryParse(iso)?.toUtc();
+      if (parsed == null) continue;
+      if (latest == null || parsed.isAfter(latest)) {
+        latest = parsed;
+      }
+    }
+    _setLastSynced(latest);
   }
 
   /// Refreshes [pendingCount] and [failedCount] from [SyncQueueRepository].
@@ -681,16 +1258,7 @@ class SyncService with ChangeNotifier {
     try {
       final pending = await _queue.getPendingCount();
       final failed = await _queue.getQuarantinedCount();
-      var changed = false;
-      if (pending != _pendingCount) {
-        _pendingCount = pending;
-        changed = true;
-      }
-      if (failed != _failedCount) {
-        _failedCount = failed;
-        changed = true;
-      }
-      if (changed) notifyListeners();
+      _emitStatusUpdate(pendingCount: pending, failedCount: failed);
     } catch (e) {
       _log('Refreshing sync counts failed: $e');
     } finally {
@@ -701,8 +1269,9 @@ class SyncService with ChangeNotifier {
   /// Manual push/pull triggered from the UI: top up `sync_queue` from unsynced
   /// local rows, drain it to Supabase, then pull remote changes into SQLite.
   Future<void> syncNow() async {
-    if (!_enabled) {
-      _log('syncNow SKIPPED: Supabase is not ready');
+    if (!isOnline) {
+      _log('syncNow SKIPPED: offline / no internet');
+      _pauseTimer();
       _setState(SyncState.offline);
       return;
     }
@@ -712,20 +1281,30 @@ class SyncService with ChangeNotifier {
     }
     _flushing = true;
     _cachedTenantContext = null;
-    _setState(SyncState.syncing);
-    _setError(null);
+    _emitStatusUpdate(state: SyncState.syncing, updateError: true, error: null);
+    _notifyBatchDepth++;
+    Object? cycleError;
     try {
       await _enqueueUnsyncedRows();
       await _drainQueue();
       await pullAll();
     } catch (e, s) {
+      cycleError = e;
       _logError('syncNow failed', e, s);
-      _setError(e);
-      _setState(SyncState.error);
     } finally {
       _flushing = false;
-      if (_state != SyncState.error) _setState(SyncState.idle);
-      unawaited(_refreshCounts());
+      await _refreshCounts();
+      if (cycleError != null) {
+        _emitStatusUpdate(
+          state: SyncState.error,
+          updateError: true,
+          error: cycleError,
+        );
+      } else if (_state != SyncState.error) {
+        _emitStatusUpdate(state: SyncState.idle);
+      }
+      _notifyBatchDepth--;
+      _flushPendingNotify();
     }
   }
 
@@ -742,10 +1321,12 @@ class SyncService with ChangeNotifier {
   }
 
   /// One synchronous pass: top up `sync_queue` from unsynced local rows,
-  /// then drain the queue. Safe to call at any time; no-op when not enabled.
+  /// then drain the queue. Safe to call at any time; no-op when offline.
   Future<void> flushSyncQueue() async {
-    if (!_enabled) {
-      _log('flushSyncQueue SKIPPED: SupabaseConfig.isReady is FALSE');
+    if (!isOnline) {
+      _log('flushSyncQueue SKIPPED: offline / no internet');
+      _pauseTimer();
+      _setState(SyncState.offline);
       return;
     }
     if (_flushing) {
@@ -755,8 +1336,9 @@ class SyncService with ChangeNotifier {
     _flushing = true;
     _cachedTenantContext =
         null; // re-resolve tenant from the authenticated profile each cycle
-    _setState(SyncState.syncing);
-    _setError(null);
+    _emitStatusUpdate(state: SyncState.syncing, updateError: true, error: null);
+    _notifyBatchDepth++;
+    Object? cycleError;
     final stopwatch = Stopwatch()..start();
     _log('>>> FLUSH SYNC QUEUE CYCLE STARTED <<<');
     try {
@@ -766,13 +1348,22 @@ class SyncService with ChangeNotifier {
         '<<< FLUSH SYNC QUEUE CYCLE COMPLETED in ${stopwatch.elapsedMilliseconds}ms >>>',
       );
     } catch (e, s) {
+      cycleError = e;
       _logError('Flush cycle encountered an unhandled error', e, s);
-      _setError(e);
-      _setState(SyncState.error);
     } finally {
       _flushing = false;
-      if (_state != SyncState.error) _setState(SyncState.idle);
-      unawaited(_refreshCounts());
+      await _refreshCounts();
+      if (cycleError != null) {
+        _emitStatusUpdate(
+          state: SyncState.error,
+          updateError: true,
+          error: cycleError,
+        );
+      } else if (_state != SyncState.error) {
+        _emitStatusUpdate(state: SyncState.idle);
+      }
+      _notifyBatchDepth--;
+      _flushPendingNotify();
     }
   }
 
@@ -1071,7 +1662,9 @@ class SyncService with ChangeNotifier {
     if (newlyEnqueued > 0) {
       _log('Enqueued $newlyEnqueued new unsynced rows into sync_queue');
     }
-    unawaited(_refreshCounts());
+    if (_notifyBatchDepth == 0) {
+      unawaited(_refreshCounts());
+    }
   }
 
   void _sortItemsByPushOrder(List<SyncQueueItem> items) {
@@ -1180,7 +1773,9 @@ class SyncService with ChangeNotifier {
       }
     }
     _log('Queue drain finished: $successCount succeeded,$failCount failed.');
-    unawaited(_refreshCounts());
+    if (_notifyBatchDepth == 0) {
+      unawaited(_refreshCounts());
+    }
   }
 
   /// When a push is permanently rejected by Supabase (4xx / RLS / payload
@@ -1336,7 +1931,7 @@ class SyncService with ChangeNotifier {
       // Notify stores so they reload from SQLite now that the canonical row
       // has been written into the local cache.
       if (onPullCompleted != null) {
-        await onPullCompleted!();
+        await onPullCompleted!(<String>{table});
       }
     } catch (e, s) {
       _logError('Failed to reconcile rejected row $table', e, s);
@@ -1518,32 +2113,30 @@ class SyncService with ChangeNotifier {
   };
 
   /// Pulls incremental changes from Supabase into SQLite for every table in
-  /// the dependency tiers. Per-table `last_synced_at` timestamps are tracked
-  /// in SharedPreferences so only rows with `updated_at` newer than the last
-  /// sync are fetched. Local rows whose `sync_status == 'PENDING'` are never
-  /// overwritten — they are left alone until `drainQueue()` pushes them.
-  /// Remote rows with `is_deleted == true` are removed from the local cache
-  /// (soft-deletes are replicated as deletions) unless the matching local row
-  /// has unsynced pending changes, in which case the local row wins.
+  /// the dependency tiers using per-table server-driven cursors stored in
+  /// SQLite `sync_cursors` and deterministic paginated delta pulls.
+  ///
+  /// When [forceFull] is `true` (or a table has no cursor yet), that table is
+  /// fully re-fetched in pages of [pullPageSize] rows ordered by
+  /// `updated_at ASC, <tie-breaker> ASC`. A table's cursor only advances after
+  /// every page pulls, parses, and commits with zero errors — never to the
+  /// device clock.
+  ///
+  /// Local rows whose `sync_status == 'PENDING'` are never overwritten — they
+  /// are left alone until `drainQueue()` pushes them. Remote rows with
+  /// `is_deleted == true` are removed from the local cache unless the matching
+  /// local row has unsynced pending changes.
   ///
   /// RBAC tables (`roles`, `permissions`, `role_permissions`, `user_roles`,
-  /// `user_departments`) are pulled alongside the institute tables. Their
-  /// local writes run inside [PermissionService.withSyncBypass] so remote
-  /// admin changes can be persisted even when the logged-in device user is a
-  /// teacher or student without admin write permissions. When the pull
-  /// completes, [onPullCompleted] fires exactly once so stores (e.g.
-  /// `RBACStore` via `rbacStore.refresh()` in `main.dart`) reload from SQLite
-  /// and newly granted or revoked roles/permissions take effect immediately
-  /// without a logout.
-  /// Pulls incremental changes from Supabase into SQLite for every table in
-  /// the dependency tiers. When [forceFull] is `true` (or no valid
-  /// `lastSyncedAt` exists yet), every table is fully re-fetched. Otherwise
-  /// tables with an `updated_at` column are delta-pulled using the persisted
-  /// `lastSyncedAt` watermark minus a small safety overlap.
-  Future<void> pullAll({bool forceFull = false}) {
+  /// `user_departments`) run inside [PermissionService.withSyncBypass] so
+  /// remote admin changes persist regardless of the local user's write grants.
+  /// When the pull completes, [onPullCompleted] fires exactly once with the
+  /// set of tables that had at least 1 row inserted, updated, or deleted.
+  /// When no rows changed, [onPullCompleted] is NOT invoked.
+  Future<Set<String>> pullAll({bool forceFull = false}) {
     if (!_enabled) {
       _log('pullAll SKIPPED: SupabaseConfig.isReady is FALSE');
-      return Future<void>.value();
+      return Future<Set<String>>.value(const <String>{});
     }
     // Single-flight guard: concurrent callers (e.g. login + dashboard refresh)
     // await the same pull cycle instead of firing duplicate HTTP requests.
@@ -1563,156 +2156,280 @@ class SyncService with ChangeNotifier {
       return Future<void>.value();
     }
     // Single-flight guard: concurrent callers await the same bootstrap cycle.
-    return _inFlightPull ??= _runPullAuthBootstrap().whenComplete(
-      () => _inFlightPull = null,
+    return _inFlightBootstrap ??= _runPullAuthBootstrap().whenComplete(
+      () => _inFlightBootstrap = null,
     );
   }
 
-  Future<void> _runPullAuthBootstrap() async {
-    final prefs = await SharedPreferences.getInstance();
-    final totalSw = Stopwatch()..start();
-    await _ensureLastSyncedLoaded();
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toUtc().toIso8601String();
+  @visibleForTesting
+  Future<Set<String>> pullAllForTesting({
+    required SyncPageFetcher pageFetcher,
+    bool forceFull = false,
+    int pageSize = pullPageSize,
+    List<List<String>>? tiers,
+    String? instituteId,
+    String? userId,
+  }) => _runPullAll(
+    forceFull: forceFull,
+    pageFetcher: pageFetcher,
+    pageSize: pageSize,
+    tiers: tiers,
+    instituteId: instituteId,
+    userId: userId,
+  );
 
-    /// Pulls one table: watermark → fetch → apply each row → advance watermark.
-    /// Pulls one table: watermark → fetch → apply rows in a single transaction.
-    Future<void> pullTable(String table) async {
-      final lastSynced = prefs.getString('last_synced_at_$table');
-      final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
-      var builder = Supabase.instance.client.from(table).select('*');
-      if (lastSynced != null && lastSynced.isNotEmpty) {
-        final watermarkColumn = table == 'scheduled_test_topics'
-            ? 'created_at'
-            : 'updated_at';
-        builder = builder.gt(watermarkColumn, lastSynced);
-      }
-      if (hasUpdatedAt && _lastSyncedAt != null) {
-        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap))
-            .toUtc()
-            .toIso8601String();
-        builder = builder.gte('updated_at', cursorIso);
-      }
+  @visibleForTesting
+  Future<void> pullAuthBootstrapForTesting({
+    required SyncPageFetcher pageFetcher,
+    int pageSize = pullPageSize,
+    List<List<String>>? tiers,
+    String? instituteId,
+    String? userId,
+  }) => _runPullAuthBootstrap(
+    pageFetcher: pageFetcher,
+    pageSize: pageSize,
+    tiers: tiers,
+    instituteId: instituteId,
+    userId: userId,
+  );
 
-      final fetchSw = Stopwatch()..start();
-      final rows = await builder;
-      _log(
-        'pullAuthBootstrap: fetched ${rows.length} row(s) from "$table" '
-        '(last_synced_at=$lastSynced)',
+  static String _quotePostgrestValue(String value) {
+    final escaped = value.replaceAll('\\', r'\\').replaceAll('"', r'\"');
+    return '"$escaped"';
+  }
+
+  /// Builds a strict keyset PostgREST `.or(...)` filter matching rows
+  /// strictly after `(timestamp, lastId)` in `(updated_at ASC, orderColumns ASC)`
+  /// order. Returns `null` when [lastId] is absent or malformed so the caller
+  /// falls back to `.gt('updated_at', timestamp)`.
+  static String? _buildKeysetOrFilter({
+    required String table,
+    required String timestamp,
+    required String? lastId,
+    required List<String> orderColumns,
+  }) {
+    if (lastId == null || lastId.isEmpty || orderColumns.isEmpty) {
+      return null;
+    }
+    final quotedTs = _quotePostgrestValue(timestamp);
+    if (orderColumns.length == 1) {
+      final col = orderColumns.first;
+      final quotedId = _quotePostgrestValue(lastId);
+      return 'updated_at.gt.$quotedTs,'
+          'and(updated_at.eq.$quotedTs,$col.gt.$quotedId)';
+    }
+    final parts = lastId.split(':');
+    if (parts.length != orderColumns.length ||
+        parts.any((part) => part.isEmpty)) {
+      return null;
+    }
+    final clauses = <String>['updated_at.gt.$quotedTs'];
+    for (var i = 0; i < orderColumns.length; i++) {
+      final conditions = <String>['updated_at.eq.$quotedTs'];
+      for (var j = 0; j < i; j++) {
+        conditions.add('${orderColumns[j]}.eq.${_quotePostgrestValue(parts[j])}');
+      }
+      conditions.add('${orderColumns[i]}.gt.${_quotePostgrestValue(parts[i])}');
+      clauses.add('and(${conditions.join(',')})');
+    }
+    return clauses.join(',');
+  }
+
+  static SyncCursor? _extractCursorForRow(
+    String table,
+    Map<String, dynamic> row,
+  ) {
+    final rawUpdatedAt = row['updated_at']?.toString().trim();
+    if (rawUpdatedAt == null || rawUpdatedAt.isEmpty) return null;
+
+    final orderColumns = _orderColumnsFor(table);
+    final keyParts = <String>[];
+    for (final column in orderColumns) {
+      final raw = row[column]?.toString().trim();
+      if (raw == null || raw.isEmpty) {
+        return SyncCursor(lastServerUpdatedAt: rawUpdatedAt);
+      }
+      keyParts.add(raw);
+    }
+    return SyncCursor(
+      lastServerUpdatedAt: rawUpdatedAt,
+      lastId: keyParts.join(':'),
+    );
+  }
+
+  static int _compareCursors(SyncCursor a, SyncCursor b) {
+    final tsA = a.lastServerUpdatedAt ?? '';
+    final tsB = b.lastServerUpdatedAt ?? '';
+    final parsedA = DateTime.tryParse(tsA)?.toUtc();
+    final parsedB = DateTime.tryParse(tsB)?.toUtc();
+    final int tsCmp;
+    if (parsedA != null && parsedB != null) {
+      tsCmp = parsedA.compareTo(parsedB);
+    } else {
+      tsCmp = tsA.compareTo(tsB);
+    }
+    if (tsCmp != 0) return tsCmp;
+
+    final idA = a.lastId ?? '';
+    final idB = b.lastId ?? '';
+    final partsA = idA.split(':');
+    final partsB = idB.split(':');
+    if (partsA.length == partsB.length) {
+      for (var i = 0; i < partsA.length; i++) {
+        final cmp = partsA[i].compareTo(partsB[i]);
+        if (cmp != 0) return cmp;
+      }
+      return 0;
+    }
+    return idA.compareTo(idB);
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchPageFromSupabase({
+    required String table,
+    required bool hasUpdatedAt,
+    required SyncCursor? cursor,
+    required int offset,
+    required int pageSize,
+    required List<String> orderColumns,
+  }) async {
+    dynamic query = Supabase.instance.client.from(table).select('*');
+
+    if (hasUpdatedAt && cursor != null && !cursor.isEmpty) {
+      final ts = cursor.lastServerUpdatedAt!;
+      final orFilter = _buildKeysetOrFilter(
+        table: table,
+        timestamp: ts,
+        lastId: cursor.lastId,
+        orderColumns: orderColumns,
       );
-      fetchSw.stop();
-
-      for (final remoteRow in rows) {
-        await applyRemoteRow(db, table, Map<String, dynamic>.from(remoteRow));
+      if (orFilter != null) {
+        query = query.or(orFilter);
+      } else {
+        query = query.gt('updated_at', ts);
       }
-      final applySw = Stopwatch()..start();
-      if (rows.isNotEmpty) {
-        await db.transaction((txn) async {
-          for (final remoteRow in rows) {
-            await applyRemoteRow(
-              txn,
-              table,
-              Map<String, dynamic>.from(remoteRow),
-            );
-          }
-        });
-      }
-      applySw.stop();
-
-      // Advance the watermark only after this table's rows are applied.
-      await prefs.setString('last_synced_at_$table', now);
-      _log(
-        '[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
-        'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}',
-      );
     }
 
-    /// Runs [pullTable] for every table in [tier] concurrently, awaiting the
-    /// whole tier before returning so the next (dependent) tier starts after
-    /// all parents in this tier are applied.
-    Future<void> pullTier(List<String> tier) async {
-      await Future.wait(
-        tier.map((table) async {
-          try {
-            if (_rbacTables.contains(table)) {
-              await PermissionService.instance.withSyncBypass(
-                () => pullTable(table),
-              );
-            } else {
-              await pullTable(table);
+    if (hasUpdatedAt) {
+      query = query.order('updated_at', ascending: true);
+    }
+    for (final column in orderColumns) {
+      query = query.order(column, ascending: true);
+    }
+
+    final rows = await query.range(offset, offset + pageSize - 1);
+    return (rows as List<dynamic>)
+        .map((row) => Map<String, dynamic>.from(row as Map))
+        .toList(growable: false);
+  }
+
+  Future<Set<String>> _pullTablesWithCursors({
+    required List<List<String>> tiers,
+    required bool forceFull,
+    required SyncPageFetcher pageFetcher,
+    required int pageSize,
+    required String logPrefix,
+    String? instituteId,
+    String? userId,
+  }) async {
+    final db = await DatabaseHelper.instance.database;
+    final resolvedInstituteId = _resolveInstituteId(instituteId);
+    final resolvedUserId = _resolveUserId(userId);
+    await _prepareCursorCache(
+      db,
+      instituteId: resolvedInstituteId,
+      userId: resolvedUserId,
+    );
+    final changedTables = <String>{};
+
+    /// Pulls every page for one table and commits its new cursor only after
+    /// all pages fetch, parse, and commit with zero errors.
+    Future<void> pullTable(String table) async {
+      final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
+      final orderColumns = _orderColumnsFor(table);
+      final startCursor = (!forceFull && hasUpdatedAt)
+          ? _cursorCache[table]
+          : null;
+
+      var offset = 0;
+      var totalRows = 0;
+      var tableChanged = false;
+      SyncCursor? maxCursor;
+      final fetchSw = Stopwatch();
+      final applySw = Stopwatch();
+
+      while (true) {
+        fetchSw.start();
+        final rows = await pageFetcher(
+          table: table,
+          hasUpdatedAt: hasUpdatedAt,
+          cursor: startCursor,
+          offset: offset,
+          pageSize: pageSize,
+          orderColumns: orderColumns,
+        );
+        fetchSw.stop();
+
+        if (rows.isEmpty) break;
+
+        applySw.start();
+        SyncCursor? batchMaxCursor;
+        await db.transaction((txn) async {
+          for (final rawRow in rows) {
+            final remoteRow = Map<String, dynamic>.from(rawRow);
+            final changed = await applyRemoteRow(txn, table, remoteRow);
+            if (changed) {
+              tableChanged = true;
             }
-          } catch (e, s) {
-            _logError('pullAuthBootstrap failed for table "$table"', e, s);
-          }
-        }),
-      );
-    }
-
-    // Tier 1 (independent) — no FK dependency on other pulled tables.
-    await pullTier(_bootstrapTier1);
-    // Tier 2 — depends on Tier 1.
-    await pullTier(_bootstrapTier2);
-
-    _log('pullAuthBootstrap: bootstrap pull complete (watermark=$now)');
-    totalSw.stop();
-    _log(
-      'pullAuthBootstrap: bootstrap pull complete in '
-      '${totalSw.elapsedMilliseconds}ms (watermark=$_lastSyncedAt)',
-    );
-  }
-
-  Future<void> _runPullAll({bool forceFull = false}) async {
-    final totalSw = Stopwatch()..start();
-    await _ensureLastSyncedLoaded();
-    final prefs = await SharedPreferences.getInstance();
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toUtc();
-
-    /// Pulls one table: watermark → fetch → apply each row → advance watermark.
-    /// Pulls one table: watermark → fetch → apply rows in a single transaction.
-    /// When [forceFull] is true, the table has no `updated_at` column, or no
-    /// valid `lastSyncedAt` exists yet, a full pull is performed for that table.
-    /// Otherwise the query is filtered with `.gte('updated_at', cursorIso)` where
-    /// `cursorIso` is `lastSyncedAt` minus the 5-second safety overlap.
-    Future<void> pullTable(String table) async {
-      final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
-      var builder = Supabase.instance.client.from(table).select('*');
-
-      if (!forceFull && hasUpdatedAt && _lastSyncedAt != null) {
-        final cursorIso = (_lastSyncedAt!.subtract(_safetyOverlap))
-            .toUtc()
-            .toIso8601String();
-        builder = builder.gte('updated_at', cursorIso);
-      }
-
-      final fetchSw = Stopwatch()..start();
-      final rows = await builder;
-      _log(
-        'pullAll: fetched ${rows.length} row(s) from "$table" '
-        '(forceFull=$forceFull, hasUpdatedAt=$hasUpdatedAt)',
-      );
-      fetchSw.stop();
-
-      for (final remoteRow in rows) {
-        await applyRemoteRow(db, table, Map<String, dynamic>.from(remoteRow));
-      }
-      final applySw = Stopwatch()..start();
-      if (rows.isNotEmpty) {
-        await db.transaction((txn) async {
-          for (final remoteRow in rows) {
-            await applyRemoteRow(
-              txn,
-              table,
-              Map<String, dynamic>.from(remoteRow),
-            );
+            if (hasUpdatedAt) {
+              final candidate = _extractCursorForRow(table, remoteRow);
+              if (candidate != null &&
+                  (batchMaxCursor == null ||
+                      _compareCursors(candidate, batchMaxCursor!) > 0)) {
+                batchMaxCursor = candidate;
+              }
+            }
           }
         });
+        applySw.stop();
+
+        totalRows += rows.length;
+        if (batchMaxCursor != null &&
+            (maxCursor == null ||
+                _compareCursors(batchMaxCursor!, maxCursor) > 0)) {
+          maxCursor = batchMaxCursor;
+        }
+
+        // Stop paging once a batch returns fewer than pageSize rows.
+        if (rows.length < pageSize) break;
+        offset += rows.length;
       }
-      applySw.stop();
+
+      if (tableChanged) {
+        changedTables.add(table);
+      }
+
+      // Per-table commit safety: only advance this table's cursor after every
+      // page succeeded with zero errors. Never use DateTime.now().
+      if (hasUpdatedAt && maxCursor != null) {
+        final previous = _cursorCache[table];
+        if (previous == null || _compareCursors(maxCursor, previous) > 0) {
+          await _saveCursor(
+            db,
+            instituteId: resolvedInstituteId,
+            table: table,
+            cursor: maxCursor,
+          );
+        }
+      }
 
       _log(
+        '$logPrefix: pulled $totalRows row(s) from "$table" '
+        '(changed=$tableChanged, forceFull=$forceFull, '
+        'hasUpdatedAt=$hasUpdatedAt, cursor=${_cursorCache[table]})',
+      );
+      _log(
         '[timing] $table: fetch=${fetchSw.elapsedMilliseconds}ms, '
-        'apply=${applySw.elapsedMilliseconds}ms, rows=${rows.length}',
+        'apply=${applySw.elapsedMilliseconds}ms, rows=$totalRows',
       );
     }
 
@@ -1737,47 +2454,105 @@ class SyncService with ChangeNotifier {
               await pullTable(table);
             }
           } catch (e, s) {
-            _logError('pullAll failed for table "$table"', e, s);
+            // Cursor is intentionally NOT advanced on failure so this table
+            // retries from its previous committed cursor on the next sync.
+            _logError('$logPrefix failed for table "$table"', e, s);
           }
         }),
       );
     }
 
-    // Tier 1 (independent) — no FK dependency on other pulled tables.
-    await pullTier(_pullTier1);
-    // Tier 2 — depends on Tier 1.
-    await pullTier(_pullTier2);
-    // Tier 3 — remaining pulled tables.
-    await pullTier(_pullTier3);
-    // Tier 4 — Tier 3 tables that depend on another Tier 3 table.
-    await pullTier(_pullTier4);
-    // Tier 5 — parent links depend on both pulled users and students.
-    await pullTier(_pullTier5);
+    for (final tier in tiers) {
+      await pullTier(tier);
+    }
 
-    _log('pullAll: pull cycle complete (watermark=$now)');
+    _refreshLastSyncedFromCursorCache();
+    return changedTables;
+  }
+
+  Future<void> _runPullAuthBootstrap({
+    SyncPageFetcher? pageFetcher,
+    int pageSize = pullPageSize,
+    List<List<String>>? tiers,
+    String? instituteId,
+    String? userId,
+  }) async {
+    final totalSw = Stopwatch()..start();
+    await _pullTablesWithCursors(
+      tiers: tiers ?? <List<String>>[_bootstrapTier1, _bootstrapTier2],
+      forceFull: false,
+      pageFetcher: pageFetcher ?? _fetchPageFromSupabase,
+      pageSize: pageSize,
+      logPrefix: 'pullAuthBootstrap',
+      instituteId: instituteId,
+      userId: userId,
+    );
+    totalSw.stop();
+    _log(
+      'pullAuthBootstrap: bootstrap pull complete in '
+      '${totalSw.elapsedMilliseconds}ms (latestServerAt=$_lastSyncedAt)',
+    );
+  }
+
+  Future<Set<String>> _runPullAll({
+    bool forceFull = false,
+    SyncPageFetcher? pageFetcher,
+    int pageSize = pullPageSize,
+    List<List<String>>? tiers,
+    String? instituteId,
+    String? userId,
+  }) async {
+    final totalSw = Stopwatch()..start();
+    final changedTables = await _pullTablesWithCursors(
+      tiers: tiers ??
+          <List<String>>[
+            _pullTier1,
+            _pullTier2,
+            _pullTier3,
+            _pullTier4,
+            _pullTier5,
+          ],
+      forceFull: forceFull,
+      pageFetcher: pageFetcher ?? _fetchPageFromSupabase,
+      pageSize: pageSize,
+      logPrefix: 'pullAll',
+      instituteId: instituteId,
+      userId: userId,
+    );
     totalSw.stop();
     _log(
       'pullAll: pull cycle complete in ${totalSw.elapsedMilliseconds}ms '
-      '(watermark=$now)',
+      '(changedTables=${changedTables.length}, latestServerAt=$_lastSyncedAt)',
     );
 
-    // Only advance and persist lastSyncedAt if the pull cycle succeeds without
-    // throwing. Individual table errors are caught inside pullTier, so reaching
-    // this point means the cycle completed.
-    _setLastSynced(now);
-    await prefs.setString(_prefsLastSyncedKey, now.toIso8601String());
-
-    // Notify stores so they can reload from SQLite now that Supabase data has
-    // been written into the local cache. RBAC tables are included in the pull
-    // tiers, so the store reload picks up newly granted or revoked
-    // roles/permissions immediately.
-    if (onPullCompleted != null) {
+    // Notify stores ONLY when at least one row was actually inserted, updated,
+    // or deleted in SQLite. When changedTables is empty, skip onPullCompleted
+    // completely so zero SQLite reloads and zero UI rebuilds occur.
+    if (changedTables.isNotEmpty && onPullCompleted != null) {
       try {
-        await onPullCompleted!();
+        await onPullCompleted!(Set<String>.unmodifiable(changedTables));
       } catch (e, s) {
         _logError('onPullCompleted callback threw', e, s);
       }
     }
+    return changedTables;
+  }
+
+  /// Returns `true` when [incoming] differs from [existing] on any column it
+  /// writes, or when [existing] is `null` (new row insert).
+  bool _rowsDiffer(
+    Map<String, dynamic>? existing,
+    Map<String, dynamic> incoming,
+  ) {
+    if (existing == null) return true;
+    for (final entry in incoming.entries) {
+      final oldVal = existing[entry.key];
+      final newVal = entry.value;
+      if (oldVal == newVal) continue;
+      if (oldVal is num && newVal is num && oldVal == newVal) continue;
+      return true;
+    }
+    return false;
   }
 
   /// Returns `true` when [row] represents a remote soft-delete (`is_deleted`
@@ -1793,8 +2568,11 @@ class SyncService with ChangeNotifier {
   /// unless it has `sync_status == 'PENDING'`. Normal upserts are normalized
   /// and written with [ConflictAlgorithm.replace], again preserving any local
   /// row whose `sync_status == 'PENDING'`.
+  ///
+  /// Returns `true` when a row was actually inserted, updated, or deleted;
+  /// returns `false` when the row was skipped or already identical locally.
   /// Public for testing.
-  Future<void> applyRemoteRow(
+  Future<bool> applyRemoteRow(
     DatabaseExecutor db,
     String table,
     Map<String, dynamic> remoteRow,
@@ -1803,10 +2581,10 @@ class SyncService with ChangeNotifier {
       if (await localRowIsPending(db, table, remoteRow)) {
         final id = remoteRow['id']?.toString() ?? '<no-id>';
         _log('pullAll SKIP $table/$id: local sync_status is PENDING');
-        return;
+        return false;
       }
-      await _deleteLocalRow(db, table, remoteRow);
-      return;
+      final deleted = await _deleteLocalRow(db, table, remoteRow);
+      return deleted > 0;
     }
 
     final normalized = await normalizeRemoteRowForSqlite(db, table, remoteRow);
@@ -1818,30 +2596,37 @@ class SyncService with ChangeNotifier {
       _log(
         'pullAll SKIP $table/$id: normalized row is null (missing required column)',
       );
-      return;
+      return false;
     }
 
-    await _preserveLocalOnlyValues(db, table, remoteRow, normalized);
+    final existing = await _preserveLocalOnlyValues(
+      db,
+      table,
+      remoteRow,
+      normalized,
+    );
 
     // Never clobber a locally-modified row that is still pending push.
-    if (await localRowIsPending(db, table, normalized)) {
+    if (existing != null && existing['sync_status'] == 'PENDING') {
       final id = normalized['id']?.toString() ?? '<no-id>';
       _log('pullAll SKIP $table/$id: local sync_status is PENDING');
-      return;
+      return false;
+    }
+    if (existing == null && await localRowIsPending(db, table, normalized)) {
+      final id = normalized['id']?.toString() ?? '<no-id>';
+      _log('pullAll SKIP $table/$id: local sync_status is PENDING');
+      return false;
+    }
+
+    if (!_rowsDiffer(existing, normalized)) {
+      return false;
     }
 
     if (table == 'parents') {
-      final existing = await db.query(
-        table,
-        columns: ['id'],
-        where: 'user_id = ? AND student_id = ?',
-        whereArgs: [normalized['user_id'], normalized['student_id']],
-        limit: 1,
-      );
-      if (existing.isEmpty) {
+      if (existing == null) {
         await db.insert(table, normalized);
       } else {
-        normalized['id'] = existing.single['id'];
+        normalized['id'] = existing['id'];
         await db.update(
           table,
           normalized,
@@ -1856,9 +2641,10 @@ class SyncService with ChangeNotifier {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
+    return true;
   }
 
-  Future<void> _preserveLocalOnlyValues(
+  Future<Map<String, dynamic>?> _preserveLocalOnlyValues(
     DatabaseExecutor db,
     String table,
     Map<String, dynamic> remoteRow,
@@ -1869,7 +2655,7 @@ class SyncService with ChangeNotifier {
     List<Object?> whereArgs;
     if (_compositeKeyColumns.containsKey(table)) {
       final keys = _compositeKeyColumns[table]!;
-      if (keys.any((column) => remoteRow[column] == null)) return;
+      if (keys.any((column) => remoteRow[column] == null)) return null;
       if (table == 'role_permissions') {
         final permissionRows = await db.query(
           'permissions',
@@ -1878,7 +2664,7 @@ class SyncService with ChangeNotifier {
           whereArgs: <Object?>[remoteRow['permission_id']],
           limit: 1,
         );
-        if (permissionRows.isEmpty) return;
+        if (permissionRows.isEmpty) return null;
         where = 'role_id = ? AND permission_code = ?';
         whereArgs = <Object?>[
           remoteRow['role_id'],
@@ -1892,7 +2678,7 @@ class SyncService with ChangeNotifier {
       where = 'id = ?';
       whereArgs = <Object?>[remoteRow['id']];
     } else {
-      return;
+      return null;
     }
 
     final existingRows = await db.query(
@@ -1922,6 +2708,7 @@ class SyncService with ChangeNotifier {
     } else if (table == 'parents' && existing != null) {
       normalized['id'] = existing['id'];
     }
+    return existing;
   }
 
   /// Boolean flag columns that map to SQLite `INTEGER NOT NULL DEFAULT 0`.
@@ -2119,13 +2906,37 @@ class SyncService with ChangeNotifier {
     return normalized;
   }
 
+  /// Clears cached `PRAGMA table_info` column metadata (for tests / DB reopen).
+  @visibleForTesting
+  void clearLocalColumnCacheForTesting() {
+    _localColumnCache.clear();
+    _localColumnCacheDb = null;
+  }
+
+  /// Exposes [_getLocalColumnNames] for unit testing.
+  @visibleForTesting
+  Future<Set<String>> getLocalColumnNamesForTesting(
+    DatabaseExecutor db,
+    String table,
+  ) => _getLocalColumnNames(db, table);
+
   /// Returns the set of column names for [table] in the local SQLite database.
+  /// Results are cached in memory keyed by table name so `PRAGMA table_info`
+  /// executes at most once per table per database instance.
   Future<Set<String>> _getLocalColumnNames(
     DatabaseExecutor db,
     String table,
   ) async {
+    if (db is Database && !identical(_localColumnCacheDb?.target, db)) {
+      _localColumnCache.clear();
+      _localColumnCacheDb = WeakReference<Database>(db);
+    }
+    final cached = _localColumnCache[table];
+    if (cached != null) return cached;
     final info = await db.rawQuery('PRAGMA table_info($table)');
-    return info.map((row) => row['name'] as String).toSet();
+    final columns = info.map((row) => row['name'] as String).toSet();
+    _localColumnCache[table] = columns;
+    return columns;
   }
 
   /// Returns true when an existing local row identified by [row] has

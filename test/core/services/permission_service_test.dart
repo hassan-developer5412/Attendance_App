@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
@@ -228,6 +230,66 @@ void main() {
         expect(service.canManageRoles(), isFalse);
       });
       expect(service.isSyncBypassActive, isFalse);
+    });
+
+    test('concurrent withSyncBypass calls keep bypass active until the last caller exits', () async {
+      final teacherRole = Role(
+        id: 'r_teacher_concurrent',
+        name: 'Teacher',
+        code: 'teacher',
+        isInstituteWide: false,
+      );
+      service.loadRoles([teacherRole]);
+      service.assignRoleToUser('u_teacher_c', teacherRole.id);
+      service.currentUserId = 'u_teacher_c';
+
+      final firstStarted = Completer<void>();
+      final secondStarted = Completer<void>();
+      final thirdStarted = Completer<void>();
+      final releaseFirst = Completer<void>();
+      final releaseSecond = Completer<void>();
+      final releaseThird = Completer<void>();
+
+      final f1 = service.withSyncBypass(() async {
+        firstStarted.complete();
+        await releaseFirst.future;
+      });
+      final f2 = service.withSyncBypass(() async {
+        secondStarted.complete();
+        await releaseSecond.future;
+        throw StateError('sibling pull failed');
+      });
+      final f3 = service.withSyncBypass(() async {
+        thirdStarted.complete();
+        await releaseThird.future;
+      });
+
+      await Future.wait([
+        firstStarted.future,
+        secondStarted.future,
+        thirdStarted.future,
+      ]);
+
+      expect(service.isSyncBypassActive, isTrue);
+      expect(service.canManageRoles(), isTrue);
+
+      // First caller finishes: bypass must stay active for callers 2 and 3.
+      releaseFirst.complete();
+      await f1;
+      expect(service.isSyncBypassActive, isTrue);
+      expect(service.canManageRoles(), isTrue);
+
+      // Second caller throws: bypass must STILL stay active for caller 3.
+      releaseSecond.complete();
+      await expectLater(f2, throwsStateError);
+      expect(service.isSyncBypassActive, isTrue);
+      expect(service.canManageRoles(), isTrue);
+
+      // Third (last) caller finishes: bypass now turns off and reverts fail-closed.
+      releaseThird.complete();
+      await f3;
+      expect(service.isSyncBypassActive, isFalse);
+      expect(service.canManageRoles(), isFalse);
     });
   });
 
