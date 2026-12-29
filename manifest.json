@@ -3,7 +3,7 @@
     "short_name": "GILT",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#FFFFFF",
+    "background_color": "#f8f6ef",
     "theme_color": "#5B3716",
     "description": "GILT - Government Institute of Leather Technology",
     "orientation": "portrait-primary",
