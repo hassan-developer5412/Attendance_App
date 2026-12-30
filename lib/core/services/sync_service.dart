@@ -2028,78 +2028,51 @@ class SyncService with ChangeNotifier {
   // PULL: Supabase -> SQLite (Supabase is the source of truth)
   // ===========================================================================
 
-  /// Foreign-key dependency tiers for pulling tables from Supabase.
-  ///
-  /// Tables within a tier are pulled concurrently with `Future.wait`; tiers
-  /// run sequentially so parent tables land before their children. Per-table
-  /// errors are caught and logged so one failed table never aborts a tier.
-  ///
-  /// Tier 1 (independent): institutes, roles, permissions, academic_sessions
-  /// Tier 2 (depends on Tier 1): departments, role_permissions, users,
-  ///   profiles, user_roles, user_departments
-  /// Tier 3 (remaining pulled tables): classes, subject_chapters,
-  ///   scheduled_test_topics, test_results, student_test_topic_assessments,
-  ///   attendance_records, leave_requests, lab_inventory, notices
-  /// Tier 4 (Tier 3 tables that depend on another Tier 3 table): teachers,
-  ///   students, subjects, subject_topics, scheduled_tests, attendance_sessions,
-  ///   timetable_slots
-  static final List<String> _pullTier1 = <String>[
+  /// Pull order for the default full sync. Each table has its own tier so
+  /// parent rows are committed before any child pull starts.
+  static final List<List<String>> _pullAllTiers = <String>[
     'institutes',
+    'departments',
+    'academic_sessions',
+    'classes',
+    'users',
     'roles',
     'permissions',
-    'academic_sessions',
-  ];
-
-  static final List<String> _pullTier2 = <String>[
-    'departments',
     'role_permissions',
-    'users',
-    'profiles',
     'user_roles',
     'user_departments',
-  ];
-
-  static final List<String> _pullTier3 = <String>[
-    'classes',
+    'profiles',
+    'teachers',
+    'students',
+    'parents',
+    'subjects',
+    'timetable_slots',
+    'attendance_sessions',
+    'attendance_records',
     'subject_chapters',
+    'subject_topics',
+    'scheduled_tests',
     'scheduled_test_topics',
     'test_results',
     'student_test_topic_assessments',
-    'attendance_records',
     'leave_requests',
     'lab_inventory',
     'notices',
-  ];
+  ].map((table) => <String>[table]).toList(growable: false);
 
-  static final List<String> _pullTier4 = <String>[
-    'teachers',
-    'students',
-    'subjects',
-    'subject_topics',
-    'scheduled_tests',
-    'attendance_sessions',
-    'timetable_slots',
-  ];
-
-  static final List<String> _pullTier5 = <String>['parents'];
-
-  /// Tables pulled during login bootstrap — only the data needed to verify a
-  /// user and hydrate RBAC grants. Tier 1 (independent) then Tier 2 (depends
-  /// on Tier 1), each tier pulled concurrently with `Future.wait`.
-  static final List<String> _bootstrapTier1 = <String>[
+  /// Login bootstrap uses the same dependency ordering, restricted to the
+  /// profile and RBAC rows needed to hydrate the authenticated user.
+  static final List<List<String>> _bootstrapTiers = <String>[
     'institutes',
+    'departments',
+    'users',
     'roles',
     'permissions',
-  ];
-
-  static final List<String> _bootstrapTier2 = <String>[
-    'departments',
     'role_permissions',
-    'users',
-    'profiles',
     'user_roles',
     'user_departments',
-  ];
+    'profiles',
+  ].map((table) => <String>[table]).toList(growable: false);
 
   /// RBAC tables replicated from Supabase, pulled alongside the institute
   /// tables. Their local upserts/deletes run inside
@@ -2261,6 +2234,28 @@ class SyncService with ChangeNotifier {
     );
   }
 
+  static String _pullRowKey(String table, Map<String, dynamic> row) {
+    final columns =
+        _compositeKeyColumns[table] ??
+        _pullTieBreakerColumns[table] ??
+        <String>[_idColumns[table] ?? 'id'];
+    return columns
+        .map((column) => '$column=${row[column] ?? '<missing>'}')
+        .join(', ');
+  }
+
+  static bool _isRecoverableRowApplyError(Object error) {
+    if (error is! DatabaseException) return false;
+    final message = error.toString().toLowerCase();
+    return message.contains('constraint failed') ||
+        message.contains('sqlite_constraint') ||
+        message.contains('datatype mismatch') ||
+        message.contains('type mismatch') ||
+        message.contains('syntax error') ||
+        message.contains('incomplete input') ||
+        message.contains('unrecognized token');
+  }
+
   static int _compareCursors(SyncCursor a, SyncCursor b) {
     final tsA = a.lastServerUpdatedAt ?? '';
     final tsB = b.lastServerUpdatedAt ?? '';
@@ -2345,8 +2340,9 @@ class SyncService with ChangeNotifier {
     );
     final changedTables = <String>{};
 
-    /// Pulls every page for one table and commits its new cursor only after
-    /// all pages fetch, parse, and commit with zero errors.
+    /// Pulls every page for one table and commits its cursor after all pages
+    /// are fetched. A row-level SQLite constraint/parse error is isolated and
+    /// skipped; unexpected row failures keep the cursor at its old position.
     Future<void> pullTable(String table) async {
       final hasUpdatedAt = _tablesWithUpdatedAt.contains(table);
       final orderColumns = _orderColumnsFor(table);
@@ -2357,6 +2353,7 @@ class SyncService with ChangeNotifier {
       var offset = 0;
       var totalRows = 0;
       var tableChanged = false;
+      var cursorSafe = true;
       SyncCursor? maxCursor;
       final fetchSw = Stopwatch();
       final applySw = Stopwatch();
@@ -2376,30 +2373,77 @@ class SyncService with ChangeNotifier {
         if (rows.isEmpty) break;
 
         applySw.start();
+        final remoteRows = rows
+            .map((row) => Map<String, dynamic>.from(row))
+            .toList(growable: false);
         SyncCursor? batchMaxCursor;
-        await db.transaction((txn) async {
-          for (final rawRow in rows) {
-            final remoteRow = Map<String, dynamic>.from(rawRow);
-            final changed = await applyRemoteRow(txn, table, remoteRow);
-            if (changed) {
-              tableChanged = true;
+        if (hasUpdatedAt) {
+          for (final remoteRow in remoteRows) {
+            final candidate = _extractCursorForRow(table, remoteRow);
+            if (candidate != null &&
+                (batchMaxCursor == null ||
+                    _compareCursors(candidate, batchMaxCursor) > 0)) {
+              batchMaxCursor = candidate;
             }
-            if (hasUpdatedAt) {
-              final candidate = _extractCursorForRow(table, remoteRow);
-              if (candidate != null &&
-                  (batchMaxCursor == null ||
-                      _compareCursors(candidate, batchMaxCursor!) > 0)) {
-                batchMaxCursor = candidate;
+          }
+        }
+
+        try {
+          var batchChanged = false;
+          await db.transaction((txn) async {
+            for (final remoteRow in remoteRows) {
+              if (await applyRemoteRow(txn, table, remoteRow)) {
+                batchChanged = true;
+              }
+            }
+          });
+          if (batchChanged) {
+            tableChanged = true;
+            changedTables.add(table);
+          }
+        } catch (batchError, batchStack) {
+          if (!_isRecoverableRowApplyError(batchError)) {
+            Error.throwWithStackTrace(batchError, batchStack);
+          }
+
+          _log(
+            'WARNING: batched apply for "$table" rolled back with SQLite error '
+            '($batchError); retrying rows in isolated transactions',
+          );
+          for (final remoteRow in remoteRows) {
+            try {
+              final changed = await db.transaction<bool>(
+                (txn) => applyRemoteRow(txn, table, remoteRow),
+              );
+              if (changed) {
+                tableChanged = true;
+                changedTables.add(table);
+              }
+            } catch (rowError, rowStack) {
+              final key = _pullRowKey(table, remoteRow);
+              _log(
+                'WARNING: skipped "$table" row ($key); SQLite/apply error: '
+                '$rowError',
+              );
+              if (!_isRecoverableRowApplyError(rowError)) {
+                cursorSafe = false;
+                _logError(
+                  '$logPrefix unexpected row failure for "$table" ($key); '
+                  'cursor will not advance',
+                  rowError,
+                  rowStack,
+                );
               }
             }
           }
-        });
+        }
         applySw.stop();
 
         totalRows += rows.length;
-        if (batchMaxCursor != null &&
+        if (cursorSafe &&
+            batchMaxCursor != null &&
             (maxCursor == null ||
-                _compareCursors(batchMaxCursor!, maxCursor) > 0)) {
+                _compareCursors(batchMaxCursor, maxCursor) > 0)) {
           maxCursor = batchMaxCursor;
         }
 
@@ -2412,9 +2456,11 @@ class SyncService with ChangeNotifier {
         changedTables.add(table);
       }
 
-      // Per-table commit safety: only advance this table's cursor after every
-      // page succeeded with zero errors. Never use DateTime.now().
-      if (hasUpdatedAt && maxCursor != null) {
+      // Known poison rows are intentionally passed by the cursor after they
+      // are individually isolated and logged. Unexpected apply errors keep
+      // the previous cursor so they can be retried; fetch failures still leave
+      // the cursor untouched. Never use DateTime.now().
+      if (hasUpdatedAt && cursorSafe && maxCursor != null) {
         final previous = _cursorCache[table];
         if (previous == null || _compareCursors(maxCursor, previous) > 0) {
           await _saveCursor(
@@ -2483,7 +2529,7 @@ class SyncService with ChangeNotifier {
   }) async {
     final totalSw = Stopwatch()..start();
     await _pullTablesWithCursors(
-      tiers: tiers ?? <List<String>>[_bootstrapTier1, _bootstrapTier2],
+      tiers: tiers ?? _bootstrapTiers,
       forceFull: false,
       pageFetcher: pageFetcher ?? _fetchPageFromSupabase,
       pageSize: pageSize,
@@ -2508,15 +2554,7 @@ class SyncService with ChangeNotifier {
   }) async {
     final totalSw = Stopwatch()..start();
     final changedTables = await _pullTablesWithCursors(
-      tiers:
-          tiers ??
-          <List<String>>[
-            _pullTier1,
-            _pullTier2,
-            _pullTier3,
-            _pullTier4,
-            _pullTier5,
-          ],
+      tiers: tiers ?? _pullAllTiers,
       forceFull: forceFull,
       pageFetcher: pageFetcher ?? _fetchPageFromSupabase,
       pageSize: pageSize,

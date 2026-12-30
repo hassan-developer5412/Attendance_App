@@ -133,10 +133,7 @@ class _SupabaseAuthCloudGateway implements AuthCloudGateway {
   }) async {
     final client = Supabase.instance.client;
     final res = await client.auth
-        .signInWithPassword(
-          email: email.trim(),
-          password: password,
-        )
+        .signInWithPassword(email: email.trim(), password: password)
         .timeout(const Duration(seconds: 10));
     final authUser = res.user;
     if (authUser == null) return null;
@@ -154,12 +151,6 @@ class _SupabaseAuthCloudGateway implements AuthCloudGateway {
         publicUserRow = await client
             .from('users')
             .select()
-            .eq('auth_user_id', authUser.id)
-            .maybeSingle()
-            .timeout(const Duration(seconds: 10));
-        publicUserRow ??= await client
-            .from('users')
-            .select()
             .eq('id', authUser.id)
             .maybeSingle()
             .timeout(const Duration(seconds: 10));
@@ -170,17 +161,20 @@ class _SupabaseAuthCloudGateway implements AuthCloudGateway {
 
     return CloudAuthProfile(
       authUserId: authUser.id,
-      profile: profileRow != null ? Map<String, dynamic>.from(profileRow) : null,
-      publicUser:
-          publicUserRow != null ? Map<String, dynamic>.from(publicUserRow) : null,
+      profile: profileRow != null
+          ? Map<String, dynamic>.from(profileRow)
+          : null,
+      publicUser: publicUserRow != null
+          ? Map<String, dynamic>.from(publicUserRow)
+          : null,
     );
   }
 
   @override
   Future<void> signOut() async {
-    await Supabase.instance.client.auth
-        .signOut()
-        .timeout(const Duration(seconds: 10));
+    await Supabase.instance.client.auth.signOut().timeout(
+      const Duration(seconds: 10),
+    );
   }
 
   @override
@@ -188,8 +182,9 @@ class _SupabaseAuthCloudGateway implements AuthCloudGateway {
       SyncService.instance.pullAll().timeout(const Duration(seconds: 10));
 
   @override
-  Future<void> pullAuthBootstrap() =>
-      SyncService.instance.pullAuthBootstrap().timeout(const Duration(seconds: 10));
+  Future<void> pullAuthBootstrap() => SyncService.instance
+      .pullAuthBootstrap()
+      .timeout(const Duration(seconds: 10));
 
   @override
   Future<void> flushSyncQueue() => SyncService.instance.flushSyncQueue();
@@ -219,10 +214,10 @@ class AuthStore extends ChangeNotifier {
     SecureStorage? secureStorage,
     DatabaseHelper? databaseHelper,
     AuthCloudGateway? cloudGateway,
-  })  : _userRepository = userRepository ?? UserRepository(),
-        _secureStorage = secureStorage ?? const FlutterSecureStorageAdapter(),
-        _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
-        _cloudGateway = cloudGateway ?? const _SupabaseAuthCloudGateway();
+  }) : _userRepository = userRepository ?? UserRepository(),
+       _secureStorage = secureStorage ?? const FlutterSecureStorageAdapter(),
+       _databaseHelper = databaseHelper ?? DatabaseHelper.instance,
+       _cloudGateway = cloudGateway ?? const _SupabaseAuthCloudGateway();
 
   final UserRepository _userRepository;
   final SecureStorage _secureStorage;
@@ -324,8 +319,9 @@ class AuthStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final prefs = await SharedPreferences.getInstance()
-          .timeout(const Duration(seconds: 10));
+      final prefs = await SharedPreferences.getInstance().timeout(
+        const Duration(seconds: 10),
+      );
 
       // Restore the centralized tenant id learned at a previous login.
       final savedInstituteId = prefs.getString(AppConstants.prefInstituteId);
@@ -336,8 +332,7 @@ class AuthStore extends ChangeNotifier {
       // One-time migration: move any legacy plaintext session out of
       // SharedPreferences and into flutter_secure_storage, then clear the
       // plaintext keys.
-      await _migrateLegacySession(prefs)
-          .timeout(const Duration(seconds: 10));
+      await _migrateLegacySession(prefs).timeout(const Duration(seconds: 10));
 
       final userIdStr = await _secureStorage
           .read(key: _sessionKeyUserId)
@@ -373,8 +368,7 @@ class AuthStore extends ChangeNotifier {
       final corruptedTimestamps =
           (expiresAtStr != null && expiresAt == null) ||
           (lastActivityStr != null && lastActivity == null);
-      final absoluteExpired =
-          expiresAt != null && now.isAfter(expiresAt);
+      final absoluteExpired = expiresAt != null && now.isAfter(expiresAt);
       final idleExpired =
           lastActivity != null &&
           now.difference(lastActivity) > effectiveIdleTtl;
@@ -402,8 +396,8 @@ class AuthStore extends ChangeNotifier {
         _lastAuthError = user.isDeleted
             ? 'This account is no longer active.'
             : user.isSuspended
-                ? 'This account is suspended. Contact your institute administrator.'
-                : 'This account is temporarily locked.';
+            ? 'This account is suspended. Contact your institute administrator.'
+            : 'This account is temporarily locked.';
         return;
       }
 
@@ -415,14 +409,13 @@ class AuthStore extends ChangeNotifier {
       } catch (_) {}
       // Refresh idle activity on restore.
       await _secureStorage
-          .write(
-            key: _sessionKeyLastActivity,
-            value: now.toIso8601String(),
-          )
+          .write(key: _sessionKeyLastActivity, value: now.toIso8601String())
           .timeout(const Duration(seconds: 10));
     } on PlatformException catch (e, stack) {
       _errorMessage = 'Session restoration error: $e';
-      debugPrint('AuthStore.init PlatformException (clearing corrupted keys): $e\n$stack');
+      debugPrint(
+        'AuthStore.init PlatformException (clearing corrupted keys): $e\n$stack',
+      );
       await _clearSecureSessionKeys();
     } catch (e, stack) {
       _errorMessage = 'Session restoration error: $e';
@@ -486,7 +479,9 @@ class AuthStore extends ChangeNotifier {
             try {
               await _cloudGateway.pullAuthBootstrap();
             } catch (e) {
-              debugPrint('SyncService.pullAuthBootstrap failed or timed out: $e');
+              debugPrint(
+                'SyncService.pullAuthBootstrap failed or timed out: $e',
+              );
             } finally {
               bootstrapSw.stop();
               if (kDebugMode) {
@@ -520,8 +515,8 @@ class AuthStore extends ChangeNotifier {
             : null;
         _lastAuthError = unlockedAt != null
             ? 'Too many failed attempts. This account is locked until '
-                '${unlockedAt.hour.toString().padLeft(2, '0')}:'
-                '${unlockedAt.minute.toString().padLeft(2, '0')}. Try again later.'
+                  '${unlockedAt.hour.toString().padLeft(2, '0')}:'
+                  '${unlockedAt.minute.toString().padLeft(2, '0')}. Try again later.'
             : 'Too many failed attempts. This account is temporarily locked.';
         return null;
       }
@@ -530,8 +525,10 @@ class AuthStore extends ChangeNotifier {
       if (!signedInViaCloud) {
         final cloudSw = Stopwatch()..start();
         try {
-          await _signInToSupabase(user, password)
-              .timeout(const Duration(seconds: 10));
+          await _signInToSupabase(
+            user,
+            password,
+          ).timeout(const Duration(seconds: 10));
         } catch (e) {
           debugPrint('Supabase sign-in timed out or failed: $e');
         } finally {
@@ -579,16 +576,10 @@ class AuthStore extends ChangeNotifier {
 
       if (rememberMe) {
         await _secureStorage
-            .write(
-              key: _sessionKeyUserId,
-              value: user.id,
-            )
+            .write(key: _sessionKeyUserId, value: user.id)
             .timeout(const Duration(seconds: 10));
         await _secureStorage
-            .write(
-              key: _sessionKeyUserRole,
-              value: user.role.value,
-            )
+            .write(key: _sessionKeyUserRole, value: user.role.value)
             .timeout(const Duration(seconds: 10));
         await _secureStorage
             .write(
@@ -597,16 +588,10 @@ class AuthStore extends ChangeNotifier {
             )
             .timeout(const Duration(seconds: 10));
         await _secureStorage
-            .write(
-              key: _sessionKeyLastActivity,
-              value: now.toIso8601String(),
-            )
+            .write(key: _sessionKeyLastActivity, value: now.toIso8601String())
             .timeout(const Duration(seconds: 10));
         await _secureStorage
-            .write(
-              key: _sessionKeyRememberMe,
-              value: 'true',
-            )
+            .write(key: _sessionKeyRememberMe, value: 'true')
             .timeout(const Duration(seconds: 10));
       } else {
         await _clearSecureSessionKeys();
@@ -617,9 +602,7 @@ class AuthStore extends ChangeNotifier {
       // skeleton while Supabase sync pulls run non-blocking in the background.
       if (_cloudGateway.isReady) {
         _isHydrating = true;
-        unawaited(
-          _hydratePostLogin(user, signedInViaCloud: signedInViaCloud),
-        );
+        unawaited(_hydratePostLogin(user, signedInViaCloud: signedInViaCloud));
       }
 
       return _currentUser;
@@ -653,7 +636,9 @@ class AuthStore extends ChangeNotifier {
         try {
           await _cloudGateway.pullAuthBootstrap();
         } catch (e) {
-          debugPrint('SyncService.pullAuthBootstrap after cloud login failed: $e');
+          debugPrint(
+            'SyncService.pullAuthBootstrap after cloud login failed: $e',
+          );
         } finally {
           bootstrapSw.stop();
           if (kDebugMode) {
@@ -701,13 +686,12 @@ class AuthStore extends ChangeNotifier {
     String username = AppConstants.defaultAdminUsername,
     String displayName = AppConstants.defaultAdminDisplayName,
     String email = AppConstants.defaultAdminEmail,
-  }) async =>
-      devBypassLoginForRole(
-        'admin',
-        username: username,
-        displayName: displayName,
-        email: email,
-      );
+  }) async => devBypassLoginForRole(
+    'admin',
+    username: username,
+    displayName: displayName,
+    email: email,
+  );
 
   /// Development workaround: bypasses credentials to sign in immediately as a
   /// user with [roleCode] (any predefined [Role] code).
@@ -728,7 +712,8 @@ class AuthStore extends ChangeNotifier {
   /// Throws [UnsupportedError] outside debug builds; UI callers are gated
   /// behind `if (kDebugMode)` so none of this logic is reachable in
   /// profile/release builds.
-  Future<User> devBypassLoginForRole(String roleCode, {
+  Future<User> devBypassLoginForRole(
+    String roleCode, {
     String? username,
     String? displayName,
     String? email,
@@ -751,8 +736,9 @@ class AuthStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final db = await _databaseHelper.database
-          .timeout(const Duration(seconds: 10));
+      final db = await _databaseHelper.database.timeout(
+        const Duration(seconds: 10),
+      );
       try {
         await SchemaMigrationV9.execute(db)
             .timeout(const Duration(seconds: 10));
@@ -805,10 +791,14 @@ class AuthStore extends ChangeNotifier {
           'institute_id': AppConstants.defaultInstituteId,
         };
         if (hasRollNo) {
-          insertData['roll_no'] = normalized == 'student' ? 'DEV-STU-001' : null;
+          insertData['roll_no'] = normalized == 'student'
+              ? 'DEV-STU-001'
+              : null;
         }
         if (hasEmployeeId) {
-          insertData['employee_id'] = normalized == 'teacher' ? 'EMP-DEV-001' : null;
+          insertData['employee_id'] = normalized == 'teacher'
+              ? 'EMP-DEV-001'
+              : null;
         }
         await db.insert('users', insertData);
       } else {
@@ -819,10 +809,14 @@ class AuthStore extends ChangeNotifier {
           'sync_status': 'PENDING',
         };
         if (hasRollNo) {
-          updateData['roll_no'] = normalized == 'student' ? 'DEV-STU-001' : null;
+          updateData['roll_no'] = normalized == 'student'
+              ? 'DEV-STU-001'
+              : null;
         }
         if (hasEmployeeId) {
-          updateData['employee_id'] = normalized == 'teacher' ? 'EMP-DEV-001' : null;
+          updateData['employee_id'] = normalized == 'teacher'
+              ? 'EMP-DEV-001'
+              : null;
         }
         await db.update(
           'users',
@@ -863,19 +857,16 @@ class AuthStore extends ChangeNotifier {
           limit: 1,
         );
         if (urRows.isEmpty) {
-          await db.insert(
-            'user_roles',
-            {
-              'id': UuidUtils.generate(),
-              'user_id': user.id,
-              'role_id': roleId,
-              'institute_id': AppConstants.defaultInstituteId,
-              'assigned_at': now.toIso8601String(),
-              'sync_status': 'SYNCED',
-              'is_deleted': 0,
-              'is_synced': 1,
-            },
-          );
+          await db.insert('user_roles', {
+            'id': UuidUtils.generate(),
+            'user_id': user.id,
+            'role_id': roleId,
+            'institute_id': AppConstants.defaultInstituteId,
+            'assigned_at': now.toIso8601String(),
+            'sync_status': 'SYNCED',
+            'is_deleted': 0,
+            'is_synced': 1,
+          });
         }
       } catch (_) {}
 
@@ -904,10 +895,7 @@ class AuthStore extends ChangeNotifier {
           key: _sessionKeyLastActivity,
           value: now.toIso8601String(),
         );
-        await _secureStorage.write(
-          key: _sessionKeyRememberMe,
-          value: 'true',
-        );
+        await _secureStorage.write(key: _sessionKeyRememberMe, value: 'true');
       } catch (_) {}
 
       return _currentUser!;
@@ -944,75 +932,62 @@ class AuthStore extends ChangeNotifier {
   }
 
   Future<void> _upsertDevTeacher(Database db, User user, DateTime now) async {
-    await db.insert(
-      'teachers',
-      {
-        'id': UuidUtils.deterministic('teachers', user.id),
-        'name': user.displayName,
-        'subject': 'Development',
-        'email': user.email,
-        'username': user.username,
-        'password': '',
-        'class_id': null,
-        'is_active': 1,
-        'employee_code': 'EMP-DEV-001',
-        'designation': 'Instructor',
-        'department_id': null,
-        'created_at': now.toIso8601String(),
-        'updated_at': now.toIso8601String(),
-        'sync_status': 'SYNCED',
-        'is_deleted': 0,
-        'institute_id': AppConstants.defaultInstituteId,
-        'is_synced': 1,
-        'user_id': user.id,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('teachers', {
+      'id': UuidUtils.deterministic('teachers', user.id),
+      'name': user.displayName,
+      'subject': 'Development',
+      'email': user.email,
+      'username': user.username,
+      'password': '',
+      'class_id': null,
+      'is_active': 1,
+      'employee_code': 'EMP-DEV-001',
+      'designation': 'Instructor',
+      'department_id': null,
+      'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+      'sync_status': 'SYNCED',
+      'is_deleted': 0,
+      'institute_id': AppConstants.defaultInstituteId,
+      'is_synced': 1,
+      'user_id': user.id,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> _upsertDevStudent(Database db, User user, DateTime now) async {
     final classId = UuidUtils.deterministic('classes', 'dev_class');
-    await db.insert(
-      'classes',
-      {
-        'id': classId,
-        'name': 'Dev Class',
-        'section': 'A',
-        'room': 'DEV-001',
-        'class_name': 'Dev Class',
-        'current_year': '1st Year',
-        'created_at': now.toIso8601String(),
-        'updated_at': now.toIso8601String(),
-        'sync_status': 'SYNCED',
-        'is_deleted': 0,
-        'institute_id': AppConstants.defaultInstituteId,
-        'is_synced': 1,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-    await db.insert(
-      'students',
-      {
-        'id': UuidUtils.deterministic('students', user.id),
-        'name': user.displayName,
-        'roll_number': 'DEV-STU-001',
-        'class_id': classId,
-        'is_active': 1,
-        'roll_no': 'DEV-STU-001',
-        'full_name': user.displayName,
-        'father_name': '',
-        'status': 'ACTIVE',
-        'created_at': now.toIso8601String(),
-        'updated_at': now.toIso8601String(),
-        'sync_status': 'SYNCED',
-        'is_deleted': 0,
-        'institute_id': AppConstants.defaultInstituteId,
-        'is_synced': 1,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('classes', {
+      'id': classId,
+      'name': 'Dev Class',
+      'section': 'A',
+      'room': 'DEV-001',
+      'class_name': 'Dev Class',
+      'current_year': '1st Year',
+      'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+      'sync_status': 'SYNCED',
+      'is_deleted': 0,
+      'institute_id': AppConstants.defaultInstituteId,
+      'is_synced': 1,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert('students', {
+      'id': UuidUtils.deterministic('students', user.id),
+      'name': user.displayName,
+      'roll_number': 'DEV-STU-001',
+      'class_id': classId,
+      'is_active': 1,
+      'roll_no': 'DEV-STU-001',
+      'full_name': user.displayName,
+      'father_name': '',
+      'status': 'ACTIVE',
+      'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+      'sync_status': 'SYNCED',
+      'is_deleted': 0,
+      'institute_id': AppConstants.defaultInstituteId,
+      'is_synced': 1,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
-
 
   /// Re-validates the in-memory session against the local database: reloads
   /// the current user row and clears the session when the account has been
@@ -1029,13 +1004,16 @@ class AuthStore extends ChangeNotifier {
       final fresh = await _userRepository
           .getById(current.id)
           .timeout(const Duration(seconds: 10));
-      if (fresh == null || fresh.isDeleted || fresh.isSuspended || fresh.isLocked) {
+      if (fresh == null ||
+          fresh.isDeleted ||
+          fresh.isSuspended ||
+          fresh.isLocked) {
         await logout(clearSecure: true);
         _lastAuthError = fresh == null || fresh.isDeleted
             ? 'This account is no longer active.'
             : fresh.isSuspended
-                ? 'This account is suspended. Contact your institute administrator.'
-                : 'This account is temporarily locked.';
+            ? 'This account is suspended. Contact your institute administrator.'
+            : 'This account is temporarily locked.';
         notifyListeners();
         return false;
       }
@@ -1105,16 +1083,12 @@ class AuthStore extends ChangeNotifier {
       created_at TEXT NOT NULL
     )''');
 
-    await db.insert(
-      'password_reset_codes',
-      {
-        'email': normalized,
-        'code_hash': BCrypt.hashpw(code, BCrypt.gensalt()),
-        'expires_at': expiresAt.toIso8601String(),
-        'created_at': now.toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('password_reset_codes', {
+      'email': normalized,
+      'code_hash': BCrypt.hashpw(code, BCrypt.gensalt()),
+      'expires_at': expiresAt.toIso8601String(),
+      'created_at': now.toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
 
     if (kDebugMode) _lastSentOtp = code;
     return true;
@@ -1140,18 +1114,17 @@ class AuthStore extends ChangeNotifier {
   /// wrong (wrong attempts are counted; three wrong attempts consume the
   /// code).
   Future<bool> resetPasswordWithOtp(
-      String email, String otp, String newPassword) async {
+    String email,
+    String otp,
+    String newPassword,
+  ) async {
     final normalized = email.trim().toLowerCase();
     final db = await _databaseHelper.database;
 
     final rows = await db.query(
       'password_reset_codes',
-      where:
-          'email = ? AND used_at IS NULL AND expires_at > ?',
-      whereArgs: [
-        normalized,
-        DateTime.now().toUtc().toIso8601String(),
-      ],
+      where: 'email = ? AND used_at IS NULL AND expires_at > ?',
+      whereArgs: [normalized, DateTime.now().toUtc().toIso8601String()],
       limit: 1,
     );
     if (rows.isEmpty) return false;
@@ -1200,11 +1173,7 @@ class AuthStore extends ChangeNotifier {
     if (!SupabaseConfig.isReady) return false;
     try {
       final res = await Supabase.instance.client.auth
-          .signUp(
-            email: email,
-            password: password,
-            data: data,
-          )
+          .signUp(email: email, password: password, data: data)
           .timeout(const Duration(seconds: 10));
       return res.user != null;
     } catch (e) {
@@ -1302,29 +1271,32 @@ class AuthStore extends ChangeNotifier {
         (profile['role'] ?? publicUser?['role'])?.toString().trim() ?? '';
     final role = UserRole.fromString(roleStr.isEmpty ? 'teacher' : roleStr);
 
-    final resolvedEmailRaw =
-        (profile['email'] ?? publicUser?['email'])?.toString().trim();
-    final resolvedEmail = (resolvedEmailRaw != null && resolvedEmailRaw.isNotEmpty)
+    final resolvedEmailRaw = (profile['email'] ?? publicUser?['email'])
+        ?.toString()
+        .trim();
+    final resolvedEmail =
+        (resolvedEmailRaw != null && resolvedEmailRaw.isNotEmpty)
         ? resolvedEmailRaw
         : email;
 
-    final displayNameRaw = (profile['display_name'] ??
-            profile['full_name'] ??
-            publicUser?['display_name'])
-        ?.toString()
-        .trim();
+    final displayNameRaw =
+        (profile['display_name'] ??
+                profile['full_name'] ??
+                publicUser?['display_name'])
+            ?.toString()
+            .trim();
     final displayName = (displayNameRaw != null && displayNameRaw.isNotEmpty)
         ? displayNameRaw
         : resolvedEmail;
 
-    final usernameRaw =
-        (publicUser?['username'] ?? profile['username'])?.toString().trim();
+    final usernameRaw = (publicUser?['username'] ?? profile['username'])
+        ?.toString()
+        .trim();
     final username = (usernameRaw != null && usernameRaw.isNotEmpty)
         ? usernameRaw
         : resolvedEmail;
 
-    final userIdRaw =
-        (publicUser?['id'] ?? profile['id'])?.toString().trim();
+    final userIdRaw = (publicUser?['id'] ?? profile['id'])?.toString().trim();
     final candidateUserId = (userIdRaw != null && userIdRaw.isNotEmpty)
         ? userIdRaw
         : cloudAuth.authUserId;
@@ -1373,8 +1345,9 @@ class AuthStore extends ChangeNotifier {
     String? rollNo,
     String? employeeId,
   }) async {
-    final db = await _databaseHelper.database
-        .timeout(const Duration(seconds: 10));
+    final db = await _databaseHelper.database.timeout(
+      const Duration(seconds: 10),
+    );
     final columns = await _usersTableColumns(db);
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final passwordHash = BCrypt.hashpw(password, BCrypt.gensalt());
@@ -1413,12 +1386,7 @@ class AuthStore extends ChangeNotifier {
     };
 
     if (existing.isNotEmpty) {
-      await db.update(
-        'users',
-        row,
-        where: 'id = ?',
-        whereArgs: [userId],
-      );
+      await db.update('users', row, where: 'id = ?', whereArgs: [userId]);
       row['created_at'] = existing.first['created_at'] ?? nowIso;
     } else {
       row['created_at'] = nowIso;
@@ -1442,10 +1410,7 @@ class AuthStore extends ChangeNotifier {
     if (!SupabaseConfig.isReady || user.email.isEmpty) return;
     try {
       final res = await Supabase.instance.client.auth
-          .signInWithPassword(
-            email: user.email,
-            password: password,
-          )
+          .signInWithPassword(email: user.email, password: password)
           .timeout(const Duration(seconds: 10));
       final cloudUser = res.user;
       if (cloudUser == null) return;
@@ -1525,7 +1490,9 @@ class AuthStore extends ChangeNotifier {
       _sessionKeyRememberMe,
     ]) {
       try {
-        await _secureStorage.delete(key: key).timeout(const Duration(seconds: 10));
+        await _secureStorage
+            .delete(key: key)
+            .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('Failed to clear secure storage key "$key": $e');
       }
@@ -1551,10 +1518,7 @@ class AuthStore extends ChangeNotifier {
     if (legacyUserId != null && legacyUserId.isNotEmpty) {
       await _secureStorage.write(key: _sessionKeyUserId, value: legacyUserId);
       if (legacyRole != null && legacyRole.isNotEmpty) {
-        await _secureStorage.write(
-          key: _sessionKeyUserRole,
-          value: legacyRole,
-        );
+        await _secureStorage.write(key: _sessionKeyUserRole, value: legacyRole);
       }
       // Conservative expiry/activity values for migrated sessions: treat as
       // created now so the full TTL window applies going forward.
@@ -1567,10 +1531,7 @@ class AuthStore extends ChangeNotifier {
         key: _sessionKeyLastActivity,
         value: now.toIso8601String(),
       );
-      await _secureStorage.write(
-        key: _sessionKeyRememberMe,
-        value: 'true',
-      );
+      await _secureStorage.write(key: _sessionKeyRememberMe, value: 'true');
     }
 
     await prefs.remove(AppConstants.prefUserId);
