@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/utils/pdf_report_service.dart';
 
 class StudentIdCardData {
   const StudentIdCardData({
@@ -222,7 +223,7 @@ class StudentIdCardPdfService {
                                   borderRadius: pw.BorderRadius.circular(4),
                                 ),
                                 child: pw.Text(
-                                  'GOVERNMENT OF THE PUNJAB',
+                                  sanitizePdfText('GOVERNMENT OF THE PUNJAB'),
                                   textAlign: pw.TextAlign.center,
                                   style: pw.TextStyle(
                                     color: PdfColors.white,
@@ -233,7 +234,9 @@ class StudentIdCardPdfService {
                               ),
                               pw.SizedBox(height: 1.5),
                               pw.Text(
-                                'TECHNICAL EDUCATION & VOCATIONAL TRAINING AUTHORITY',
+                                sanitizePdfText(
+                                  'TECHNICAL EDUCATION & VOCATIONAL TRAINING AUTHORITY',
+                                ),
                                 textAlign: pw.TextAlign.center,
                                 maxLines: 1,
                                 style: pw.TextStyle(
@@ -243,7 +246,9 @@ class StudentIdCardPdfService {
                                 ),
                               ),
                               pw.Text(
-                                'GOVT. INSTITUTE OF LEATHER TECHNOLOGY',
+                                sanitizePdfText(
+                                  'GOVT. INSTITUTE OF LEATHER TECHNOLOGY',
+                                ),
                                 textAlign: pw.TextAlign.center,
                                 maxLines: 1,
                                 style: pw.TextStyle(
@@ -253,7 +258,7 @@ class StudentIdCardPdfService {
                                 ),
                               ),
                               pw.Text(
-                                'G.T. ROAD, GUJRANWALA.',
+                                sanitizePdfText('G.T. ROAD, GUJRANWALA.'),
                                 textAlign: pw.TextAlign.center,
                                 style: pw.TextStyle(
                                   fontSize: 4.3,
@@ -278,7 +283,7 @@ class StudentIdCardPdfService {
                       borderRadius: pw.BorderRadius.circular(4),
                     ),
                     child: pw.Text(
-                      'STUDENT I.D CARD',
+                      sanitizePdfText('STUDENT I.D CARD'),
                       style: pw.TextStyle(
                         color: PdfColors.white,
                         fontSize: 7,
@@ -291,7 +296,7 @@ class StudentIdCardPdfService {
                     height: 8,
                     child: pw.Center(
                       child: pw.Text(
-                        'Academic Year: ${data.academicYear}',
+                        sanitizePdfText('Academic Year: ${data.academicYear}'),
                         style: pw.TextStyle(
                           color: navy,
                           fontSize: 5.8,
@@ -330,7 +335,7 @@ class StudentIdCardPdfService {
                               ),
                               pw.SizedBox(height: 3),
                               pw.Text(
-                                data.student.name,
+                                sanitizePdfText(data.student.name),
                                 textAlign: pw.TextAlign.left,
                                 maxLines: 2,
                                 style: pw.TextStyle(
@@ -342,7 +347,7 @@ class StudentIdCardPdfService {
                               if (fatherName.isNotEmpty) ...[
                                 pw.SizedBox(height: 1),
                                 pw.Text(
-                                  'S/O $fatherName',
+                                  sanitizePdfText('S/O $fatherName'),
                                   textAlign: pw.TextAlign.left,
                                   maxLines: 2,
                                   style: pw.TextStyle(
@@ -374,7 +379,7 @@ class StudentIdCardPdfService {
                                 child: photo == null
                                     ? pw.Center(
                                         child: pw.Text(
-                                          'PHOTO',
+                                          sanitizePdfText('PHOTO'),
                                           style: pw.TextStyle(
                                             color: PdfColor.fromHex('#64748B'),
                                             fontSize: 6.5,
@@ -410,13 +415,13 @@ class StudentIdCardPdfService {
                               ),
                               pw.SizedBox(height: 1),
                               pw.Text(
-                                'Issuing Authority Signature',
+                                sanitizePdfText('Issuing Authority Signature'),
                                 textAlign: pw.TextAlign.center,
                                 maxLines: 1,
                                 style: pw.TextStyle(color: navy, fontSize: 3.7),
                               ),
                               pw.Text(
-                                'Project Director',
+                                sanitizePdfText('Project Director'),
                                 textAlign: pw.TextAlign.center,
                                 style: pw.TextStyle(
                                   color: navy,
@@ -474,7 +479,7 @@ class StudentIdCardPdfService {
           pw.SizedBox(
             width: 39,
             child: pw.Text(
-              label,
+              sanitizePdfText(label),
               maxLines: 1,
               style: pw.TextStyle(
                 color: PdfColor.fromHex('#334155'),
@@ -486,7 +491,7 @@ class StudentIdCardPdfService {
           pw.Expanded(
             child: pw.Center(
               child: pw.Text(
-                value,
+                sanitizePdfText(value),
                 textAlign: pw.TextAlign.center,
                 maxLines: 1,
                 style: pw.TextStyle(
@@ -534,7 +539,7 @@ class StudentIdCardPdfService {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
                   pw.Text(
-                    'GOVT. INSTITUTE OF LEATHER TECHNOLOGY',
+                    sanitizePdfText('GOVT. INSTITUTE OF LEATHER TECHNOLOGY'),
                     textAlign: pw.TextAlign.center,
                     style: pw.TextStyle(
                       color: dark,
@@ -544,7 +549,9 @@ class StudentIdCardPdfService {
                   ),
                   _logo(giltLogo, width: 42, height: 42),
                   pw.Text(
-                    'Growing "Leather & Footwear Industries Through \'ILTIANS\'"',
+                    sanitizePdfText(
+                      'Growing "Leather & Footwear Industries Through \'ILTIANS\'"',
+                    ),
                     textAlign: pw.TextAlign.center,
                     maxLines: 1,
                     style: pw.TextStyle(
@@ -569,7 +576,9 @@ class StudentIdCardPdfService {
                       mainAxisAlignment: pw.MainAxisAlignment.spaceEvenly,
                       children: [
                         pw.Text(
-                          'Issue Date: ${dateFormat.format(data.issueDate)}',
+                          sanitizePdfText(
+                            'Issue Date: ${dateFormat.format(data.issueDate)}',
+                          ),
                           style: pw.TextStyle(
                             color: dark,
                             fontSize: 6,
@@ -578,7 +587,9 @@ class StudentIdCardPdfService {
                         ),
                         pw.Container(width: 0.5, height: 9, color: green),
                         pw.Text(
-                          'Valid Date: ${dateFormat.format(data.validDate)}',
+                          sanitizePdfText(
+                            'Valid Date: ${dateFormat.format(data.validDate)}',
+                          ),
                           style: pw.TextStyle(
                             color: dark,
                             fontSize: 6,
@@ -589,7 +600,7 @@ class StudentIdCardPdfService {
                     ),
                   ),
                   pw.Text(
-                    returnNote,
+                    sanitizePdfText(returnNote),
                     textAlign: pw.TextAlign.center,
                     style: pw.TextStyle(
                       color: PdfColor.fromHex('#374151'),
@@ -645,15 +656,15 @@ class StudentIdCardPdfService {
     return pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.center,
       children: [
-        pw.Text(contactAddress, style: style),
+        pw.Text(sanitizePdfText(contactAddress), style: style),
         pw.SizedBox(width: 3),
         _footerDot(color),
         pw.SizedBox(width: 3),
-        pw.Text(contactPhone, style: style),
+        pw.Text(sanitizePdfText(contactPhone), style: style),
         pw.SizedBox(width: 3),
         _footerDot(color),
         pw.SizedBox(width: 3),
-        pw.Text(contactEmail, style: style),
+        pw.Text(sanitizePdfText(contactEmail), style: style),
       ],
     );
   }

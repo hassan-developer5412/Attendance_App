@@ -4,6 +4,21 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+String sanitizePdfText(String input) {
+  return input
+      .replaceAll('\u2014', '-')
+      .replaceAll('\u2013', '-')
+      .replaceAll('\u2022', '|')
+      .replaceAll('\u00B7', '|')
+      .replaceAll('\u2018', "'")
+      .replaceAll('\u2019', "'")
+      .replaceAll('\u201C', '"')
+      .replaceAll('\u201D', '"')
+      .replaceAll('\u2026', '...')
+      .replaceAll('\u00A0', ' ')
+      .replaceAll(RegExp(r'[^\x00-\x7F]'), '');
+}
+
 /// A single KPI metric displayed in the summary strip at the top of page 1.
 class PdfKpiItem {
   const PdfKpiItem({
@@ -94,13 +109,9 @@ class PdfReportService {
               child: pw.Align(
                 alignment: pw.Alignment.centerLeft,
                 child: tevtaLogo != null
-                    ? pw.Image(
-                        tevtaLogo,
-                        height: 44,
-                        fit: pw.BoxFit.contain,
-                      )
+                    ? pw.Image(tevtaLogo, height: 44, fit: pw.BoxFit.contain)
                     : pw.Text(
-                        'TEVTA PUNJAB',
+                        sanitizePdfText('TEVTA PUNJAB'),
                         style: pw.TextStyle(
                           fontSize: 11,
                           fontWeight: pw.FontWeight.bold,
@@ -119,13 +130,9 @@ class PdfReportService {
               child: pw.Align(
                 alignment: pw.Alignment.centerRight,
                 child: giltLogo != null
-                    ? pw.Image(
-                        giltLogo,
-                        height: 44,
-                        fit: pw.BoxFit.contain,
-                      )
+                    ? pw.Image(giltLogo, height: 44, fit: pw.BoxFit.contain)
                     : pw.Text(
-                        'GILT GUJRANWALA',
+                        sanitizePdfText('GILT GUJRANWALA'),
                         style: pw.TextStyle(
                           fontSize: 11,
                           fontWeight: pw.FontWeight.bold,
@@ -139,7 +146,9 @@ class PdfReportService {
         pw.SizedBox(height: 8),
         pw.Center(
           child: pw.Text(
-            'Government Institute of Leather Technology, Gujranwala',
+            sanitizePdfText(
+              'Government Institute of Leather Technology, Gujranwala',
+            ),
             textAlign: pw.TextAlign.center,
             style: pw.TextStyle(
               fontSize: 13,
@@ -151,7 +160,7 @@ class PdfReportService {
         pw.SizedBox(height: 2),
         pw.Center(
           child: pw.Text(
-            'TEVTA Punjab',
+            sanitizePdfText('TEVTA Punjab'),
             textAlign: pw.TextAlign.center,
             style: pw.TextStyle(
               fontSize: 9,
@@ -173,7 +182,7 @@ class PdfReportService {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    reportTitle,
+                    sanitizePdfText(reportTitle),
                     style: pw.TextStyle(
                       fontSize: 12,
                       fontWeight: pw.FontWeight.bold,
@@ -183,11 +192,8 @@ class PdfReportService {
                   if (subtitle != null && subtitle.trim().isNotEmpty) ...[
                     pw.SizedBox(height: 2),
                     pw.Text(
-                      subtitle.trim(),
-                      style: pw.TextStyle(
-                        fontSize: 8.5,
-                        color: textMuted,
-                      ),
+                      sanitizePdfText(subtitle.trim()),
+                      style: pw.TextStyle(fontSize: 8.5, color: textMuted),
                     ),
                   ],
                 ],
@@ -195,11 +201,8 @@ class PdfReportService {
             ),
             pw.SizedBox(width: 12),
             pw.Text(
-              'Generated: $timestamp',
-              style: pw.TextStyle(
-                fontSize: 8,
-                color: textMuted,
-              ),
+              sanitizePdfText('Generated: $timestamp'),
+              style: pw.TextStyle(fontSize: 8, color: textMuted),
             ),
           ],
         ),
@@ -235,7 +238,7 @@ class PdfReportService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      kpis[i].label.toUpperCase(),
+                      sanitizePdfText(kpis[i].label).toUpperCase(),
                       style: pw.TextStyle(
                         fontSize: 6.5,
                         fontWeight: pw.FontWeight.bold,
@@ -245,7 +248,7 @@ class PdfReportService {
                     ),
                     pw.SizedBox(height: 3),
                     pw.Text(
-                      kpis[i].value,
+                      sanitizePdfText(kpis[i].value),
                       style: pw.TextStyle(
                         fontSize: 13,
                         fontWeight: pw.FontWeight.bold,
@@ -271,14 +274,10 @@ class PdfReportService {
           crossAxisAlignment: pw.CrossAxisAlignment.center,
           children: [
             pw.SizedBox(height: 34),
-            pw.Container(
-              height: 0.7,
-              width: 125,
-              color: textMuted,
-            ),
+            pw.Container(height: 0.7, width: 125, color: textMuted),
             pw.SizedBox(height: 4),
             pw.Text(
-              label,
+              sanitizePdfText(label),
               style: pw.TextStyle(
                 fontSize: 8.5,
                 fontWeight: pw.FontWeight.bold,
@@ -348,7 +347,8 @@ class PdfReportService {
     final tevtaLogo = await _loadLogo(tevtaLogoAsset);
     final giltLogo = await _loadLogo(giltLogoAsset);
 
-    final resolvedStatusCol = statusColumnIndex ??
+    final resolvedStatusCol =
+        statusColumnIndex ??
         headers.indexWhere((h) => h.trim().toLowerCase() == 'status');
     final numericCols = rightAlignedColumns ?? <int>{};
 
@@ -364,7 +364,7 @@ class PdfReportService {
                   ? pw.Alignment.centerRight
                   : pw.Alignment.centerLeft,
               child: pw.Text(
-                headers[c],
+                sanitizePdfText(headers[c]),
                 style: pw.TextStyle(
                   fontSize: 7.2,
                   fontWeight: pw.FontWeight.bold,
@@ -404,7 +404,7 @@ class PdfReportService {
                       ? pw.Alignment.centerRight
                       : pw.Alignment.centerLeft,
                   child: pw.Text(
-                    c < row.length ? row[c] : '',
+                    sanitizePdfText(c < row.length ? row[c] : ''),
                     style: pw.TextStyle(
                       fontSize: 7,
                       fontWeight: (isDefaulter && c == resolvedStatusCol)
@@ -421,7 +421,7 @@ class PdfReportService {
     }
 
     final doc = pw.Document(
-      title: reportTitle,
+      title: sanitizePdfText(reportTitle),
       author: 'GILT Gujranwala - TEVTA Punjab',
       creator: 'GILT Management System',
     );
@@ -447,11 +447,13 @@ class PdfReportService {
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
                 pw.Text(
-                  'Generated by GILT Management System',
+                  sanitizePdfText('Generated by GILT Management System'),
                   style: pw.TextStyle(fontSize: 7.5, color: textMuted),
                 ),
                 pw.Text(
-                  'Page ${context.pageNumber} of ${context.pagesCount}',
+                  sanitizePdfText(
+                    'Page ${context.pageNumber} of ${context.pagesCount}',
+                  ),
                   style: pw.TextStyle(fontSize: 7.5, color: textMuted),
                 ),
               ],
@@ -470,7 +472,7 @@ class PdfReportService {
               ),
               child: pw.Center(
                 child: pw.Text(
-                  'No records available for this report.',
+                  sanitizePdfText('No records available for this report.'),
                   style: pw.TextStyle(fontSize: 9, color: textMuted),
                 ),
               ),
@@ -485,10 +487,7 @@ class PdfReportService {
                 right: pw.BorderSide(color: borderColor, width: 0.4),
               ),
               columnWidths: columnWidths,
-              children: [
-                tableHeaderRow,
-                ...tableDataRows,
-              ],
+              children: [tableHeaderRow, ...tableDataRows],
             ),
           if (includeSignatures) _buildSignatureBlock(),
         ],
@@ -572,10 +571,7 @@ class PdfReportService {
     final avgRate = studentsWithData > 0 ? rateSum / studentsWithData : 0.0;
 
     final kpis = [
-      PdfKpiItem(
-        label: 'Total Students',
-        value: '${summaryRows.length}',
-      ),
+      PdfKpiItem(label: 'Total Students', value: '${summaryRows.length}'),
       PdfKpiItem(
         label: 'Avg Attendance',
         value: '${avgRate.toStringAsFixed(1)}%',

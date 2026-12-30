@@ -6,38 +6,50 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('PdfReportService', () {
-    test('generates valid attendance summary PDF bytes with defaulters', () async {
-      final bytes = await PdfReportService.generateAttendanceSummaryPdfBytes(
-        summaryRows: [
-          {
-            'roll_number': 'LT-001',
-            'name': 'Ali Raza',
-            'className': 'DAE Leather Year 1',
-            'departmentCode': 'LT',
-            'current_year': '1st Year',
-            'totalSessions': 20,
-            'attendedSessions': 18,
-            'attendanceRate': 90.0,
-          },
-          {
-            'roll_number': 'LT-002',
-            'name': 'Bilal Ahmed',
-            'className': 'DAE Leather Year 1',
-            'departmentCode': 'LT',
-            'current_year': '1st Year',
-            'totalSessions': 20,
-            'attendedSessions': 10,
-            'attendanceRate': 50.0,
-          },
-        ],
-        subtitle: 'Unit test report',
-        generatedAt: DateTime(2026, 12, 28, 10, 30),
-      );
+  test('sanitizes Unicode punctuation for built-in PDF fonts', () {
+    expect(
+      sanitizePdfText(
+        'A\u2014B\u2013C\u2022D\u00B7E\u2018F\u2019G\u201CH\u201DI\u2026J\u00A0K\u2603',
+      ),
+      "A-B-C|D|E'F'G\"H\"I...J K",
+    );
+  });
 
-      expect(bytes, isNotEmpty);
-      expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
-    });
+  group('PdfReportService', () {
+    test(
+      'generates valid attendance summary PDF bytes with defaulters',
+      () async {
+        final bytes = await PdfReportService.generateAttendanceSummaryPdfBytes(
+          summaryRows: [
+            {
+              'roll_number': 'LT-001',
+              'name': 'Ali Raza',
+              'className': 'DAE Leather Year 1',
+              'departmentCode': 'LT',
+              'current_year': '1st Year',
+              'totalSessions': 20,
+              'attendedSessions': 18,
+              'attendanceRate': 90.0,
+            },
+            {
+              'roll_number': 'LT-002',
+              'name': 'Bilal Ahmed',
+              'className': 'DAE Leather Year 1',
+              'departmentCode': 'LT',
+              'current_year': '1st Year',
+              'totalSessions': 20,
+              'attendedSessions': 10,
+              'attendanceRate': 50.0,
+            },
+          ],
+          subtitle: 'Unit test report',
+          generatedAt: DateTime(2026, 12, 28, 10, 30),
+        );
+
+        expect(bytes, isNotEmpty);
+        expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+      },
+    );
 
     test('generates valid multi-page generic table PDF bytes', () async {
       final rows = List.generate(
