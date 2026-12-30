@@ -381,14 +381,19 @@ class SyncService with ChangeNotifier {
 
   static Map<String, dynamic> _userPayload(Map<String, dynamic> row) {
     final user = User.fromMap(row);
-    return <String, dynamic>{
+    final payload = <String, dynamic>{
       ...user.toSupabaseJson(),
       'roll_no': row['roll_no'],
-      'photo_path': row['photo_path'],
       'institute_id': row['institute_id'],
       'is_deleted': _asBool(row['is_deleted']),
       'is_suspended': _asBool(row['is_suspended']),
     };
+    if (row['photo_path'] == null) {
+      payload.remove('photo_path');
+    } else {
+      payload['photo_path'] = row['photo_path'];
+    }
+    return payload;
   }
 
   static Map<String, dynamic> _rolePayload(Map<String, dynamic> row) =>
@@ -503,7 +508,11 @@ class SyncService with ChangeNotifier {
     payload['student_whatsapp'] = row['student_whatsapp'];
     payload['parent_phone'] = row['parent_phone'];
     payload['parent_whatsapp'] = row['parent_whatsapp'];
-    payload['photo_path'] = row['photo_path'];
+    if (row['photo_path'] == null) {
+      payload.remove('photo_path');
+    } else {
+      payload['photo_path'] = row['photo_path'];
+    }
     payload['is_active'] = _asBool(row['is_active']);
     payload['is_deleted'] = _asBool(row['is_deleted']);
     return payload;

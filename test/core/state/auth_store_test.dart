@@ -42,7 +42,8 @@ Future<Database> openUsersDb() async {
     locked_until TEXT,
     password_changed_at TEXT,
     last_login_at TEXT,
-    session_expires_at TEXT
+    session_expires_at TEXT,
+    photo_path TEXT
   )''');
   await db.execute('''CREATE TABLE IF NOT EXISTS password_reset_codes (
     email TEXT PRIMARY KEY,
@@ -91,6 +92,7 @@ void main() {
       String? employeeId,
       String email = '',
       bool isSuspended = false,
+      String? photoPath,
     }) async {
       final id = UuidUtils.generate();
       final hash = BCrypt.hashpw(password, BCrypt.gensalt());
@@ -108,9 +110,12 @@ void main() {
         'sync_status': 'SYNCED',
         'is_deleted': 0,
         'is_suspended': isSuspended ? 1 : 0,
+        'photo_path': photoPath,
       });
       return id;
-    }    test('login stores session tokens in secure storage', () async {
+    }
+
+    test('login stores session tokens in secure storage', () async {
       await insertActiveUser(username: 'jsmith', password: 'Pass123!');
 
       final user = await store.login('jsmith', 'Pass123!');
@@ -119,11 +124,17 @@ void main() {
 
       final storedId = await store.sessionStorage.read(key: 'session_user_id');
       expect(storedId, equals(user!.id));
-      final storedRole = await store.sessionStorage.read(key: 'session_user_role');
+      final storedRole = await store.sessionStorage.read(
+        key: 'session_user_role',
+      );
       expect(storedRole, equals('teacher'));
-      final storedExpires = await store.sessionStorage.read(key: 'session_expires_at');
+      final storedExpires = await store.sessionStorage.read(
+        key: 'session_expires_at',
+      );
       expect(storedExpires, isNotNull);
-      final storedRemember = await store.sessionStorage.read(key: 'session_remember_me');
+      final storedRemember = await store.sessionStorage.read(
+        key: 'session_remember_me',
+      );
       expect(storedRemember, equals('true'));
     });
 
@@ -143,8 +154,10 @@ void main() {
     test('login blocks locked account', () async {
       final id = UuidUtils.generate();
       final hash = BCrypt.hashpw('Pass123!', BCrypt.gensalt());
-      final lockUntil =
-          DateTime.now().toUtc().add(const Duration(hours: 1)).toIso8601String();
+      final lockUntil = DateTime.now()
+          .toUtc()
+          .add(const Duration(hours: 1))
+          .toIso8601String();
       await dbHelper.insert('users', {
         'id': id,
         'username': 'locked',
@@ -168,12 +181,25 @@ void main() {
     });
 
     test('init restores session from secure storage', () async {
-      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+      final id = await insertActiveUser(
+        username: 'jsmith',
+        password: 'Pass123!',
+        photoPath: 'inst/users/restored.jpg',
+      );
 
       final user = await store.login('jsmith', 'Pass123!');
       expect(user, isNotNull);
-
+      expect(user?.photoPath, 'inst/users/restored.jpg');
       final storage = store.sessionStorage;
+      await dbHelper.update(
+        'users',
+        data: {'photo_path': 'inst/users/$id-updated.jpg'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await store.refreshCurrentUserPhotoPath();
+      expect(store.currentUser?.photoPath, 'inst/users/$id-updated.jpg');
+
       final store2 = AuthStore(
         userRepository: repo,
         secureStorage: storage,
@@ -183,36 +209,43 @@ void main() {
 
       expect(store2.isLoggedIn, isTrue);
       expect(store2.currentUser?.username, equals('jsmith'));
+      expect(store2.currentUser?.photoPath, 'inst/users/$id-updated.jpg');
     });
 
-    test('init rejects restored session when account is suspended in DB', () async {
-      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+    test(
+      'init rejects restored session when account is suspended in DB',
+      () async {
+        final id = await insertActiveUser(
+          username: 'jsmith',
+          password: 'Pass123!',
+        );
 
-      final user = await store.login('jsmith', 'Pass123!');
-      expect(user, isNotNull);
+        final user = await store.login('jsmith', 'Pass123!');
+        expect(user, isNotNull);
 
-      await dbHelper.update(
-        'users',
-        data: {
-          'is_suspended': 1,
-          'suspended_at': DateTime.now().toUtc().toIso8601String(),
-          'suspended_reason': 'Policy violation',
-        },
-        where: 'id = ?',
-        whereArgs: [id],
-      );
+        await dbHelper.update(
+          'users',
+          data: {
+            'is_suspended': 1,
+            'suspended_at': DateTime.now().toUtc().toIso8601String(),
+            'suspended_reason': 'Policy violation',
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
 
-      final storage = store.sessionStorage;
-      final store2 = AuthStore(
-        userRepository: repo,
-        secureStorage: storage,
-        databaseHelper: dbHelper,
-      );
-      await store2.init();
+        final storage = store.sessionStorage;
+        final store2 = AuthStore(
+          userRepository: repo,
+          secureStorage: storage,
+          databaseHelper: dbHelper,
+        );
+        await store2.init();
 
-      expect(store2.isLoggedIn, isFalse);
-      expect(store2.lastAuthError, contains('suspended'));
-    });
+        expect(store2.isLoggedIn, isFalse);
+        expect(store2.lastAuthError, contains('suspended'));
+      },
+    );
 
     test('validateSession blocks after DB marks account suspended', () async {
       await insertActiveUser(username: 'jsmith', password: 'Pass123!');
@@ -318,8 +351,7 @@ void main() {
       expect(storedId, isNull);
     });
 
-    test('logout with no arguments clears secure storage and prevents session restore',
-        () async {
+    test('logout with no arguments clears secure storage and prevents session restore', () async {
       await insertActiveUser(username: 'jsmith', password: 'Pass123!');
 
       await store.login('jsmith', 'Pass123!');
@@ -331,7 +363,10 @@ void main() {
 
       expect(await store.sessionStorage.read(key: 'session_user_id'), isNull);
       expect(await store.sessionStorage.read(key: 'session_user_role'), isNull);
-      expect(await store.sessionStorage.read(key: 'session_expires_at'), isNull);
+      expect(
+        await store.sessionStorage.read(key: 'session_expires_at'),
+        isNull,
+      );
       expect(
         await store.sessionStorage.read(key: 'session_last_activity'),
         isNull,
@@ -385,64 +420,47 @@ void main() {
       );
     });
 
-    test('login with rememberMe: true persists and restores session on restart',
-        () async {
-      await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+    test(
+      'login with rememberMe: true persists and restores session on restart',
+      () async {
+        await insertActiveUser(username: 'jsmith', password: 'Pass123!');
 
-      final user = await store.login(
-        'jsmith',
-        'Pass123!',
-        rememberMe: true,
-      );
-      expect(user, isNotNull);
-      expect(store.isLoggedIn, isTrue);
-      expect(
-        await store.sessionStorage.read(key: 'session_user_id'),
-        equals(user!.id),
-      );
+        final user = await store.login('jsmith', 'Pass123!', rememberMe: true);
+        expect(user, isNotNull);
+        expect(store.isLoggedIn, isTrue);
+        expect(
+          await store.sessionStorage.read(key: 'session_user_id'),
+          equals(user!.id),
+        );
 
-      final restarted = AuthStore(
-        userRepository: repo,
-        secureStorage: store.sessionStorage,
-        databaseHelper: dbHelper,
-      );
-      await restarted.init();
+        final restarted = AuthStore(
+          userRepository: repo,
+          secureStorage: store.sessionStorage,
+          databaseHelper: dbHelper,
+        );
+        await restarted.init();
 
-      expect(restarted.isLoggedIn, isTrue);
-      expect(restarted.currentUser?.id, equals(user.id));
-    });
+        expect(restarted.isLoggedIn, isTrue);
+        expect(restarted.currentUser?.id, equals(user.id));
+      },
+    );
 
-    test('login with rememberMe: false keeps session in memory and clears stored keys',
-        () async {
+    test('login with rememberMe: false keeps session in memory and clears stored keys', () async {
       await insertActiveUser(username: 'jsmith', password: 'Pass123!');
 
       // First persist a remembered session to verify rememberMe: false clears it.
-      final first = await store.login(
-        'jsmith',
-        'Pass123!',
-        rememberMe: true,
-      );
+      final first = await store.login('jsmith', 'Pass123!', rememberMe: true);
       expect(first, isNotNull);
       expect(
         await store.sessionStorage.read(key: 'session_user_id'),
         isNotNull,
       );
 
-      final second = await store.login(
-        'jsmith',
-        'Pass123!',
-        rememberMe: false,
-      );
+      final second = await store.login('jsmith', 'Pass123!', rememberMe: false);
       expect(second, isNotNull);
       expect(store.isLoggedIn, isTrue);
-      expect(
-        await store.sessionStorage.read(key: 'session_user_id'),
-        isNull,
-      );
-      expect(
-        await store.sessionStorage.read(key: 'session_user_role'),
-        isNull,
-      );
+      expect(await store.sessionStorage.read(key: 'session_user_id'), isNull);
+      expect(await store.sessionStorage.read(key: 'session_user_role'), isNull);
       expect(
         await store.sessionStorage.read(key: 'session_expires_at'),
         isNull,
@@ -467,13 +485,15 @@ void main() {
       expect(restarted.currentUser, isNull);
     });
 
-    test('init keeps remembered session logged in after hours of inactivity and refreshes lastActivity',
-        () async {
-      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+    test('init keeps remembered session logged in after hours of inactivity and refreshes lastActivity', () async {
+      final id = await insertActiveUser(
+        username: 'jsmith',
+        password: 'Pass123!',
+      );
       final storage = store.sessionStorage;
-      final twelveHoursAgo = DateTime.now()
-          .toUtc()
-          .subtract(const Duration(hours: 12));
+      final twelveHoursAgo = DateTime.now().toUtc().subtract(
+        const Duration(hours: 12),
+      );
 
       await storage.write(key: 'session_user_id', value: id);
       await storage.write(key: 'session_user_role', value: 'teacher');
@@ -500,16 +520,19 @@ void main() {
       expect(restarted.isLoggedIn, isTrue);
       expect(restarted.currentUser?.id, equals(id));
 
-      final refreshedActivityStr =
-          await storage.read(key: 'session_last_activity');
+      final refreshedActivityStr = await storage.read(
+        key: 'session_last_activity',
+      );
       expect(refreshedActivityStr, isNotNull);
       final refreshedActivity = DateTime.parse(refreshedActivityStr!).toUtc();
       expect(refreshedActivity.isAfter(twelveHoursAgo), isTrue);
     });
 
-    test('init clears expired stored session (absolute, remembered idle, and non-remembered idle TTL)',
-        () async {
-      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+    test('init clears expired stored session (absolute, remembered idle, and non-remembered idle TTL)', () async {
+      final id = await insertActiveUser(
+        username: 'jsmith',
+        password: 'Pass123!',
+      );
       final storage = store.sessionStorage;
 
       // Absolute expiry in the past
@@ -595,7 +618,10 @@ void main() {
     });
 
     test('init safely clears corrupted timestamp session', () async {
-      final id = await insertActiveUser(username: 'jsmith', password: 'Pass123!');
+      final id = await insertActiveUser(
+        username: 'jsmith',
+        password: 'Pass123!',
+      );
       final storage = store.sessionStorage;
       await storage.write(key: 'session_user_id', value: id);
       await storage.write(key: 'session_expires_at', value: 'not-a-timestamp');
@@ -612,30 +638,32 @@ void main() {
       expect(await storage.read(key: 'session_expires_at'), isNull);
     });
 
-    test('init handles PlatformException from secure storage and clears keys',
-        () async {
-      final throwingStorage = _ThrowingSecureStorage(
-        throwOnRead: PlatformException(
-          code: 'KEYSTORE_ERROR',
-          message: 'BadPaddingException',
-        ),
-      );
-      final brokenStore = AuthStore(
-        userRepository: repo,
-        secureStorage: throwingStorage,
-        databaseHelper: dbHelper,
-      );
+    test(
+      'init handles PlatformException from secure storage and clears keys',
+      () async {
+        final throwingStorage = _ThrowingSecureStorage(
+          throwOnRead: PlatformException(
+            code: 'KEYSTORE_ERROR',
+            message: 'BadPaddingException',
+          ),
+        );
+        final brokenStore = AuthStore(
+          userRepository: repo,
+          secureStorage: throwingStorage,
+          databaseHelper: dbHelper,
+        );
 
-      await brokenStore.init();
+        await brokenStore.init();
 
-      expect(brokenStore.isLoggedIn, isFalse);
-      expect(brokenStore.isLoading, isFalse);
-      expect(throwingStorage.deletedKeys, contains('session_user_id'));
-      expect(throwingStorage.deletedKeys, contains('session_user_role'));
-      expect(throwingStorage.deletedKeys, contains('session_expires_at'));
-      expect(throwingStorage.deletedKeys, contains('session_last_activity'));
-      expect(throwingStorage.deletedKeys, contains('session_remember_me'));
-    });
+        expect(brokenStore.isLoggedIn, isFalse);
+        expect(brokenStore.isLoading, isFalse);
+        expect(throwingStorage.deletedKeys, contains('session_user_id'));
+        expect(throwingStorage.deletedKeys, contains('session_user_role'));
+        expect(throwingStorage.deletedKeys, contains('session_expires_at'));
+        expect(throwingStorage.deletedKeys, contains('session_last_activity'));
+        expect(throwingStorage.deletedKeys, contains('session_remember_me'));
+      },
+    );
   });
 
   group('AuthStore fresh-install Supabase email login', () {
@@ -659,96 +687,100 @@ void main() {
       await dbHelper.close();
     });
 
-    test(
-      'succeeds on empty local DB when Supabase returns session and active profile, then works offline',
-      () async {
-        final cloudGateway = _FakeAuthCloudGateway(
-          isReady: true,
-          response: CloudAuthProfile(
-            authUserId: 'auth-uid-123',
-            profile: {
-              'id': 'auth-uid-123',
-              'institute_id': 'inst-gilt-001',
-              'role': 'admin',
-              'display_name': 'Dr. Ayesha Khan',
-              'email': 'ayesha@gilt.edu.pk',
-              'is_suspended': false,
-            },
-          ),
-        );
-        final cloudStore = AuthStore(
-          userRepository: repo,
-          secureStorage: FakeSecureStorage(),
-          databaseHelper: dbHelper,
-          cloudGateway: cloudGateway,
-        );
+    test('succeeds on empty local DB when Supabase returns session and active profile, then works offline', () async {
+      final cloudGateway = _FakeAuthCloudGateway(
+        isReady: true,
+        response: CloudAuthProfile(
+          authUserId: 'auth-uid-123',
+          profile: {
+            'id': 'auth-uid-123',
+            'institute_id': 'inst-gilt-001',
+            'role': 'admin',
+            'display_name': 'Dr. Ayesha Khan',
+            'email': 'ayesha@gilt.edu.pk',
+            'is_suspended': false,
+          },
+          publicUser: {
+            'id': 'auth-uid-123',
+            'username': 'ayesha',
+            'photo_path': 'inst-gilt-001/users/auth-uid-123.jpg',
+          },
+        ),
+      );
+      final cloudStore = AuthStore(
+        userRepository: repo,
+        secureStorage: FakeSecureStorage(),
+        databaseHelper: dbHelper,
+        cloudGateway: cloudGateway,
+      );
 
-        final user = await cloudStore.login(
-          '  ayesha@gilt.edu.pk ',
-          'CloudPass123!',
-        );
+      final user = await cloudStore.login(
+        '  ayesha@gilt.edu.pk ',
+        'CloudPass123!',
+      );
 
-        expect(user, isNotNull);
-        expect(cloudStore.isLoggedIn, isTrue);
-        expect(user!.displayName, equals('Dr. Ayesha Khan'));
-        expect(user.email, equals('ayesha@gilt.edu.pk'));
-        expect(user.role, equals(UserRole.admin));
-        expect(SupabaseConfig.instituteId, equals('inst-gilt-001'));
-        // Cloud login now awaits only the lightweight bootstrap, not full pullAll.
-        expect(cloudGateway.pullAuthBootstrapCount, equals(1));
-        expect(cloudGateway.pullAllCount, equals(0));
-        expect(cloudGateway.lastSignedInEmail, equals('ayesha@gilt.edu.pk'));
+      expect(user, isNotNull);
+      expect(cloudStore.isLoggedIn, isTrue);
+      expect(user!.displayName, equals('Dr. Ayesha Khan'));
+      expect(user.email, equals('ayesha@gilt.edu.pk'));
+      expect(user.role, equals(UserRole.admin));
+      expect(user.photoPath, 'inst-gilt-001/users/auth-uid-123.jpg');
+      expect(SupabaseConfig.instituteId, equals('inst-gilt-001'));
+      // Cloud login now awaits only the lightweight bootstrap, not full pullAll.
+      expect(cloudGateway.pullAuthBootstrapCount, equals(1));
+      expect(cloudGateway.pullAllCount, equals(0));
+      expect(cloudGateway.lastSignedInEmail, equals('ayesha@gilt.edu.pk'));
 
-        // Verify session tokens persisted in secure storage.
-        expect(
-          await cloudStore.sessionStorage.read(key: 'session_user_id'),
-          equals(user.id),
-        );
-        expect(
-          await cloudStore.sessionStorage.read(key: 'session_user_role'),
-          equals('admin'),
-        );
-        expect(
-          await cloudStore.sessionStorage.read(key: 'session_expires_at'),
-          isNotNull,
-        );
+      // Verify session tokens persisted in secure storage.
+      expect(
+        await cloudStore.sessionStorage.read(key: 'session_user_id'),
+        equals(user.id),
+      );
+      expect(
+        await cloudStore.sessionStorage.read(key: 'session_user_role'),
+        equals('admin'),
+      );
+      expect(
+        await cloudStore.sessionStorage.read(key: 'session_expires_at'),
+        isNotNull,
+      );
 
-        // Verify local SQLite users row was upserted with bcrypt hash and profile fields.
-        final rows = await dbHelper.query(
-          'users',
-          where: 'id = ?',
-          whereArgs: [user.id],
-        );
-        expect(rows, hasLength(1));
-        final dbRow = rows.first;
-        expect(dbRow['institute_id'], equals('inst-gilt-001'));
-        expect(dbRow['role'], equals('admin'));
-        expect(dbRow['display_name'], equals('Dr. Ayesha Khan'));
-        expect(dbRow['email'], equals('ayesha@gilt.edu.pk'));
-        expect(
-          BCrypt.checkpw('CloudPass123!', dbRow['password_hash'] as String),
-          isTrue,
-        );
+      // Verify local SQLite users row was upserted with bcrypt hash and profile fields.
+      final rows = await dbHelper.query(
+        'users',
+        where: 'id = ?',
+        whereArgs: [user.id],
+      );
+      expect(rows, hasLength(1));
+      final dbRow = rows.first;
+      expect(dbRow['institute_id'], equals('inst-gilt-001'));
+      expect(dbRow['role'], equals('admin'));
+      expect(dbRow['display_name'], equals('Dr. Ayesha Khan'));
+      expect(dbRow['email'], equals('ayesha@gilt.edu.pk'));
+      expect(dbRow['photo_path'], 'inst-gilt-001/users/auth-uid-123.jpg');
+      expect(
+        BCrypt.checkpw('CloudPass123!', dbRow['password_hash'] as String),
+        isTrue,
+      );
 
-        // Verify subsequent offline login works without Supabase.
-        await cloudStore.logout(clearSecure: true);
-        final offlineStore = AuthStore(
-          userRepository: repo,
-          secureStorage: FakeSecureStorage(),
-          databaseHelper: dbHelper,
-          cloudGateway: _FakeAuthCloudGateway(isReady: false),
-        );
-        final offlineUser = await offlineStore.login(
-          user.username,
-          'CloudPass123!',
-        );
-        expect(offlineUser, isNotNull);
-        expect(offlineStore.isLoggedIn, isTrue);
-        expect(offlineUser!.id, equals(user.id));
+      // Verify subsequent offline login works without Supabase.
+      await cloudStore.logout(clearSecure: true);
+      final offlineStore = AuthStore(
+        userRepository: repo,
+        secureStorage: FakeSecureStorage(),
+        databaseHelper: dbHelper,
+        cloudGateway: _FakeAuthCloudGateway(isReady: false),
+      );
+      final offlineUser = await offlineStore.login(
+        user.username,
+        'CloudPass123!',
+      );
+      expect(offlineUser, isNotNull);
+      expect(offlineStore.isLoggedIn, isTrue);
+      expect(offlineUser!.id, equals(user.id));
 
-        await offlineStore.logout(clearSecure: true);
-      },
-    );
+      await offlineStore.logout(clearSecure: true);
+    });
 
     test(
       'rejects login when public.profiles row has is_suspended == true',
@@ -783,31 +815,28 @@ void main() {
       },
     );
 
-    test(
-      'rejects login when no public.profiles row exists',
-      () async {
-        final cloudGateway = _FakeAuthCloudGateway(
-          isReady: true,
-          response: const CloudAuthProfile(
-            authUserId: 'auth-uid-noprofile',
-            profile: null,
-          ),
-        );
-        final cloudStore = AuthStore(
-          userRepository: repo,
-          secureStorage: FakeSecureStorage(),
-          databaseHelper: dbHelper,
-          cloudGateway: cloudGateway,
-        );
+    test('rejects login when no public.profiles row exists', () async {
+      final cloudGateway = _FakeAuthCloudGateway(
+        isReady: true,
+        response: const CloudAuthProfile(
+          authUserId: 'auth-uid-noprofile',
+          profile: null,
+        ),
+      );
+      final cloudStore = AuthStore(
+        userRepository: repo,
+        secureStorage: FakeSecureStorage(),
+        databaseHelper: dbHelper,
+        cloudGateway: cloudGateway,
+      );
 
-        final user = await cloudStore.login('ghost@gilt.edu.pk', 'Pass123!');
-        expect(user, isNull);
-        expect(cloudStore.isLoggedIn, isFalse);
-        expect(cloudStore.lastAuthError, isNotNull);
-        expect(cloudGateway.signOutCount, equals(1));
-        expect(await dbHelper.query('users'), isEmpty);
-      },
-    );
+      final user = await cloudStore.login('ghost@gilt.edu.pk', 'Pass123!');
+      expect(user, isNull);
+      expect(cloudStore.isLoggedIn, isFalse);
+      expect(cloudStore.lastAuthError, isNotNull);
+      expect(cloudGateway.signOutCount, equals(1));
+      expect(await dbHelper.query('users'), isEmpty);
+    });
   });
 
   group('RBACStore web / cloud fallback hydration', () {
@@ -891,26 +920,32 @@ void main() {
       );
     });
 
-    test('loadForUser falls back to admin when SQLite RBAC tables are missing', () async {
-      await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
+    test(
+      'loadForUser falls back to admin when SQLite RBAC tables are missing',
+      () async {
+        await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
 
-      expect(store.isLoaded, isTrue);
-      expect(store.currentUserRoles.first.code, equals('admin'));
-      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
-      expect(
-        PermissionService.instance.canManageRoles(userId: 'u_admin'),
-        isTrue,
-      );
-    });
+        expect(store.isLoaded, isTrue);
+        expect(store.currentUserRoles.first.code, equals('admin'));
+        expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+        expect(
+          PermissionService.instance.canManageRoles(userId: 'u_admin'),
+          isTrue,
+        );
+      },
+    );
 
-    test('loadForUser falls back to admin when SQLite RBAC tables are missing', () async {
-      await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
+    test(
+      'loadForUser falls back to admin when SQLite RBAC tables are missing',
+      () async {
+        await store.loadForUser('u_admin', fallbackRole: UserRole.admin);
 
-      expect(store.isLoaded, isTrue);
-      expect(store.currentUserRoles.first.code, equals('admin'));
-      expect(store.currentUserRoles.first.isInstituteWide, isTrue);
-      expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
-    });
+        expect(store.isLoaded, isTrue);
+        expect(store.currentUserRoles.first.code, equals('admin'));
+        expect(store.currentUserRoles.first.isInstituteWide, isTrue);
+        expect(store.hasPermission(PermissionCodes.userManageRoles), isTrue);
+      },
+    );
 
     test('loadForUser falls back to super_admin when SQLite RBAC tables are missing', () async {
       await store.loadForUser('u_super', fallbackRole: UserRole.superAdmin);
@@ -1015,10 +1050,7 @@ void main() {
 }
 
 class _FakeAuthCloudGateway implements AuthCloudGateway {
-  _FakeAuthCloudGateway({
-    required this.isReady,
-    this.response,
-  });
+  _FakeAuthCloudGateway({required this.isReady, this.response});
 
   @override
   final bool isReady;

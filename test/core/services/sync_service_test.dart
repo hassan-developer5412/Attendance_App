@@ -861,12 +861,14 @@ void main() {
         'roll_number': 'R-1',
         'class_id': 'class-1',
         'user_id': null,
+        'photo_path': null,
         'created_at': now,
         'updated_at': now,
         'is_deleted': 0,
       });
       expect(student.containsKey('user_id'), isTrue);
       expect(student['user_id'], isNull);
+      expect(student.containsKey('photo_path'), isFalse);
     });
 
     test(
@@ -914,6 +916,7 @@ void main() {
           'display_name': 'Schema User',
           'email': 'schema@example.test',
           'role': 'teacher',
+          'photo_path': null,
           'created_at': now,
           'updated_at': now,
           'is_deleted': 0,
@@ -950,7 +953,10 @@ void main() {
           'failed_login_attempts',
           'locked_until',
           'password_changed_at',
+          'phone',
+          'whatsapp',
         });
+        expect(user.containsKey('photo_path'), isFalse);
         expect(user['is_deleted'], isA<bool>());
         expect(user['is_suspended'], isA<bool>());
 

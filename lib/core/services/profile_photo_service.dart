@@ -13,6 +13,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/errors/offline_write_exception.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
+import 'package:attendance_app/core/state/auth_store.dart';
 
 /// Result returned by [ProfilePhotoService] upload / remove operations.
 ///
@@ -49,6 +50,13 @@ typedef PhotoDbUpdater = Future<void> Function({
   required String? photoPath,
 });
 
+typedef PhotoSupabaseUpdater = Future<void> Function({
+  required String table,
+  required String id,
+  required String? photoPath,
+  required String updatedAt,
+});
+
 /// Manages admin-only profile & student photos backed by the private Supabase
 /// Storage bucket `profile-photos`.
 ///
@@ -65,6 +73,7 @@ class ProfilePhotoService with ChangeNotifier {
     this.downloader,
     this.remover,
     this.dbUpdater,
+    this.supabaseUpdater,
     this.onDbChanged,
     bool? enableDiskCache,
   }) : _enableDiskCache = enableDiskCache ?? !kIsWeb;
@@ -81,6 +90,7 @@ class ProfilePhotoService with ChangeNotifier {
   final PhotoStorageDownloader? downloader;
   final PhotoStorageRemover? remover;
   final PhotoDbUpdater? dbUpdater;
+  final PhotoSupabaseUpdater? supabaseUpdater;
   final Future<void> Function()? onDbChanged;
   final bool _enableDiskCache;
 
@@ -230,7 +240,6 @@ class ProfilePhotoService with ChangeNotifier {
         }
         return bytes;
       }
-      _missingCache.add(normalized);
       return null;
     } catch (e) {
       debugPrint(
@@ -246,6 +255,7 @@ class ProfilePhotoService with ChangeNotifier {
     required String userId,
     required Uint8List rawBytes,
     String? instituteId,
+    AuthStore? authStore,
   }) {
     if (!SyncService.instance.isOnline) {
       return Future.value(
@@ -270,6 +280,7 @@ class ProfilePhotoService with ChangeNotifier {
       id: userId,
       storagePath: path,
       rawBytes: rawBytes,
+      authStore: authStore,
     );
   }
 
@@ -311,6 +322,7 @@ class ProfilePhotoService with ChangeNotifier {
   Future<PhotoUploadResult> removeUserPhoto({
     required String userId,
     String? photoPath,
+    AuthStore? authStore,
   }) {
     if (!SyncService.instance.isOnline) {
       return Future.value(
@@ -320,7 +332,12 @@ class ProfilePhotoService with ChangeNotifier {
         ),
       );
     }
-    return _removePhoto(table: 'users', id: userId, photoPath: photoPath);
+    return _removePhoto(
+      table: 'users',
+      id: userId,
+      photoPath: photoPath,
+      authStore: authStore,
+    );
   }
 
   /// Removes a student's photo from Storage (best-effort), clears
@@ -372,6 +389,7 @@ class ProfilePhotoService with ChangeNotifier {
     required String id,
     required String storagePath,
     required Uint8List rawBytes,
+    AuthStore? authStore,
   }) async {
     if (rawBytes.isEmpty) {
       return const PhotoUploadResult(
@@ -420,11 +438,13 @@ class ProfilePhotoService with ChangeNotifier {
         success: false,
         photoPath: storagePath,
         bytes: jpegBytes,
-        warning:
-            'Photo uploaded, but saving its reference failed. Please refresh.',
+        warning: 'Photo uploaded, but saving its reference failed: $e',
       );
     }
 
+    if (table == 'users' && authStore?.currentUser?.id == id) {
+      authStore!.updateCurrentUserPhotoPath(storagePath);
+    }
     _memoryCache[storagePath] = jpegBytes;
     _missingCache.remove(storagePath);
     if (_enableDiskCache) {
@@ -443,6 +463,7 @@ class ProfilePhotoService with ChangeNotifier {
     required String table,
     required String id,
     String? photoPath,
+    AuthStore? authStore,
   }) async {
     final normalized = _normalizePath(photoPath);
     String? warning;
@@ -453,11 +474,6 @@ class ProfilePhotoService with ChangeNotifier {
       } catch (e) {
         debugPrint('ProfilePhotoService remove failed for "$normalized": $e');
         warning = 'Photo cleared locally, but remote cleanup failed.';
-      }
-      _memoryCache.remove(normalized);
-      _missingCache.add(normalized);
-      if (_enableDiskCache) {
-        await _deleteFromDisk(normalized);
       }
     }
 
@@ -471,6 +487,16 @@ class ProfilePhotoService with ChangeNotifier {
       );
     }
 
+    if (normalized != null) {
+      _memoryCache.remove(normalized);
+      _missingCache.add(normalized);
+      if (_enableDiskCache) {
+        await _deleteFromDisk(normalized);
+      }
+    }
+    if (table == 'users' && authStore?.currentUser?.id == id) {
+      authStore!.updateCurrentUserPhotoPath(null);
+    }
     notifyListeners();
     return PhotoUploadResult(success: true, photoPath: null, warning: warning);
   }
@@ -532,29 +558,61 @@ class ProfilePhotoService with ChangeNotifier {
     required String id,
     required String? photoPath,
   }) async {
-    if (dbUpdater != null) {
-      return dbUpdater!(table: table, id: id, photoPath: photoPath);
-    }
-    final db = await DatabaseHelper.instance.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.update(
-      table,
-      <String, Object?>{
-        'photo_path': photoPath,
-        'updated_at': now,
-        'sync_status': SyncStatus.pending.value,
-        'is_synced': 0,
-      },
-      where: 'id = ?',
-      whereArgs: <Object?>[id],
-      conflictAlgorithm: ConflictAlgorithm.abort,
+    await _updateSupabasePhotoPath(
+      table: table,
+      id: id,
+      photoPath: photoPath,
+      updatedAt: now,
     );
+
+    if (dbUpdater != null) {
+      await dbUpdater!(table: table, id: id, photoPath: photoPath);
+    } else {
+      final db = await DatabaseHelper.instance.database;
+      await db.update(
+        table,
+        <String, Object?>{
+          'photo_path': photoPath,
+          'updated_at': now,
+          'sync_status': SyncStatus.synced.value,
+          'is_synced': 1,
+        },
+        where: 'id = ?',
+        whereArgs: <Object?>[id],
+        conflictAlgorithm: ConflictAlgorithm.abort,
+      );
+    }
     if (onDbChanged != null) {
       await onDbChanged!();
-    } else if (SupabaseConfig.isReady &&
-        Supabase.instance.client.auth.currentUser != null) {
-      SyncService.instance.schedulePush(table, idColumn: 'id', idValue: id);
     }
+  }
+
+  Future<void> _updateSupabasePhotoPath({
+    required String table,
+    required String id,
+    required String? photoPath,
+    required String updatedAt,
+  }) async {
+    if (supabaseUpdater != null) {
+      return supabaseUpdater!(
+        table: table,
+        id: id,
+        photoPath: photoPath,
+        updatedAt: updatedAt,
+      );
+    }
+    if (!SupabaseConfig.isReady ||
+        Supabase.instance.client.auth.currentUser == null) {
+      throw StateError('Not connected to Supabase.');
+    }
+    await Supabase.instance.client
+        .from(table)
+        .update(<String, Object?>{
+          'photo_path': photoPath,
+          'updated_at': updatedAt,
+        })
+        .eq('id', id);
   }
 
   static String? _normalizePath(String? raw) {

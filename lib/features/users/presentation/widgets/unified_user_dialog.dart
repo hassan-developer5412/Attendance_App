@@ -307,6 +307,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         linkExistingStudentId: _linkExistingStudentId,
       );
 
+      final authStore = context.read<AuthStore?>();
       final result = await service.provision(request);
 
       // Upload optional photo AFTER provision-user returns the canonical id.
@@ -317,6 +318,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
             ? await ProfilePhotoService.instance.uploadUserPhoto(
                 userId: result.userId,
                 rawBytes: _pendingPhotoBytes!,
+                authStore: authStore,
               )
             : (result.studentId != null && result.studentId!.isNotEmpty)
             ? await ProfilePhotoService.instance.uploadStudentPhoto(

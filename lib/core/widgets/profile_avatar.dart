@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:attendance_app/core/services/profile_photo_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 
 /// Circular avatar backed by [ProfilePhotoService] with automatic fallback to
 /// an initials circle whenever [photoPath] is missing, loading, or offline.
@@ -50,6 +51,8 @@ class ProfileAvatar extends StatefulWidget {
 class _ProfileAvatarState extends State<ProfileAvatar> {
   Uint8List? _bytes;
   String? _loadedPath;
+  String? _loadingPath;
+  bool _wasOnline = SyncService.instance.isOnline;
 
   ProfilePhotoService get _service =>
       widget.photoService ?? ProfilePhotoService.instance;
@@ -58,6 +61,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
   void initState() {
     super.initState();
     _service.addListener(_onServiceChanged);
+    SyncService.instance.addListener(_onSyncServiceChanged);
     _resolveBytes();
   }
 
@@ -69,21 +73,25 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
           .removeListener(_onServiceChanged);
       _service.addListener(_onServiceChanged);
     }
-    if (oldWidget.photoPath != widget.photoPath ||
-        oldWidget.previewBytes != widget.previewBytes ||
-        oldWidget.photoService != widget.photoService) {
-      _resolveBytes();
-    }
+    _resolveBytes();
   }
 
   @override
   void dispose() {
     _service.removeListener(_onServiceChanged);
+    SyncService.instance.removeListener(_onSyncServiceChanged);
     super.dispose();
   }
 
   void _onServiceChanged() {
     _resolveBytes();
+  }
+
+  void _onSyncServiceChanged() {
+    final isOnline = SyncService.instance.isOnline;
+    final becameOnline = !_wasOnline && isOnline;
+    _wasOnline = isOnline;
+    if (becameOnline) _resolveBytes();
   }
 
   void _resolveBytes() {
@@ -125,10 +133,15 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
       return;
     }
 
-    _loadedPath = path;
+    if (_loadingPath == path || _loadedPath == path) return;
+    _loadingPath = path;
     _service.getPhotoBytes(path).then((fetched) {
+      if (_loadingPath == path) _loadingPath = null;
       if (!mounted || widget.previewBytes != null) return;
       if (widget.photoPath?.trim() != path) return;
+      if (fetched != null && fetched.isNotEmpty) {
+        _loadedPath = path;
+      }
       if (fetched != _bytes) {
         setState(() {
           _bytes = fetched;

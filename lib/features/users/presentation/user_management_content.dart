@@ -745,20 +745,17 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                     .uploadUserPhoto(
                                       userId: user.id,
                                       rawBytes: pendingPhotoBytes!,
+                                      authStore: authStore,
                                     );
                               } else {
                                 photoResult = await ProfilePhotoService.instance
                                     .removeUserPhoto(
                                       userId: user.id,
                                       photoPath: user.photoPath,
+                                      authStore: authStore,
                                     );
                               }
-                              if (photoResult.success &&
-                                  authStore.currentUser?.id == user.id) {
-                                authStore.updateCurrentUserPhotoPath(
-                                  photoResult.photoPath,
-                                );
-                              } else if (!photoResult.success) {
+                              if (!photoResult.success) {
                                 photoWarning = photoResult.warning;
                               }
                             }

@@ -161,6 +161,9 @@ class _AttendanceBootstrapState extends State<AttendanceBootstrap> {
           'attendance_records',
         };
 
+        if (changedTables.contains('users')) {
+          tasks.add(authStore.refreshCurrentUserPhotoPath());
+        }
         if (changedTables.any(instituteTables.contains)) {
           tasks.add(instituteStore.init(silent: true));
         }

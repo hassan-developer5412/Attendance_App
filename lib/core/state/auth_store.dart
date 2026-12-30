@@ -671,6 +671,7 @@ class AuthStore extends ChangeNotifier {
       await _cloudGateway.pullAll().catchError((Object e) {
         debugPrint('Post-login pullAll failed: $e');
       });
+      await refreshCurrentUserPhotoPath();
     } finally {
       _isHydrating = false;
       notifyListeners();
@@ -1312,6 +1313,11 @@ class AuthStore extends ChangeNotifier {
       instituteId: instituteId,
       rollNo: publicUser?['roll_no']?.toString(),
       employeeId: publicUser?['employee_id']?.toString(),
+      photoPath: (publicUser?['photo_path'] ?? profile['photo_path'])
+          ?.toString(),
+      photoPathProvided:
+          (publicUser?.containsKey('photo_path') ?? false) ||
+          profile.containsKey('photo_path'),
     );
 
     return AuthenticationResult(user: user);
@@ -1344,6 +1350,8 @@ class AuthStore extends ChangeNotifier {
     required String instituteId,
     String? rollNo,
     String? employeeId,
+    String? photoPath,
+    bool photoPathProvided = false,
   }) async {
     final db = await _databaseHelper.database.timeout(
       const Duration(seconds: 10),
@@ -1383,6 +1391,11 @@ class AuthStore extends ChangeNotifier {
       if (columns.contains('roll_no') && rollNo != null) 'roll_no': rollNo,
       if (columns.contains('employee_id') && employeeId != null)
         'employee_id': employeeId,
+      if (columns.contains('photo_path') &&
+          (photoPathProvided || existing.isNotEmpty))
+        'photo_path': photoPathProvided
+            ? photoPath
+            : existing.first['photo_path'],
     };
 
     if (existing.isNotEmpty) {
@@ -1467,6 +1480,20 @@ class AuthStore extends ChangeNotifier {
     if (_currentUser == null) return;
     _currentUser = _currentUser!.copyWith(photoPath: photoPath);
     notifyListeners();
+  }
+
+  /// Refreshes the signed-in user's photo reference after a remote users pull.
+  Future<void> refreshCurrentUserPhotoPath() async {
+    final currentUser = _currentUser;
+    if (currentUser == null) return;
+
+    final refreshed = await _userRepository.getById(currentUser.id);
+    if (refreshed == null) return;
+    final photoPath = refreshed.photoPath;
+    if (_currentUser?.id == currentUser.id &&
+        _currentUser?.photoPath != photoPath) {
+      updateCurrentUserPhotoPath(photoPath);
+    }
   }
 
   // -------------------------------------------------------------------------

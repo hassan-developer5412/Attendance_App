@@ -76,11 +76,9 @@ class _SettingsContentState extends State<SettingsContent> {
       final result = await ProfilePhotoService.instance.removeUserPhoto(
         userId: user.id,
         photoPath: user.photoPath,
+        authStore: authStore,
       );
       if (!mounted) return;
-      if (result.success) {
-        authStore.updateCurrentUserPhotoPath(null);
-      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(result.warning ?? (result.success ? 'Photo removed.' : 'Failed to remove photo.')),
@@ -96,11 +94,9 @@ class _SettingsContentState extends State<SettingsContent> {
     final result = await ProfilePhotoService.instance.uploadUserPhoto(
       userId: user.id,
       rawBytes: rawBytes,
+      authStore: authStore,
     );
     if (!mounted) return;
-    if (result.success) {
-      authStore.updateCurrentUserPhotoPath(result.photoPath);
-    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(result.warning ?? (result.success ? 'Profile photo updated.' : 'Photo upload failed.')),

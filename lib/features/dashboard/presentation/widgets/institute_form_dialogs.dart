@@ -564,22 +564,21 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
     if (_isAdmin &&
         linkedUser != null &&
         (_pendingPhotoBytes != null || _removePhoto)) {
+      final authStore = context.read<AuthStore?>();
       setState(() => _isSavingPhoto = true);
       final photoResult = _pendingPhotoBytes != null
           ? await ProfilePhotoService.instance.uploadUserPhoto(
               userId: linkedUser.id,
               rawBytes: _pendingPhotoBytes!,
+              authStore: authStore,
             )
           : await ProfilePhotoService.instance.removeUserPhoto(
               userId: linkedUser.id,
               photoPath: linkedUser.photoPath,
+              authStore: authStore,
             );
       if (!mounted) return;
       setState(() => _isSavingPhoto = false);
-      final authStore = context.read<AuthStore?>();
-      if (photoResult.success && authStore?.currentUser?.id == linkedUser.id) {
-        authStore!.updateCurrentUserPhotoPath(photoResult.photoPath);
-      }
       if (photoResult.success) {
         await context.read<UserStore?>()?.loadUsers();
       } else if (!photoResult.success && photoResult.warning != null) {
@@ -921,6 +920,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
               .where((user) => user.id == widget.student.userId)
               .firstOrNull;
     final existingPhotoPath = linkedUser?.photoPath ?? widget.student.photoPath;
+    final authStore = linkedUser == null ? null : context.read<AuthStore?>();
     if (_isAdmin && (_pendingPhotoBytes != null || _removePhoto)) {
       setState(() => _isSavingPhoto = true);
       final linkedUserId = widget.student.userId;
@@ -930,6 +930,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
             ? await ProfilePhotoService.instance.uploadUserPhoto(
                 userId: linkedUserId,
                 rawBytes: _pendingPhotoBytes!,
+                authStore: authStore,
               )
             : await ProfilePhotoService.instance.uploadStudentPhoto(
                 studentId: widget.student.id,
@@ -940,6 +941,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
             ? await ProfilePhotoService.instance.removeUserPhoto(
                 userId: linkedUserId,
                 photoPath: existingPhotoPath,
+                authStore: authStore,
               )
             : await ProfilePhotoService.instance.removeStudentPhoto(
                 studentId: widget.student.id,
@@ -951,10 +953,6 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
       if (photoResult.success) {
         updatedPhotoPath = photoResult.photoPath;
         if (linkedUser != null) {
-          final authStore = context.read<AuthStore?>();
-          if (authStore?.currentUser?.id == linkedUser.id) {
-            authStore!.updateCurrentUserPhotoPath(photoResult.photoPath);
-          }
           await context.read<UserStore?>()?.loadUsers();
         }
       } else if (photoResult.warning != null) {
