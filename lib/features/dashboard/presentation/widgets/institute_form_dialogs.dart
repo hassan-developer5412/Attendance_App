@@ -838,7 +838,13 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _rollController;
   late final TextEditingController _fatherNameController;
+  late final TextEditingController _studentPhoneController;
+  late final TextEditingController _studentWhatsappController;
+  late final TextEditingController _parentPhoneController;
+  late final TextEditingController _parentWhatsappController;
   late String _classId;
+  late bool _studentWhatsappSameAsPhone;
+  late bool _parentWhatsappSameAsPhone;
   Uint8List? _pendingPhotoBytes;
   bool _removePhoto = false;
   bool _isSavingPhoto = false;
@@ -858,6 +864,28 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
     _fatherNameController = TextEditingController(
       text: widget.student.fatherName,
     );
+    _studentPhoneController = TextEditingController(
+      text: widget.student.studentPhone ?? '',
+    );
+    _parentPhoneController = TextEditingController(
+      text: widget.student.parentPhone ?? '',
+    );
+    _studentWhatsappSameAsPhone =
+        (widget.student.studentWhatsapp ?? '').trim().isEmpty ||
+        widget.student.studentWhatsapp == widget.student.studentPhone;
+    _parentWhatsappSameAsPhone =
+        (widget.student.parentWhatsapp ?? '').trim().isEmpty ||
+        widget.student.parentWhatsapp == widget.student.parentPhone;
+    _studentWhatsappController = TextEditingController(
+      text: _studentWhatsappSameAsPhone
+          ? widget.student.studentPhone ?? ''
+          : widget.student.studentWhatsapp ?? '',
+    );
+    _parentWhatsappController = TextEditingController(
+      text: _parentWhatsappSameAsPhone
+          ? widget.student.parentPhone ?? ''
+          : widget.student.parentWhatsapp ?? '',
+    );
     _classId = widget.student.classId;
   }
 
@@ -866,7 +894,16 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
     _nameController.dispose();
     _rollController.dispose();
     _fatherNameController.dispose();
+    _studentPhoneController.dispose();
+    _studentWhatsappController.dispose();
+    _parentPhoneController.dispose();
+    _parentWhatsappController.dispose();
     super.dispose();
+  }
+
+  String? _optionalContact(String value) {
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   Future<void> _submit() async {
@@ -935,6 +972,10 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
         fatherName: _fatherNameController.text.trim(),
         classId: _classId,
         photoPath: updatedPhotoPath,
+        studentPhone: _optionalContact(_studentPhoneController.text),
+        studentWhatsapp: _optionalContact(_studentWhatsappController.text),
+        parentPhone: _optionalContact(_parentPhoneController.text),
+        parentWhatsapp: _optionalContact(_parentWhatsappController.text),
       ),
     );
   }
@@ -1022,6 +1063,96 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
                       labelText: "Father's Name",
                       hintText: 'Optional',
                       prefixIcon: Icon(Icons.person_outline_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _studentPhoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Student Phone Number',
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                    onChanged: (value) {
+                      if (_studentWhatsappSameAsPhone) {
+                        _studentWhatsappController.text = value;
+                      }
+                    },
+                  ),
+                  CheckboxListTile(
+                    value: _studentWhatsappSameAsPhone,
+                    onChanged: (same) {
+                      setState(() {
+                        _studentWhatsappSameAsPhone = same ?? false;
+                        if (_studentWhatsappSameAsPhone) {
+                          _studentWhatsappController.text =
+                              _studentPhoneController.text;
+                        }
+                      });
+                    },
+                    title: const Text(
+                      'Student WhatsApp — Same as Phone',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  TextFormField(
+                    controller: _studentWhatsappController,
+                    enabled: !_studentWhatsappSameAsPhone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Student WhatsApp Number',
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.chat_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _parentPhoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent Phone Number',
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                    onChanged: (value) {
+                      if (_parentWhatsappSameAsPhone) {
+                        _parentWhatsappController.text = value;
+                      }
+                    },
+                  ),
+                  CheckboxListTile(
+                    value: _parentWhatsappSameAsPhone,
+                    onChanged: (same) {
+                      setState(() {
+                        _parentWhatsappSameAsPhone = same ?? false;
+                        if (_parentWhatsappSameAsPhone) {
+                          _parentWhatsappController.text =
+                              _parentPhoneController.text;
+                        }
+                      });
+                    },
+                    title: const Text(
+                      'Parent WhatsApp — Same as Phone',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  TextFormField(
+                    controller: _parentWhatsappController,
+                    enabled: !_parentWhatsappSameAsPhone,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Parent WhatsApp Number',
+                      hintText: 'Optional',
+                      prefixIcon: Icon(Icons.chat_outlined),
                     ),
                   ),
                   const SizedBox(height: 12),

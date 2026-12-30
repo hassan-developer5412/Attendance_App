@@ -135,6 +135,10 @@ class _FakeStudentRepo extends StudentRepository {
     String? academicSessionId,
     String currentYear = '1st Year',
     String status = 'ACTIVE',
+    String? studentPhone,
+    String? studentWhatsapp,
+    String? parentPhone,
+    String? parentWhatsapp,
   }) async {
     final s = Student(
       id: UuidUtils.generate(),
@@ -145,6 +149,10 @@ class _FakeStudentRepo extends StudentRepository {
       fatherName: fatherName,
       departmentId: departmentId,
       academicSessionId: academicSessionId,
+      studentPhone: studentPhone,
+      studentWhatsapp: studentWhatsapp,
+      parentPhone: parentPhone,
+      parentWhatsapp: parentWhatsapp,
       currentYear: currentYear,
       status: status,
     );

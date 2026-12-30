@@ -420,6 +420,10 @@ class Student {
     this.academicSessionId,
     this.userId,
     this.photoPath,
+    this.studentPhone,
+    this.studentWhatsapp,
+    this.parentPhone,
+    this.parentWhatsapp,
     String? currentYear,
     this.status = 'ACTIVE',
     DateTime? createdAt,
@@ -449,6 +453,10 @@ class Student {
 
   /// Storage path in private `profile-photos` bucket (nullable).
   final String? photoPath;
+  final String? studentPhone;
+  final String? studentWhatsapp;
+  final String? parentPhone;
+  final String? parentWhatsapp;
 
   /// The student's current academic year, e.g. `3rd Year`.
   String currentYear;
@@ -491,6 +499,10 @@ class Student {
       ),
       userId: map['user_id'] as String?,
       photoPath: map['photo_path'] as String?,
+      studentPhone: map['student_phone'] as String?,
+      studentWhatsapp: map['student_whatsapp'] as String?,
+      parentPhone: map['parent_phone'] as String?,
+      parentWhatsapp: map['parent_whatsapp'] as String?,
       currentYear: AcademicYears.normalise(map['current_year'] as String?),
       status: (map['status'] as String?) ?? 'ACTIVE',
       createdAt: map['created_at'] != null
@@ -520,6 +532,10 @@ class Student {
       'academic_session_id': academicSessionId,
       'user_id': userId,
       'photo_path': photoPath,
+      'student_phone': studentPhone,
+      'student_whatsapp': studentWhatsapp,
+      'parent_phone': parentPhone,
+      'parent_whatsapp': parentWhatsapp,
       'current_year': currentYear,
       'status': status,
       'created_at': createdAt.toIso8601String(),
@@ -541,6 +557,10 @@ class Student {
       'academic_session_id': academicSessionId,
       'user_id': userId,
       'photo_path': photoPath,
+      'student_phone': studentPhone,
+      'student_whatsapp': studentWhatsapp,
+      'parent_phone': parentPhone,
+      'parent_whatsapp': parentWhatsapp,
       'current_year': currentYear,
       'status': status,
       'class_id': classId,
@@ -567,6 +587,10 @@ class Student {
       'academic_session_id': academicSessionId,
       'user_id': userId,
       'photo_path': photoPath,
+      'student_phone': studentPhone,
+      'student_whatsapp': studentWhatsapp,
+      'parent_phone': parentPhone,
+      'parent_whatsapp': parentWhatsapp,
       'current_year': currentYear,
       'status': status,
       'created_at': createdAt.toIso8601String(),
@@ -587,6 +611,10 @@ class Student {
     Object? academicSessionId = _unset,
     Object? userId = _unset,
     Object? photoPath = _unset,
+    Object? studentPhone = _unset,
+    Object? studentWhatsapp = _unset,
+    Object? parentPhone = _unset,
+    Object? parentWhatsapp = _unset,
     String? currentYear,
     String? status,
     DateTime? createdAt,
@@ -614,6 +642,18 @@ class Student {
       photoPath: identical(photoPath, _unset)
           ? this.photoPath
           : photoPath as String?,
+      studentPhone: identical(studentPhone, _unset)
+          ? this.studentPhone
+          : studentPhone as String?,
+      studentWhatsapp: identical(studentWhatsapp, _unset)
+          ? this.studentWhatsapp
+          : studentWhatsapp as String?,
+      parentPhone: identical(parentPhone, _unset)
+          ? this.parentPhone
+          : parentPhone as String?,
+      parentWhatsapp: identical(parentWhatsapp, _unset)
+          ? this.parentWhatsapp
+          : parentWhatsapp as String?,
       currentYear: currentYear ?? this.currentYear,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,

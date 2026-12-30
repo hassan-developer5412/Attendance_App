@@ -65,6 +65,10 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   List<String> _subjectIds = [];
   String? _rollNumber;
   String _fatherName = '';
+  String? _studentPhone;
+  String? _studentWhatsapp;
+  String? _parentPhone;
+  String? _parentWhatsapp;
   String? _linkExistingStudentId;
   String? _linkExistingTeacherId;
   String _lastAutoFilledUsername = '';
@@ -311,6 +315,10 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         createStudentRecord: _createStudentRecord,
         rollNumber: _rollNumber,
         fatherName: _fatherName,
+        studentPhone: _studentPhone,
+        studentWhatsapp: _studentWhatsapp,
+        parentPhone: _parentPhone,
+        parentWhatsapp: _parentWhatsapp,
         linkExistingStudentId: _linkExistingStudentId,
       );
 
@@ -824,6 +832,10 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
             setState(() {
               _rollNumber = result.rollNumber;
               _fatherName = result.fatherName;
+              _studentPhone = result.studentPhone;
+              _studentWhatsapp = result.studentWhatsapp;
+              _parentPhone = result.parentPhone;
+              _parentWhatsapp = result.parentWhatsapp;
               _primaryClassId = result.classId;
               _createLoginAccount = result.createLogin;
               if (result.classId != null) {

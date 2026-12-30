@@ -498,6 +498,10 @@ class SyncService with ChangeNotifier {
     payload['class_id'] = row['class_id'] ?? '';
     payload['registration_no'] = row['registration_no'] ?? '';
     payload['father_name'] = row['father_name'] ?? '';
+    payload['student_phone'] = row['student_phone'];
+    payload['student_whatsapp'] = row['student_whatsapp'];
+    payload['parent_phone'] = row['parent_phone'];
+    payload['parent_whatsapp'] = row['parent_whatsapp'];
     payload['photo_path'] = row['photo_path'];
     payload['is_active'] = _asBool(row['is_active']);
     payload['is_deleted'] = _asBool(row['is_deleted']);

@@ -250,6 +250,10 @@ class StudentRepository {
     String? academicSessionId,
     String currentYear = '1st Year',
     String status = 'ACTIVE',
+    String? studentPhone,
+    String? studentWhatsapp,
+    String? parentPhone,
+    String? parentWhatsapp,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireStudentCreate(departmentId: departmentId);
@@ -269,6 +273,10 @@ class StudentRepository {
       'father_name': fatherName.trim(),
       'department_id': departmentId,
       'academic_session_id': academicSessionId,
+      'student_phone': studentPhone,
+      'student_whatsapp': studentWhatsapp,
+      'parent_phone': parentPhone,
+      'parent_whatsapp': parentWhatsapp,
       'current_year': currentYear,
       'status': status,
       'created_at': now,
@@ -287,6 +295,10 @@ class StudentRepository {
       fatherName: fatherName.trim(),
       departmentId: departmentId,
       academicSessionId: academicSessionId,
+      studentPhone: studentPhone,
+      studentWhatsapp: studentWhatsapp,
+      parentPhone: parentPhone,
+      parentWhatsapp: parentWhatsapp,
       currentYear: currentYear,
       status: status,
     );
@@ -311,6 +323,10 @@ class StudentRepository {
         'father_name': student.fatherName.trim(),
         'department_id': student.departmentId,
         'academic_session_id': student.academicSessionId,
+        'student_phone': student.studentPhone,
+        'student_whatsapp': student.studentWhatsapp,
+        'parent_phone': student.parentPhone,
+        'parent_whatsapp': student.parentWhatsapp,
         'current_year': student.currentYear,
         'status': student.status,
         'photo_path': student.photoPath,

@@ -51,3 +51,4 @@ test_results.json
 analyze_results.json
 analyze_results.json
 test_results.json
+supabase/migrations/20261230162500_phase1_role_permissions_parity.sql

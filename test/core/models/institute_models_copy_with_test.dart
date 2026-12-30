@@ -61,10 +61,43 @@ void main() {
       departmentId: null,
       academicSessionId: null,
       registrationNo: null,
+      studentPhone: null,
+      studentWhatsapp: null,
+      parentPhone: null,
+      parentWhatsapp: null,
     );
     expect(cleared.userId, isNull);
     expect(cleared.departmentId, isNull);
     expect(cleared.academicSessionId, isNull);
     expect(cleared.registrationNo, isNull);
+    expect(cleared.studentPhone, isNull);
+    expect(cleared.studentWhatsapp, isNull);
+    expect(cleared.parentPhone, isNull);
+    expect(cleared.parentWhatsapp, isNull);
+  });
+
+  test('Student contact fields round-trip through SQLite map keys', () {
+    final student = Student(
+      id: 'student-1',
+      name: 'Ali Khan',
+      rollNumber: 'R-1',
+      classId: 'class-1',
+      studentPhone: '0300-1234567',
+      studentWhatsapp: '+92 300 1234567',
+      parentPhone: null,
+      parentWhatsapp: '0092 301 7654321',
+    );
+
+    final row = student.toMap();
+    final restored = Student.fromMap(row);
+
+    expect(row['student_phone'], '0300-1234567');
+    expect(row['student_whatsapp'], '+92 300 1234567');
+    expect(row['parent_phone'], isNull);
+    expect(row['parent_whatsapp'], '0092 301 7654321');
+    expect(restored.studentPhone, student.studentPhone);
+    expect(restored.studentWhatsapp, student.studentWhatsapp);
+    expect(restored.parentPhone, student.parentPhone);
+    expect(restored.parentWhatsapp, student.parentWhatsapp);
   });
 }

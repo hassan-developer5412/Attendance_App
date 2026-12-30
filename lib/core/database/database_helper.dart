@@ -13,6 +13,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v14.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v15.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v16.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v17.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v18.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -40,7 +41,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 17,
+      version: 18,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -89,8 +90,8 @@ class DatabaseHelper {
     await SchemaMigrationV15.execute(db);
     await SchemaMigrationV16.execute(db);
     await SchemaMigrationV17.execute(db);
+    await SchemaMigrationV18.execute(db);
   }
-
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
     // Additive migrations only - never drop tables
@@ -206,6 +207,9 @@ class DatabaseHelper {
     }
     if (oldVersion < 17) {
       await SchemaMigrationV17.execute(db);
+    }
+    if (oldVersion < 18) {
+      await SchemaMigrationV18.execute(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');
   }

@@ -111,6 +111,10 @@ class UnifiedUserRequest {
     this.createStudentRecord = false,
     this.rollNumber,
     this.fatherName = '',
+    this.studentPhone,
+    this.studentWhatsapp,
+    this.parentPhone,
+    this.parentWhatsapp,
     this.linkExistingStudentId,
     this.parentChildLinks = const [],
   });
@@ -168,6 +172,11 @@ class UnifiedUserRequest {
 
   /// Optional father name for the student record.
   final String fatherName;
+
+  final String? studentPhone;
+  final String? studentWhatsapp;
+  final String? parentPhone;
+  final String? parentWhatsapp;
 
   /// Existing unlinked student to attach to the newly-created login account.
   final String? linkExistingStudentId;
@@ -607,6 +616,10 @@ class UserProvisioningService {
                 : AcademicYears.defaultValue,
             'registration_no': 'REG-$rollNumber',
             'father_name': request.fatherName.trim(),
+            'student_phone': request.studentPhone,
+            'student_whatsapp': request.studentWhatsapp,
+            'parent_phone': request.parentPhone,
+            'parent_whatsapp': request.parentWhatsapp,
             'status': 'ACTIVE',
             'is_active': 1,
             'created_at': now,
