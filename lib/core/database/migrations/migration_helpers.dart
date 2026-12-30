@@ -159,12 +159,37 @@ class MigrationHelpers {
     {'name': 'Student', 'code': 'student', 'description': 'Own records only.', 'isInstituteWide': false},
   ];
 
+  /// Teacher-only classroom actions revoked from `admin` by default so
+  /// administrative accounts honor least-privilege `role_permissions` grants.
+  static const _kAdminRevokedPermissions = <String>{
+    'attendance.mark',
+    'attendance.edit',
+    'attendance.delete',
+    'syllabus.manage',
+    'test.manage',
+  };
+
+  /// Policy-sensitive grants retained for `admin` by default; toggle cleanly
+  /// per institute policy if needed (and mirror changes in Supabase).
+  static const _kAdminPolicySensitivePermissions = <String>{
+    'attendance.correct_after_deadline', // policy: post-deadline corrections
+    'leave.approve',                     // policy: leave approval escalation
+    'test.view',                         // policy: read-only test visibility
+  };
+
   /// Default role → permission grants: (roleCode, permissionCode).
   static final _kRoleGrants = <Map<String, String>>[
-    // Institute-wide roles receive every permission.
+    // Admin — all permissions except teacher-only classroom actions.
     for (final perm in _kPermissions)
-      {'roleCode': 'admin', 'permCode': perm['code']!},
+      if (!_kAdminRevokedPermissions.contains(perm['code']!) &&
+          !_kAdminPolicySensitivePermissions.contains(perm['code']!))
+        {'roleCode': 'admin', 'permCode': perm['code']!},
+    // Admin policy-sensitive grants (explicitly listed for clean toggling):
+    {'roleCode': 'admin', 'permCode': 'attendance.correct_after_deadline'},
+    {'roleCode': 'admin', 'permCode': 'leave.approve'},
+    {'roleCode': 'admin', 'permCode': 'test.view'},
     // HOD — department-scoped.
+    {'roleCode': 'hod', 'permCode': 'dashboard.view'},
     {'roleCode': 'hod', 'permCode': 'student.view'},
     {'roleCode': 'hod', 'permCode': 'student.edit'},
     {'roleCode': 'hod', 'permCode': 'teacher.view'},
@@ -176,14 +201,14 @@ class MigrationHelpers {
     {'roleCode': 'hod', 'permCode': 'report.view'},
     {'roleCode': 'hod', 'permCode': 'class.manage'},
     // Teacher.
+    {'roleCode': 'teacher', 'permCode': 'dashboard.view'},
     {'roleCode': 'teacher', 'permCode': 'attendance.view'},
     {'roleCode': 'teacher', 'permCode': 'attendance.mark'},
     {'roleCode': 'teacher', 'permCode': 'student.view'},
     {'roleCode': 'teacher', 'permCode': 'leave.view'},
-    // Student — own records.
+    // Student — own records (dashboard.view removed: unused by student portal).
     {'roleCode': 'student', 'permCode': 'attendance.view'},
     {'roleCode': 'student', 'permCode': 'leave.view'},
-    {'roleCode': 'student', 'permCode': 'dashboard.view'},
     // Notices — view: all roles; manage: Admin, HOD.
     {'roleCode': 'hod', 'permCode': 'notice.view'},
     {'roleCode': 'hod', 'permCode': 'notice.manage'},

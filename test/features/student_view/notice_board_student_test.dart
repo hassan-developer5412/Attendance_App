@@ -9,7 +9,9 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/notice_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -193,6 +195,53 @@ void main() {
     testWidgets('teacher-targeted notice is NOT visible on Notices tab',
         (tester) async {
       await pumpStudentView(tester, noticeStore);
+      expect(find.textContaining('Staff Meeting Announcement'), findsNothing);
+    });
+
+    testWidgets('admin + student sees only student-audience notices',
+        (tester) async {
+      final adminRole = Role(
+        id: 'dual-role-admin',
+        name: 'Administrator',
+        code: 'admin',
+        isInstituteWide: true,
+      );
+      final studentRole = Role(
+        id: 'dual-role-student',
+        name: 'Student',
+        code: 'student',
+      );
+      PermissionService.instance.reset();
+      addTearDown(PermissionService.instance.reset);
+      PermissionService.instance.loadRoles([adminRole, studentRole]);
+      PermissionService.instance.grantPermissionToRole(
+        adminRole.id,
+        PermissionCodes.noticeManage,
+      );
+      PermissionService.instance.grantPermissionToRole(
+        studentRole.id,
+        PermissionCodes.noticeView,
+      );
+      PermissionService.instance.assignRoleToUser(
+        'dual-role-user',
+        adminRole.id,
+      );
+      PermissionService.instance.assignRoleToUser(
+        'dual-role-user',
+        studentRole.id,
+      );
+      PermissionService.instance.currentUserId = 'dual-role-user';
+
+      expect(
+        PermissionService.instance.hasPermission(PermissionCodes.noticeManage),
+        isTrue,
+      );
+      await pumpStudentView(tester, noticeStore);
+
+      expect(
+        find.textContaining('Student Fee Payment Reminder'),
+        findsAtLeastNWidgets(1),
+      );
       expect(find.textContaining('Staff Meeting Announcement'), findsNothing);
     });
 

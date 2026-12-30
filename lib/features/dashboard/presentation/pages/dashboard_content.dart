@@ -8,9 +8,10 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
-import 'package:attendance_app/core/models/institute_models.dart';
+// institute_models.dart import removed: unused
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -19,6 +20,7 @@ import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
@@ -42,7 +44,8 @@ class DashboardContent extends StatefulWidget {
     required String classId,
     required String subjectId,
     int? periodSlot,
-  })? onNavigateToAttendance;
+  })?
+  onNavigateToAttendance;
   final VoidCallback? onNavigateToTimetable;
   final VoidCallback? onNavigateToLeave;
   final void Function(ScheduledTestWithTopics test)? onNavigateToTests;
@@ -60,6 +63,8 @@ class _DashboardContentState extends State<DashboardContent> {
   List<Map<String, int>> _weeklyStats = [];
   Map<AttendanceStatus, int> _distribution = {};
   List<AttendanceRecord> _recentActivity = [];
+  Set<String> _allowedClassIds = const {};
+  Set<String> _allowedSubjectIds = const {};
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -94,19 +99,54 @@ class _DashboardContentState extends State<DashboardContent> {
 
     try {
       final store = context.read<AttendanceStore>();
+      final instituteStore = context.read<InstituteStore>();
+      final authStore = _maybeRead<AuthStore>();
+      final rbacStore = _maybeRead<RBACStore>();
+      final timetableStore = _maybeRead<TimetableStore>();
+      final effectiveUserId =
+          authStore?.currentUser?.id ??
+          PermissionService.instance.currentUserId;
+      final currentTeacher = effectiveUserId != null
+          ? instituteStore.teacherForUser(effectiveUserId)
+          : null;
+
+      var allowedClassIds = <String>{};
+      var allowedSubjectIds = <String>{};
+      try {
+        final allowed = await store.getAllowedClassAndSubjectIds().timeout(
+          const Duration(seconds: 5),
+        );
+        allowedClassIds = allowed.classIds;
+        allowedSubjectIds = allowed.subjectIds;
+      } catch (e) {
+        debugPrint('DashboardContent allowed scope lookup skipped: $e');
+      }
+
+      final effectiveScope = LiveOverviewScope.resolve(
+        userId: effectiveUserId,
+        classes: instituteStore.classes,
+        subjects: instituteStore.subjects,
+        linkedTeacher: currentTeacher,
+        timetableSlots: timetableStore?.slots ?? const <TimetableSlot>[],
+        userRolesOverride: rbacStore?.currentUserRoles,
+        departmentIdsOverride: rbacStore?.currentUserDepartmentIds,
+        precomputedAllowedClassIds: allowedClassIds,
+        precomputedAllowedSubjectIds: allowedSubjectIds,
+      );
+      final attendanceScope = effectiveScope.toAttendanceReadScope();
 
       // Core dashboard queries with 10-second timeout
       final overview = await store
-          .todayOverview()
+          .todayOverview(scope: attendanceScope)
           .timeout(const Duration(seconds: 10));
       final weekly = await store
-          .weeklyStats()
+          .weeklyStats(scope: attendanceScope)
           .timeout(const Duration(seconds: 10));
       final dist = await store
-          .monthlyDistribution()
+          .monthlyDistribution(scope: attendanceScope)
           .timeout(const Duration(seconds: 10));
       final recent = await store
-          .recentActivity()
+          .recentActivity(scope: attendanceScope)
           .timeout(const Duration(seconds: 10));
 
       // Supplementary Live Overview queries (gracefully degrade if a store
@@ -124,7 +164,7 @@ class _DashboardContentState extends State<DashboardContent> {
       var studentSummaries = <Map<String, dynamic>>[];
       try {
         studentSummaries = await store
-            .getAllStudentsAttendanceSummary()
+            .getAllStudentsAttendanceSummary(scope: attendanceScope)
             .timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('DashboardContent student summaries skipped: $e');
@@ -164,6 +204,8 @@ class _DashboardContentState extends State<DashboardContent> {
         _weeklyStats = weekly;
         _distribution = dist;
         _recentActivity = recent;
+        _allowedClassIds = allowedClassIds;
+        _allowedSubjectIds = allowedSubjectIds;
       });
     } catch (e, stack) {
       debugPrint('DashboardContent._loadDashboardData error: $e\n$stack');
@@ -190,21 +232,16 @@ class _DashboardContentState extends State<DashboardContent> {
     final currentSession = store.currentAcademicSession;
     final authStore = context.watch<AuthStore>();
     final currentUser = authStore.currentUser;
+    final rbacStore = _maybeWatch<RBACStore>();
     final timetableStore = _maybeWatch<TimetableStore>();
     final leaveStore = _maybeWatch<LeaveStore>();
     final testStore = _maybeWatch<ScheduledTestStore>();
 
-    Teacher? currentTeacher;
-    if (currentUser != null) {
-      for (final t in store.teachers) {
-        if (!t.isDeleted && t.isActive) {
-          if (t.userId != null && t.userId == currentUser.id) {
-            currentTeacher = t;
-            break;
-          }
-        }
-      }
-    }
+    final effectiveUserId =
+        currentUser?.id ?? PermissionService.instance.currentUserId;
+    final currentTeacher = effectiveUserId != null
+        ? store.teacherForUser(effectiveUserId)
+        : null;
     final nextSlot = currentTeacher != null && timetableStore != null
         ? timetableStore.getCurrentOrNextSlotForTeacher(currentTeacher.id)
         : null;
@@ -260,6 +297,17 @@ class _DashboardContentState extends State<DashboardContent> {
             academicSessionId: currentSession?.id,
           )
         : const <TimetableSlot>[];
+    final effectiveScope = LiveOverviewScope.resolve(
+      userId: effectiveUserId,
+      classes: store.classes,
+      subjects: store.subjects,
+      linkedTeacher: currentTeacher,
+      timetableSlots: timetableStore?.slots ?? const <TimetableSlot>[],
+      userRolesOverride: rbacStore?.currentUserRoles,
+      departmentIdsOverride: rbacStore?.currentUserDepartmentIds,
+      precomputedAllowedClassIds: _allowedClassIds,
+      precomputedAllowedSubjectIds: _allowedSubjectIds,
+    );
     final snapshot = LiveOverviewCalculator.compute(
       now: now,
       todayRecords: _todayRecords,
@@ -275,6 +323,7 @@ class _DashboardContentState extends State<DashboardContent> {
       teachers: store.teachers,
       students: store.students,
       departments: store.departments,
+      scope: effectiveScope,
     );
 
     return SafeArea(
@@ -290,7 +339,7 @@ class _DashboardContentState extends State<DashboardContent> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Academic Session & Institute Header
-                            Container(
+              Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -308,29 +357,29 @@ class _DashboardContentState extends State<DashboardContent> {
                 child: Row(
                   children: [
                     Container(
-                        width: 66, // was 48
-                        height: 66, // was 48
-                        decoration: BoxDecoration(
-                          color: colorScheme.surfaceContainerLowest,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: colorScheme.outlineVariant,
-                            width: 1,
-                          ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Image.asset(
-                          'assets/images/GILT_Original.png',
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Icon(
-                              Icons.account_balance_rounded,
-                              color: colorScheme.onPrimaryContainer,
-                              size: 24,
-                            );
-                          },
+                      width: 66, // was 48
+                      height: 66, // was 48
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerLowest,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: colorScheme.outlineVariant,
+                          width: 1,
                         ),
                       ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Image.asset(
+                        'assets/images/GILT_Original.png',
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) {
+                          return Icon(
+                            Icons.account_balance_rounded,
+                            color: colorScheme.onPrimaryContainer,
+                            size: 24,
+                          );
+                        },
+                      ),
+                    ),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
@@ -401,7 +450,8 @@ class _DashboardContentState extends State<DashboardContent> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          DateFormat('EEEE, d MMMM yyyy').format(DateTime.now()),
+                          DateFormat('EEEE, d MMMM yyyy')
+                              .format(DateTime.now()),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -503,11 +553,76 @@ class _DashboardContentState extends State<DashboardContent> {
   // Notice Board Section
   // ---------------------------------------------------------------------------
 
+  ({bool canPublishAllDepartments, Set<String> allowedDepartmentIds})
+  _resolveNoticePublishScope(AuthStore? authStore) {
+    final rbacStore = _maybeRead<RBACStore>();
+    final uid =
+        authStore?.currentUser?.id ?? PermissionService.instance.currentUserId;
+    if (uid == null ||
+        uid.isEmpty ||
+        PermissionService.instance.isUserSuspended(uid)) {
+      return (canPublishAllDepartments: false, allowedDepartmentIds: const {});
+    }
+
+    final roles = (rbacStore != null && rbacStore.currentUserRoles.isNotEmpty)
+        ? rbacStore.currentUserRoles.where((r) => !r.isDeleted).toList()
+        : PermissionService.instance
+              .roleIdsForUser(uid)
+              .map(
+                (id) =>
+                    PermissionService.instance.roleById(id) ??
+                    PermissionService.instance.roleByCode(id),
+              )
+              .whereType<Role>()
+              .where((r) => !r.isDeleted)
+              .toList();
+
+    final hasInstituteWideRole =
+        PermissionService.instance.isSuperAdmin(userId: uid) ||
+        roles.any((r) => r.isInstituteWide || Role.isCodeInstituteWide(r.code));
+
+    final canGlobal = authStore != null
+        ? authStore.hasPermission(PermissionCodes.noticeManage)
+        : PermissionService.instance.hasPermission(
+            PermissionCodes.noticeManage,
+            userId: uid,
+          );
+
+    if (hasInstituteWideRole && canGlobal) {
+      return (canPublishAllDepartments: true, allowedDepartmentIds: const {});
+    }
+
+    final depts =
+        (rbacStore != null && rbacStore.currentUserDepartmentIds.isNotEmpty)
+        ? rbacStore.currentUserDepartmentIds.toSet()
+        : PermissionService.instance.departmentIdsForUser(uid).toSet();
+
+    final allowed = depts.where((deptId) {
+      if (deptId.isEmpty) return false;
+      return authStore != null
+          ? authStore.hasPermission(
+              PermissionCodes.noticeManage,
+              departmentId: deptId,
+            )
+          : PermissionService.instance.hasPermission(
+              PermissionCodes.noticeManage,
+              userId: uid,
+              departmentId: deptId,
+            );
+    }).toSet();
+
+    return (canPublishAllDepartments: false, allowedDepartmentIds: allowed);
+  }
+
   Widget _buildNoticeBoardSection(ThemeData theme, ColorScheme colorScheme) {
     AuthStore? authStore;
     try {
       authStore = Provider.of<AuthStore>(context, listen: false);
     } catch (_) {}
+    final noticeScope = _resolveNoticePublishScope(authStore);
+    final guardDeptId = noticeScope.canPublishAllDepartments
+        ? null
+        : (noticeScope.allowedDepartmentIds.firstOrNull ?? '__ACCESS_DENIED__');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -523,10 +638,13 @@ class _DashboardContentState extends State<DashboardContent> {
           actions: [
             PermissionGuard(
               permission: PermissionCodes.noticeManage,
+              departmentId: guardDeptId,
               fallback: const SizedBox.shrink(),
               child: OnlineActionGuard.builder(
                 builder: (context, isOnline) => FilledButton.icon(
-                  onPressed: isOnline ? () => _onPublishNotice(authStore) : null,
+                  onPressed: isOnline
+                      ? () => _onPublishNotice(authStore)
+                      : null,
                   icon: const Icon(Icons.add_rounded, size: 18),
                   label: const Text('Publish Notice'),
                 ),
@@ -570,7 +688,12 @@ class _DashboardContentState extends State<DashboardContent> {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _buildNoticeCard(
-                      notice, theme, colorScheme, noticeStore, authStore),
+                    notice,
+                    theme,
+                    colorScheme,
+                    noticeStore,
+                    authStore,
+                  ),
                 );
               }).toList(),
             );
@@ -587,8 +710,12 @@ class _DashboardContentState extends State<DashboardContent> {
     NoticeStore noticeStore,
     AuthStore? authStore,
   ) {
+    final noticeScope = _resolveNoticePublishScope(authStore);
     final canManage =
-        authStore?.hasPermission(PermissionCodes.noticeManage) ?? false;
+        noticeScope.canPublishAllDepartments ||
+        (notice.departmentId != null &&
+            notice.departmentId!.isNotEmpty &&
+            noticeScope.allowedDepartmentIds.contains(notice.departmentId));
     final dateStr = DateFormat('d MMM yyyy').format(notice.createdAt.toLocal());
     final publisher = notice.publishedByName ?? 'Admin';
 
@@ -646,7 +773,8 @@ class _DashboardContentState extends State<DashboardContent> {
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   tooltip: 'Edit notice',
                   visualDensity: VisualDensity.compact,
-                  onPressed: () => _onEditNotice(notice, noticeStore, authStore),
+                  onPressed: () =>
+                      _onEditNotice(notice, noticeStore, authStore),
                 ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -664,7 +792,10 @@ class _DashboardContentState extends State<DashboardContent> {
   }
 
   void _showNoticeDetailDialog(
-      BuildContext context, Notice notice, ThemeData theme) {
+    BuildContext context,
+    Notice notice,
+    ThemeData theme,
+  ) {
     showDialog<void>(
       context: context,
       builder: (ctx) {
@@ -680,10 +811,7 @@ class _DashboardContentState extends State<DashboardContent> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  notice.body,
-                  style: theme.textTheme.bodyMedium,
-                ),
+                Text(notice.body, style: theme.textTheme.bodyMedium),
                 if (notice.attachmentUrl != null &&
                     notice.attachmentUrl!.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -736,9 +864,27 @@ class _DashboardContentState extends State<DashboardContent> {
     final result = await NoticeFormDialog.showPublishDialog(context);
     if (result == null || !mounted) return;
 
+    final noticeScope = _resolveNoticePublishScope(authStore);
+    final isAllowedTarget =
+        noticeScope.canPublishAllDepartments ||
+        (result.departmentId != null &&
+            result.departmentId!.isNotEmpty &&
+            noticeScope.allowedDepartmentIds.contains(result.departmentId));
+    if (!isAllowedTarget) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'You can only publish notices to your assigned department.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final noticeStore = Provider.of<NoticeStore>(context, listen: false);
     final user = authStore?.currentUser;
-    final store = Provider.of<InstituteStore>(context, listen: false);
 
     try {
       await noticeStore.addNotice(
@@ -776,15 +922,42 @@ class _DashboardContentState extends State<DashboardContent> {
         ),
       );
     }
-    // Silence unused variable warning.
-    store;
   }
 
   Future<void> _onEditNotice(
-      Notice notice, NoticeStore noticeStore, AuthStore? authStore) async {
-    final result =
-        await NoticeFormDialog.showPublishDialog(context, existing: notice);
+    Notice notice,
+    NoticeStore noticeStore,
+    AuthStore? authStore,
+  ) async {
+    final result = await NoticeFormDialog.showPublishDialog(
+      context,
+      existing: notice,
+    );
     if (result == null || !mounted) return;
+
+    final noticeScope = _resolveNoticePublishScope(authStore);
+    final isAllowedExisting =
+        noticeScope.canPublishAllDepartments ||
+        (notice.departmentId != null &&
+            notice.departmentId!.isNotEmpty &&
+            noticeScope.allowedDepartmentIds.contains(notice.departmentId));
+    final isAllowedTarget =
+        noticeScope.canPublishAllDepartments ||
+        (result.departmentId != null &&
+            result.departmentId!.isNotEmpty &&
+            noticeScope.allowedDepartmentIds.contains(result.departmentId));
+    if (!isAllowedExisting || !isAllowedTarget) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'You can only manage notices within your assigned department.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
 
     final updated = notice.copyWith(
       title: result.title,
@@ -826,8 +999,7 @@ class _DashboardContentState extends State<DashboardContent> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Notice'),
-        content:
-            Text('Are you sure you want to delete "${notice.title}"?'),
+        content: Text('Are you sure you want to delete "${notice.title}"?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -908,13 +1080,16 @@ class _DashboardContentState extends State<DashboardContent> {
               Row(
                 children: [
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(4),
-                      border:
-                          Border.all(color: badgeColor.withValues(alpha: 0.5)),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.5),
+                      ),
                     ),
                     child: Text(
                       slot.isLab ? 'LAB SESSION' : 'THEORY CLASS',
@@ -965,8 +1140,7 @@ class _DashboardContentState extends State<DashboardContent> {
             icon: const Icon(Icons.fingerprint_rounded, size: 20),
             label: const Text('Mark Attendance'),
             style: FilledButton.styleFrom(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             ),
           );
 
@@ -994,10 +1168,7 @@ class _DashboardContentState extends State<DashboardContent> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: markAttendanceBtn,
-                ),
+                SizedBox(width: double.infinity, child: markAttendanceBtn),
               ],
             );
           }
@@ -1068,14 +1239,18 @@ class _DashboardContentState extends State<DashboardContent> {
                     children: [
                       Text(
                         metric.count.toString(),
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 27,
-                          height: 1.0,
-                          color: colorScheme.onSurface,
-                        ).copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                        style: theme.textTheme.titleLarge
+                            ?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 27,
+                              height: 1.0,
+                              color: colorScheme.onSurface,
+                            )
+                            .copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1104,11 +1279,7 @@ class _DashboardContentState extends State<DashboardContent> {
                     ],
                   ),
                   // Bare icon — no tinted background, box, or circle.
-                  Icon(
-                    metric.type.icon,
-                    color: accent,
-                    size: 23,
-                  ),
+                  Icon(metric.type.icon, color: accent, size: 23),
                 ],
               ),
               const SizedBox(height: 16),
@@ -1192,10 +1363,12 @@ class _DashboardContentState extends State<DashboardContent> {
             );
           }),
           titlesData: FlTitlesData(
-            topTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-            rightTitles:
-                const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
+            rightTitles: const AxisTitles(
+              sideTitles: SideTitles(showTitles: false),
+            ),
             bottomTitles: AxisTitles(
               sideTitles: SideTitles(
                 showTitles: true,
@@ -1206,7 +1379,10 @@ class _DashboardContentState extends State<DashboardContent> {
                   }
                   return Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(days[idx], style: const TextStyle(fontSize: 11)),
+                    child: Text(
+                      days[idx],
+                      style: const TextStyle(fontSize: 11),
+                    ),
                   );
                 },
               ),
@@ -1325,8 +1501,8 @@ class _DashboardContentState extends State<DashboardContent> {
         return ListTile(
           leading: CircleAvatar(
             radius: 16,
-            backgroundColor:
-                _statusColor(record.status).withValues(alpha: 0.15),
+            backgroundColor: _statusColor(record.status)
+                .withValues(alpha: 0.15),
             child: Icon(
               _statusIcon(record.status),
               size: 18,
@@ -1335,8 +1511,9 @@ class _DashboardContentState extends State<DashboardContent> {
           ),
           title: Text(
             record.studentName ?? 'Student #${record.studentId}',
-            style:
-                theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
           ),
           subtitle: Text(
             '${record.status.label} on ${DateFormat('d MMM yyyy').format(record.date)}',
@@ -1354,9 +1531,8 @@ class _DashboardContentState extends State<DashboardContent> {
       child: Center(
         child: Text(
           message,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ),
     );

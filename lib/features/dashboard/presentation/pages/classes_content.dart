@@ -144,6 +144,10 @@ class _ClassesContentState extends State<ClassesContent> {
     final colorScheme = theme.colorScheme;
     final store = context.watch<InstituteStore>();
     final items = _filtered(store);
+    final guardDepartmentId = PermissionService.instance
+            .departmentIdsForUser(PermissionService.instance.currentUserId)
+            .firstOrNull ??
+        '__ACCESS_DENIED__';
 
     return SafeArea(
       child: LayoutBuilder(
@@ -163,7 +167,7 @@ class _ClassesContentState extends State<ClassesContent> {
                     ),
                   ),
                   subtitle: Text(
-                    '${store.classCount} ${store.classCount == 1 ? 'class' : 'classes'} in the institute',
+                    '${items.length} ${items.length == 1 ? 'class' : 'classes'}',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),
@@ -171,6 +175,7 @@ class _ClassesContentState extends State<ClassesContent> {
                   actions: [
                     PermissionGuard(
                       permission: PermissionCodes.classManage,
+                      departmentId: guardDepartmentId,
                       fallback: const SizedBox.shrink(),
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => FilledButton.icon(
@@ -312,6 +317,7 @@ class _ClassesContentState extends State<ClassesContent> {
                                   children: [
                                     PermissionGuard(
                                       permission: PermissionCodes.classManage,
+                                      departmentId: item.departmentId,
                                       fallback: const SizedBox.shrink(),
                                       child: OnlineActionGuard.builder(
                                         builder: (context, isOnline) => IconButton(

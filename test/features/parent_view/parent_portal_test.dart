@@ -695,8 +695,33 @@ void main() {
     });
 
     testWidgets(
-      'renders institute-wide and child department notices, excluding teacher & other dept notices',
+      'admin + parent sees only parent-audience notices',
       (tester) async {
+        final adminRole = Role(
+          id: 'role_admin',
+          name: 'Administrator',
+          code: 'admin',
+          isInstituteWide: true,
+        );
+        PermissionService.instance.loadRoles([
+          ...PermissionService.instance.roles,
+          adminRole,
+        ]);
+        PermissionService.instance.grantPermissionToRole(
+          adminRole.id,
+          PermissionCodes.noticeManage,
+        );
+        PermissionService.instance.assignRoleToUser(
+          'user_parent_1',
+          adminRole.id,
+        );
+
+        expect(
+          PermissionService.instance.hasPermission(
+            PermissionCodes.noticeManage,
+          ),
+          isTrue,
+        );
         await pumpParentPortal(tester, initialTab: 3);
 
         expect(find.text('Parent-Teacher Meeting'), findsOneWidget);

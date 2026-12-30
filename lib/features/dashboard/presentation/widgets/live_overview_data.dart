@@ -3,11 +3,277 @@ import 'package:intl/intl.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
+import 'package:attendance_app/core/models/attendance_read_scope.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
+
+/// Effective authorization scope passed into [LiveOverviewCalculator],
+/// [LiveOverviewReportDrawer], and `ReportsContent`.
+///
+/// Enforces fail-closed defaults: unauthenticated, suspended, unlinked teacher,
+/// or department-scoped users with zero assigned departments resolve to
+/// [isDenied] = `true` and receive 0 counts / empty lists.
+class LiveOverviewScope {
+  const LiveOverviewScope({
+    this.isInstituteWide = false,
+    this.isDenied = false,
+    this.isRegularTeacher = false,
+    this.departmentIds = const {},
+    this.teacherId,
+    this.allowedClassIds = const {},
+    this.allowedSubjectIds = const {},
+  });
+
+  final bool isInstituteWide;
+  final bool isDenied;
+  final bool isRegularTeacher;
+  final Set<String> departmentIds;
+  final String? teacherId;
+  final Set<String> allowedClassIds;
+  final Set<String> allowedSubjectIds;
+
+  bool get isDepartmentScoped =>
+      !isInstituteWide &&
+      !isDenied &&
+      !isRegularTeacher &&
+      departmentIds.isNotEmpty;
+
+  static const LiveOverviewScope unrestricted = LiveOverviewScope(
+    isInstituteWide: true,
+  );
+
+  static const LiveOverviewScope denied = LiveOverviewScope(isDenied: true);
+
+  /// Resolves the caller's effective scope from [PermissionService], optional
+  /// [RBACStore] overrides, and loaded directory models.
+  factory LiveOverviewScope.resolve({
+    required String? userId,
+    required List<SchoolClass> classes,
+    required List<Subject> subjects,
+    Teacher? linkedTeacher,
+    List<TimetableSlot> timetableSlots = const [],
+    List<Role>? userRolesOverride,
+    Iterable<String>? departmentIdsOverride,
+    Set<String>? precomputedAllowedClassIds,
+    Set<String>? precomputedAllowedSubjectIds,
+  }) {
+    if (userId == null ||
+        userId.isEmpty ||
+        PermissionService.instance.isUserSuspended(userId)) {
+      return LiveOverviewScope.denied;
+    }
+
+    final roles = (userRolesOverride != null && userRolesOverride.isNotEmpty)
+        ? userRolesOverride.where((r) => !r.isDeleted).toList()
+        : PermissionService.instance
+              .roleIdsForUser(userId)
+              .map(
+                (id) =>
+                    PermissionService.instance.roleById(id) ??
+                    PermissionService.instance.roleByCode(id),
+              )
+              .whereType<Role>()
+              .where((r) => !r.isDeleted)
+              .toList();
+
+    if (roles.isEmpty) {
+      return LiveOverviewScope.denied;
+    }
+
+    final hasInstituteWide =
+        PermissionService.instance.isSuperAdmin(userId: userId) ||
+        roles.any((r) => r.isInstituteWide || Role.isCodeInstituteWide(r.code));
+    if (hasInstituteWide) {
+      return LiveOverviewScope.unrestricted;
+    }
+
+    final hasDeptScopedRole = roles.any((r) => r.code == 'hod' || r.isCustom);
+    if (hasDeptScopedRole) {
+      final depts =
+          (departmentIdsOverride != null && departmentIdsOverride.isNotEmpty)
+          ? departmentIdsOverride.where((d) => d.isNotEmpty).toSet()
+          : PermissionService.instance
+                .departmentIdsForUser(userId)
+                .where((d) => d.isNotEmpty)
+                .toSet();
+      if (depts.isEmpty) {
+        return LiveOverviewScope.denied;
+      }
+
+      final deptClassIds = classes
+          .where((c) => !c.isDeleted && depts.contains(c.departmentId))
+          .map((c) => c.id)
+          .toSet();
+      final deptSubjectIds = subjects
+          .where((s) => !s.isDeleted && depts.contains(s.departmentId))
+          .map((s) => s.id)
+          .toSet();
+
+      return LiveOverviewScope(
+        departmentIds: depts,
+        teacherId: linkedTeacher?.id,
+        allowedClassIds: deptClassIds,
+        allowedSubjectIds: deptSubjectIds,
+      );
+    }
+
+    // Regular teacher: require a linked Teacher record (fail closed if unlinked).
+    final hasTeacherRole = roles.any((r) => r.code == 'teacher');
+    if (hasTeacherRole) {
+      if (linkedTeacher == null || linkedTeacher.id.isEmpty) {
+        return LiveOverviewScope.denied;
+      }
+      final tid = linkedTeacher.id;
+      final classIds = <String>{
+        if (precomputedAllowedClassIds != null)
+          ...precomputedAllowedClassIds.where(
+            (id) => id.isNotEmpty && id != AttendanceRepository.deniedScopeId,
+          ),
+      };
+      final subjectIds = <String>{
+        if (precomputedAllowedSubjectIds != null)
+          ...precomputedAllowedSubjectIds.where(
+            (id) => id.isNotEmpty && id != AttendanceRepository.deniedScopeId,
+          ),
+      };
+
+      for (final s in subjects) {
+        if (!s.isDeleted && s.teacherId == tid) {
+          subjectIds.add(s.id);
+          if (s.classId.isNotEmpty) classIds.add(s.classId);
+        }
+      }
+      for (final slot in timetableSlots) {
+        if (!slot.isDeleted && slot.teacherId == tid) {
+          if (slot.classId.isNotEmpty) classIds.add(slot.classId);
+          if (slot.subjectId.isNotEmpty) subjectIds.add(slot.subjectId);
+        }
+      }
+
+      return LiveOverviewScope(
+        isRegularTeacher: true,
+        teacherId: tid,
+        allowedClassIds: classIds,
+        allowedSubjectIds: subjectIds,
+      );
+    }
+
+    return LiveOverviewScope.denied;
+  }
+
+  /// Whether [deptId] is allowed under this scope.
+  bool allowsDepartment(String? deptId) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (deptId == null || deptId.isEmpty) return false;
+    if (isDepartmentScoped) return departmentIds.contains(deptId);
+    return false;
+  }
+
+  /// Whether a class (with optional [deptId]) is allowed under this scope.
+  bool allowsClass(String? classId, {String? departmentId}) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (isDepartmentScoped) {
+      return departmentId != null &&
+          departmentId.isNotEmpty &&
+          departmentIds.contains(departmentId);
+    }
+    if (isRegularTeacher) {
+      return classId != null &&
+          classId.isNotEmpty &&
+          allowedClassIds.contains(classId);
+    }
+    return false;
+  }
+
+  /// Whether a subject (with optional [classId] and [departmentId]) is allowed.
+  bool allowsSubject(
+    String? subjectId, {
+    String? classId,
+    String? departmentId,
+  }) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (isDepartmentScoped) {
+      return departmentId != null &&
+          departmentId.isNotEmpty &&
+          departmentIds.contains(departmentId);
+    }
+    if (isRegularTeacher) {
+      return subjectId != null &&
+          subjectId.isNotEmpty &&
+          allowedSubjectIds.contains(subjectId);
+    }
+    return false;
+  }
+
+  /// Whether a student row (with [classId] and [departmentId]) is allowed.
+  bool allowsStudent({String? classId, String? departmentId}) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (isDepartmentScoped) {
+      return departmentId != null &&
+          departmentId.isNotEmpty &&
+          departmentIds.contains(departmentId);
+    }
+    if (isRegularTeacher) {
+      return classId != null &&
+          classId.isNotEmpty &&
+          allowedClassIds.contains(classId);
+    }
+    return false;
+  }
+
+  /// Whether a timetable [slot] is allowed under this scope.
+  bool allowsSlot(TimetableSlot slot, {String? departmentId}) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (isDepartmentScoped) {
+      return departmentId != null &&
+          departmentId.isNotEmpty &&
+          departmentIds.contains(departmentId);
+    }
+    if (isRegularTeacher) {
+      if (teacherId != null && slot.teacherId == teacherId) return true;
+      return allowedClassIds.contains(slot.classId) &&
+          allowedSubjectIds.contains(slot.subjectId);
+    }
+    return false;
+  }
+
+  /// Whether a scheduled [test] is allowed under this scope.
+  bool allowsTest(ScheduledTest test, {String? departmentId}) {
+    if (isDenied) return false;
+    if (isInstituteWide) return true;
+    if (isDepartmentScoped) {
+      return departmentId != null &&
+          departmentId.isNotEmpty &&
+          departmentIds.contains(departmentId);
+    }
+    if (isRegularTeacher) {
+      if (teacherId != null && test.teacherId == teacherId) return true;
+      return allowedClassIds.contains(test.classId) &&
+          allowedSubjectIds.contains(test.subjectId);
+    }
+    return false;
+  }
+
+  AttendanceReadScope toAttendanceReadScope() => AttendanceReadScope(
+    isInstituteWide: isInstituteWide,
+    isDenied: isDenied,
+    isTeacherScoped: isRegularTeacher,
+    teacherId: teacherId,
+    departmentIds: departmentIds,
+    classIds: allowedClassIds,
+    subjectIds: allowedSubjectIds,
+  );
+}
 
 /// Identifies each of the 10 clickable Live Overview KPI cards.
 enum LiveOverviewMetricType {
@@ -166,8 +432,9 @@ class AttendanceCardRow {
   final DateTime? checkInTime;
   final int? minutesLate;
 
-  String get formattedCheckIn =>
-      checkInTime != null ? DateFormat('h:mm a').format(checkInTime!.toLocal()) : '—';
+  String get formattedCheckIn => checkInTime != null
+      ? DateFormat('h:mm a').format(checkInTime!.toLocal())
+      : '—';
 
   bool matchesQuery(String query) {
     final q = query.toLowerCase();
@@ -228,7 +495,8 @@ class SlotCardRow {
   final bool isMarked;
   final bool isTeacherOnLeave;
 
-  String get timeRange => '${slot.formattedStartTime} – ${slot.formattedEndTime}';
+  String get timeRange =>
+      '${slot.formattedStartTime} – ${slot.formattedEndTime}';
 
   bool matchesQuery(String query) {
     final q = query.toLowerCase();
@@ -324,6 +592,7 @@ class LiveOverviewSnapshot {
     required this.absentFacultyRows,
     required this.activeLectureRows,
     required this.pendingTestRows,
+    this.scope = LiveOverviewScope.denied,
   });
 
   final DateTime generatedAt;
@@ -338,12 +607,22 @@ class LiveOverviewSnapshot {
   final List<SlotCardRow> absentFacultyRows;
   final List<SlotCardRow> activeLectureRows;
   final List<PendingTestRow> pendingTestRows;
+  final LiveOverviewScope scope;
 
-  factory LiveOverviewSnapshot.empty({DateTime? now}) {
+  factory LiveOverviewSnapshot.empty({
+    DateTime? now,
+    LiveOverviewScope scope = LiveOverviewScope.denied,
+  }) {
     final ts = now ?? DateTime.now();
     return LiveOverviewSnapshot(
       generatedAt: ts,
+      scope: scope,
       metrics: LiveOverviewMetricType.values
+          .where(
+            (t) =>
+                !(scope.isRegularTeacher &&
+                    t == LiveOverviewMetricType.absentFaculty),
+          )
           .map(
             (t) => LiveOverviewMetric(
               type: t,
@@ -410,8 +689,13 @@ class LiveOverviewCalculator {
     required List<Teacher> teachers,
     required List<Student> students,
     required List<Department> departments,
+    LiveOverviewScope scope = LiveOverviewScope.denied,
     Set<String> markedSlotSessionKeys = const {},
   }) {
+    if (scope.isDenied) {
+      return LiveOverviewSnapshot.empty(now: now, scope: scope);
+    }
+
     final todayDate = DateTime(now.year, now.month, now.day);
     final todayIso = _isoDate(todayDate);
     final currentMinutes = now.hour * 60 + now.minute;
@@ -446,12 +730,39 @@ class LiveOverviewCalculator {
       return teacherById[teacherId]?.name ?? 'Unassigned';
     }
 
+    bool allowsLeave({
+      required LeaveRequest leave,
+      required String? deptId,
+      required String? classId,
+      required Teacher? matchedTeacher,
+    }) {
+      if (scope.isInstituteWide) return true;
+      if (scope.isDepartmentScoped) {
+        return deptId != null &&
+            deptId.isNotEmpty &&
+            scope.departmentIds.contains(deptId);
+      }
+      if (scope.isRegularTeacher) {
+        if (leave.studentId != null && leave.studentId!.isNotEmpty) {
+          return classId != null && scope.allowedClassIds.contains(classId);
+        }
+        return scope.teacherId != null &&
+            matchedTeacher != null &&
+            matchedTeacher.id == scope.teacherId;
+      }
+      return false;
+    }
+
     // -------------------------------------------------------------------------
     // Leaves: On Leave Today & Pending Leave Requests
     // -------------------------------------------------------------------------
     final approvedTodayLeaves = leaveRequests.where((r) {
       if (r.isDeleted || r.status != LeaveStatus.approved) return false;
-      final start = DateTime(r.startDate.year, r.startDate.month, r.startDate.day);
+      final start = DateTime(
+        r.startDate.year,
+        r.startDate.month,
+        r.startDate.day,
+      );
       final end = DateTime(r.endDate.year, r.endDate.month, r.endDate.day);
       return !todayDate.isBefore(start) && !todayDate.isAfter(end);
     }).toList();
@@ -463,21 +774,40 @@ class LiveOverviewCalculator {
     for (final leave in approvedTodayLeaves) {
       String roleLabel = 'Faculty / Staff';
       String? deptId;
+      String? classId;
+      Teacher? matchedTeacher;
 
       if (leave.studentId != null && leave.studentId!.isNotEmpty) {
         roleLabel = 'Student';
-        onLeaveStudentIds.add(leave.studentId!);
         final st = studentById[leave.studentId!];
+        classId = st?.classId;
         deptId = st?.departmentId ?? classById[st?.classId]?.departmentId;
       } else {
         final nameKey = leave.requesterName.trim().toLowerCase();
-        if (nameKey.isNotEmpty) onLeaveNamesLower.add(nameKey);
-        final matchedTeacher = teachers.where(
-          (t) => !t.isDeleted && t.name.trim().toLowerCase() == nameKey,
-        ).firstOrNull;
+        matchedTeacher = teachers
+            .where(
+              (t) => !t.isDeleted && t.name.trim().toLowerCase() == nameKey,
+            )
+            .firstOrNull;
         if (matchedTeacher != null) {
           deptId = matchedTeacher.departmentId;
         }
+      }
+
+      if (!allowsLeave(
+        leave: leave,
+        deptId: deptId,
+        classId: classId,
+        matchedTeacher: matchedTeacher,
+      )) {
+        continue;
+      }
+
+      if (leave.studentId != null && leave.studentId!.isNotEmpty) {
+        onLeaveStudentIds.add(leave.studentId!);
+      } else {
+        final nameKey = leave.requesterName.trim().toLowerCase();
+        if (nameKey.isNotEmpty) onLeaveNamesLower.add(nameKey);
       }
 
       onLeaveRows.add(
@@ -495,16 +825,29 @@ class LiveOverviewCalculator {
       if (leave.isDeleted || leave.status != LeaveStatus.pending) continue;
       String roleLabel = 'Faculty / Staff';
       String? deptId;
+      String? classId;
+      Teacher? matchedTeacher;
       if (leave.studentId != null && leave.studentId!.isNotEmpty) {
         roleLabel = 'Student';
         final st = studentById[leave.studentId!];
+        classId = st?.classId;
         deptId = st?.departmentId ?? classById[st?.classId]?.departmentId;
       } else {
         final nameKey = leave.requesterName.trim().toLowerCase();
-        final matchedTeacher = teachers.where(
-          (t) => !t.isDeleted && t.name.trim().toLowerCase() == nameKey,
-        ).firstOrNull;
+        matchedTeacher = teachers
+            .where(
+              (t) => !t.isDeleted && t.name.trim().toLowerCase() == nameKey,
+            )
+            .firstOrNull;
         deptId = matchedTeacher?.departmentId;
+      }
+      if (!allowsLeave(
+        leave: leave,
+        deptId: deptId,
+        classId: classId,
+        matchedTeacher: matchedTeacher,
+      )) {
+        continue;
       }
       pendingLeaveRows.add(
         LeaveCardRow(
@@ -528,13 +871,18 @@ class LiveOverviewCalculator {
       if (record.isDeleted) continue;
       final st = studentById[record.studentId];
       final classId = record.studentClassId ?? st?.classId;
+      final deptId = st?.departmentId ?? classById[classId]?.departmentId;
+      if (!scope.allowsStudent(classId: classId, departmentId: deptId)) {
+        continue;
+      }
+
       if (record.sessionId != null && record.sessionId!.isNotEmpty) {
         markedSessionIds.add(record.sessionId!);
       }
-      final deptId = st?.departmentId ?? classById[classId]?.departmentId;
 
       int? minutesLate;
-      if (record.status == AttendanceStatus.late && record.checkInTime != null) {
+      if (record.status == AttendanceStatus.late &&
+          record.checkInTime != null) {
         final localIn = record.checkInTime!.toLocal();
         final expectedMinutes =
             AppConstants.lateHour * 60 + AppConstants.lateMinute;
@@ -550,7 +898,9 @@ class LiveOverviewCalculator {
         className: resolveClassName(classId),
         departmentId: deptId,
         departmentName: resolveDeptName(deptId),
-        subjectLabel: record.sessionId != null ? 'Scheduled Class' : 'Daily Attendance',
+        subjectLabel: record.sessionId != null
+            ? 'Scheduled Class'
+            : 'Daily Attendance',
         status: record.status,
         checkInTime: record.checkInTime,
         minutesLate: minutesLate,
@@ -580,15 +930,18 @@ class LiveOverviewCalculator {
     final lateRows = lateByStudent.values.toList()
       ..sort((a, b) => (b.minutesLate ?? 0).compareTo(a.minutesLate ?? 0));
 
-    // Fallback counts from todayOverview when detailed records aren't loaded
+    // Fallback counts from todayOverview only when detailed records aren't loaded
+    // (and only because todayOverview is itself scoped by AttendanceRepository).
     final fallbackPresent = (todayOverview['present'] as num?)?.toInt() ?? 0;
     final fallbackAbsent = (todayOverview['absent'] as num?)?.toInt() ?? 0;
     final fallbackLate = (todayOverview['late'] as num?)?.toInt() ?? 0;
 
-    final presentCount =
-        todayRecords.isNotEmpty ? presentRows.length : fallbackPresent;
-    final absentCount =
-        todayRecords.isNotEmpty ? absentRows.length : fallbackAbsent;
+    final presentCount = todayRecords.isNotEmpty
+        ? presentRows.length
+        : fallbackPresent;
+    final absentCount = todayRecords.isNotEmpty
+        ? absentRows.length
+        : fallbackAbsent;
     final lateCount = todayRecords.isNotEmpty ? lateRows.length : fallbackLate;
 
     // -------------------------------------------------------------------------
@@ -597,11 +950,19 @@ class LiveOverviewCalculator {
     final unmarkedSlotRows = <SlotCardRow>[];
     final absentFacultyRows = <SlotCardRow>[];
     final activeLectureRows = <SlotCardRow>[];
+    var scopedSlotCount = 0;
 
     for (final slot in todaySlots) {
       if (slot.isDeleted) continue;
       final cls = classById[slot.classId];
-      final deptId = cls?.departmentId;
+      final sub = subjectById[slot.subjectId];
+      final deptId = cls?.departmentId ?? sub?.departmentId;
+      if (!scope.allowsSlot(slot, departmentId: deptId)) {
+        continue;
+      }
+      scopedSlotCount++;
+
+      final teacher = teacherById[slot.teacherId];
       final teacherName = resolveTeacherName(slot.teacherId);
       final teacherNameLower = teacherName.trim().toLowerCase();
 
@@ -612,9 +973,21 @@ class LiveOverviewCalculator {
         subjectId: slot.subjectId,
         date: todayDate,
       );
-      final isMarked = markedSlotSessionKeys.contains(slotKey) ||
+      final isMarked =
+          markedSlotSessionKeys.contains(slotKey) ||
           markedSessionIds.contains(deterministicSessionId);
+
+      // Never surface cross-department or unresolved teachers labeled 'Unassigned'
+      // in the Absent Faculty card.
+      final teacherInScope =
+          teacher != null &&
+          (scope.isInstituteWide ||
+              (scope.isDepartmentScoped &&
+                  teacher.departmentId != null &&
+                  scope.departmentIds.contains(teacher.departmentId)));
       final isTeacherOnLeave =
+          !scope.isRegularTeacher &&
+          teacherInScope &&
           teacherNameLower != 'unassigned' &&
           onLeaveNamesLower.contains(teacherNameLower);
 
@@ -662,8 +1035,13 @@ class LiveOverviewCalculator {
       if (rate.isNaN || !rate.isFinite || rate >= lowAttendanceThreshold) {
         continue;
       }
-      final deptId = summary['department_id']?.toString();
       final classId = summary['class_id']?.toString();
+      final deptId =
+          summary['department_id']?.toString() ??
+          classById[classId]?.departmentId;
+      if (!scope.allowsStudent(classId: classId, departmentId: deptId)) {
+        continue;
+      }
       final className = (summary['className'] as String?)?.isNotEmpty == true
           ? summary['className'] as String
           : resolveClassName(classId);
@@ -682,8 +1060,9 @@ class LiveOverviewCalculator {
         ),
       );
     }
-    lowAttendanceRows
-        .sort((a, b) => a.attendanceRate.compareTo(b.attendanceRate));
+    lowAttendanceRows.sort(
+      (a, b) => a.attendanceRate.compareTo(b.attendanceRate),
+    );
 
     // -------------------------------------------------------------------------
     // Pending Test Results
@@ -697,7 +1076,12 @@ class LiveOverviewCalculator {
       if (testIdsWithResults.contains(test.id)) continue;
 
       final cls = classById[test.classId];
-      final deptId = cls?.departmentId;
+      final sub = subjectById[test.subjectId];
+      final deptId = cls?.departmentId ?? sub?.departmentId;
+      if (!scope.allowsTest(test, departmentId: deptId)) {
+        continue;
+      }
+
       pendingTestRows.add(
         PendingTestRow(
           testWithTopics: item,
@@ -720,24 +1104,18 @@ class LiveOverviewCalculator {
       LiveOverviewMetric(
         type: LiveOverviewMetricType.presentToday,
         count: presentCount,
-        subtext: presentCount > 0
-            ? 'Marked present'
-            : 'No records today',
+        subtext: presentCount > 0 ? 'Marked present' : 'No records today',
         badgeText: attendanceRateText,
       ),
       LiveOverviewMetric(
         type: LiveOverviewMetricType.absentToday,
         count: absentCount,
-        subtext: absentCount > 0
-            ? 'Unexcused absences'
-            : 'No absences today',
+        subtext: absentCount > 0 ? 'Unexcused absences' : 'No absences today',
       ),
       LiveOverviewMetric(
         type: LiveOverviewMetricType.lateToday,
         count: lateCount,
-        subtext: lateCount > 0
-            ? 'Arrived after cutoff'
-            : 'No late arrivals',
+        subtext: lateCount > 0 ? 'Arrived after cutoff' : 'No late arrivals',
       ),
       LiveOverviewMetric(
         type: LiveOverviewMetricType.onLeaveToday,
@@ -749,11 +1127,11 @@ class LiveOverviewCalculator {
       LiveOverviewMetric(
         type: LiveOverviewMetricType.unmarkedSlots,
         count: unmarkedSlotRows.length,
-        subtext: todaySlots.isEmpty
+        subtext: scopedSlotCount == 0
             ? 'No slots today'
             : unmarkedSlotRows.isEmpty
-                ? 'All marked'
-                : 'Needs attendance',
+            ? 'All marked'
+            : 'Needs attendance',
         badgeText: unmarkedSlotRows.isNotEmpty ? 'ACTION' : null,
       ),
       LiveOverviewMetric(
@@ -772,14 +1150,15 @@ class LiveOverviewCalculator {
             : 'None below 75%',
         badgeText: lowAttendanceRows.isNotEmpty ? '< 75%' : null,
       ),
-      LiveOverviewMetric(
-        type: LiveOverviewMetricType.absentFaculty,
-        count: absentFacultyRows.length,
-        subtext: absentFacultyRows.isNotEmpty
-            ? 'Slots need substitute'
-            : 'No substitutions',
-        badgeText: absentFacultyRows.isNotEmpty ? 'COVER' : null,
-      ),
+      if (!scope.isRegularTeacher)
+        LiveOverviewMetric(
+          type: LiveOverviewMetricType.absentFaculty,
+          count: absentFacultyRows.length,
+          subtext: absentFacultyRows.isNotEmpty
+              ? 'Slots need substitute'
+              : 'No substitutions',
+          badgeText: absentFacultyRows.isNotEmpty ? 'COVER' : null,
+        ),
       LiveOverviewMetric(
         type: LiveOverviewMetricType.activeLecturesNow,
         count: activeLectureRows.length,
@@ -811,6 +1190,7 @@ class LiveOverviewCalculator {
       absentFacultyRows: absentFacultyRows,
       activeLectureRows: activeLectureRows,
       pendingTestRows: pendingTestRows,
+      scope: scope,
     );
   }
 

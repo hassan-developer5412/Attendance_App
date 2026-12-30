@@ -910,7 +910,7 @@ void main() {
   });
 
   group('AttendanceRepository RBAC and department scoping', () {
-    Future<({String classAId, String classBId, String studentAId, String studentBId, String sessionBId})>
+    Future<({String classAId, String classBId, String studentAId, String studentBId, String subjectAId, String sessionBId})>
         seedTwoDepartmentsAsAdmin() async {
       signInAsAdmin();
       final classA = await classRepo.insert(
@@ -932,6 +932,32 @@ void main() {
         rollNumber: 'B-101',
         classId: classB.id,
         departmentId: deptB,
+      );
+      final subjectA = await subjectRepo.insert(
+        name: 'Subject A',
+        code: 'SUB-A',
+        teacherName: 'Teacher A',
+        classId: classA.id,
+        departmentId: deptA,
+      );
+      final nowStr = DateTime.now().toUtc().toIso8601String();
+      await db.insert('teachers', {
+        'id': 't_teacher_a',
+        'user_id': 'u_teacher_a',
+        'name': 'Teacher A',
+        'subject': 'Subject A',
+        'department_id': deptA,
+        'created_at': nowStr,
+        'updated_at': nowStr,
+        'sync_status': 'SYNCED',
+        'is_deleted': 0,
+        'institute_id': AppConstants.defaultInstituteId,
+      });
+      await db.update(
+        'subjects',
+        {'teacher_id': 't_teacher_a'},
+        where: 'id = ?',
+        whereArgs: [subjectA.id],
       );
       final sessionBId = await attendanceRepo.ensureSession(
         departmentId: deptB,
@@ -957,6 +983,7 @@ void main() {
         classBId: classB.id,
         studentAId: studentA.id,
         studentBId: studentB.id,
+        subjectAId: subjectA.id,
         sessionBId: sessionBId,
       );
     }
@@ -972,7 +999,7 @@ void main() {
           academicSessionId: 'acad_2026',
           classId: seeded.classAId,
           year: '1st Year',
-          subjectId: 'sub_a',
+          subjectId: seeded.subjectAId,
           date: DateTime.utc(2026, 11, 26),
         ),
         throwsA(isA<PermissionDeniedException>()),
@@ -1002,7 +1029,7 @@ void main() {
           academicSessionId: 'acad_2026',
           classId: seeded.classAId,
           year: '1st Year',
-          subjectId: 'sub_a',
+          subjectId: seeded.subjectAId,
           date: DateTime.utc(2026, 11, 26),
         ),
         throwsA(isA<PermissionDeniedException>()),
@@ -1044,7 +1071,7 @@ void main() {
         academicSessionId: 'acad_2026',
         classId: seeded.classAId,
         year: '1st Year',
-        subjectId: 'sub_a',
+        subjectId: seeded.subjectAId,
         date: DateTime.utc(2026, 11, 26),
       );
       await attendanceRepo.upsertAttendanceForSession(
@@ -1132,7 +1159,7 @@ void main() {
         academicSessionId: 'acad_2026',
         classId: seeded.classAId,
         year: '1st Year',
-        subjectId: 'sub_a',
+        subjectId: seeded.subjectAId,
         date: DateTime.utc(2026, 11, 26),
       );
       await attendanceRepo.upsertAttendanceForSession(
@@ -1196,7 +1223,7 @@ void main() {
         academicSessionId: 'acad_2026',
         classId: seeded.classAId,
         year: '1st Year',
-        subjectId: 'sub_a',
+        subjectId: seeded.subjectAId,
         date: DateTime.utc(2026, 11, 26),
       );
       await attendanceRepo.upsertAttendanceForSession(

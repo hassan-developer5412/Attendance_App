@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
+import 'package:attendance_app/core/models/attendance_read_scope.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
@@ -125,20 +126,25 @@ class _FakeAttendanceStore extends AttendanceStore {
   Future<int> todayLateCount() async => 0;
 
   @override
-  Future<Map<String, dynamic>> todayOverview() async => {
-        'total': 30,
-        'present': 28,
-        'rate': 93.3,
-      };
+  Future<Map<String, dynamic>> todayOverview({
+    AttendanceReadScope? scope,
+  }) async => {'total': 30, 'present': 28, 'rate': 93.3};
 
   @override
-  Future<List<Map<String, int>>> weeklyStats() async => [];
+  Future<List<Map<String, int>>> weeklyStats({
+    AttendanceReadScope? scope,
+  }) async => [];
 
   @override
-  Future<Map<AttendanceStatus, int>> monthlyDistribution() async => {};
+  Future<Map<AttendanceStatus, int>> monthlyDistribution({
+    AttendanceReadScope? scope,
+  }) async => {};
 
   @override
-  Future<List<AttendanceRecord>> recentActivity({int limit = 5}) async => [];
+  Future<List<AttendanceRecord>> recentActivity({
+    int limit = 5,
+    AttendanceReadScope? scope,
+  }) async => [];
 
   @override
   Future<void> loadSubjectAttendance({
@@ -240,8 +246,7 @@ void main() {
   InstituteStore createTestInstituteStore() {
     return InstituteStore(
       departmentRepository: _FakeDepartmentRepository([testDept]),
-      academicSessionRepository:
-          _FakeAcademicSessionRepository([testSession]),
+      academicSessionRepository: _FakeAcademicSessionRepository([testSession]),
       classRepository: _FakeClassRepository([testClass]),
       subjectRepository: _FakeSubjectRepository([testSubject]),
       facultyRepository: _FakeFacultyRepository([testTeacher]),
@@ -269,11 +274,10 @@ void main() {
         ChangeNotifierProvider<UserStore>(create: (_) => UserStore()),
         ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
         ChangeNotifierProvider<LabInventoryStore>(
-            create: (_) => LabInventoryStore()),
+          create: (_) => LabInventoryStore(),
+        ),
       ],
-      child: MaterialApp(
-        home: child,
-      ),
+      child: MaterialApp(home: child),
     );
   }
 
@@ -295,8 +299,9 @@ void main() {
         // Scope the teacher to their department so InstituteStore.teachers
         // returns the linked teacher (department-scoped fail-closed lookup).
         PermissionService.instance.currentUserId = teacherUser.id;
-        PermissionService.instance.setUserDepartments(
-            teacherUser.id, [testDept.id]);
+        PermissionService.instance.setUserDepartments(teacherUser.id, [
+          testDept.id,
+        ]);
 
         final timetableStore = TimetableStore(
           repository: _FakeTimetableRepository([testSlot]),
@@ -317,12 +322,12 @@ void main() {
             attendanceStore: attendanceStore,
             child: Scaffold(
               body: DashboardContent(
-                onNavigateToAttendance: (
-                    {required classId, required subjectId, periodSlot}) {
-                  navigatedClassId = classId;
-                  navigatedSubjectId = subjectId;
-                  navigatedPeriodSlot = periodSlot;
-                },
+                onNavigateToAttendance:
+                    ({required classId, required subjectId, periodSlot}) {
+                      navigatedClassId = classId;
+                      navigatedSubjectId = subjectId;
+                      navigatedPeriodSlot = periodSlot;
+                    },
               ),
             ),
           ),
@@ -341,8 +346,9 @@ void main() {
         expect(find.text('THEORY CLASS'), findsOneWidget);
 
         // 2. Verify "Mark Attendance" button
-        final markBtn =
-            find.byKey(const ValueKey('banner_mark_attendance_button'));
+        final markBtn = find.byKey(
+          const ValueKey('banner_mark_attendance_button'),
+        );
         expect(markBtn, findsOneWidget);
 
         // 3. Tap "Mark Attendance"
@@ -390,9 +396,7 @@ void main() {
             instituteStore: instituteStore,
             timetableStore: timetableStore,
             attendanceStore: attendanceStore,
-            child: const Scaffold(
-              body: DashboardContent(),
-            ),
+            child: const Scaffold(body: DashboardContent()),
           ),
         );
 
@@ -401,8 +405,10 @@ void main() {
 
         // Banner should not appear
         expect(find.textContaining('Your next class is'), findsNothing);
-        expect(find.byKey(const ValueKey('banner_mark_attendance_button')),
-            findsNothing);
+        expect(
+          find.byKey(const ValueKey('banner_mark_attendance_button')),
+          findsNothing,
+        );
       },
     );
 
@@ -445,16 +451,25 @@ void main() {
           ),
         ]);
         PermissionService.instance.grantPermissionToRole(
-            teacherRole.id, PermissionCodes.dashboardView);
+          teacherRole.id,
+          PermissionCodes.dashboardView,
+        );
         PermissionService.instance.grantPermissionToRole(
-            teacherRole.id, PermissionCodes.attendanceView);
+          teacherRole.id,
+          PermissionCodes.attendanceView,
+        );
         PermissionService.instance.grantPermissionToRole(
-            teacherRole.id, PermissionCodes.timetableView);
-        PermissionService.instance
-            .assignRoleToUser(teacherUser.id, teacherRole.id);
+          teacherRole.id,
+          PermissionCodes.timetableView,
+        );
+        PermissionService.instance.assignRoleToUser(
+          teacherUser.id,
+          teacherRole.id,
+        );
         PermissionService.instance.currentUserId = teacherUser.id;
-        PermissionService.instance.setUserDepartments(
-            teacherUser.id, [testDept.id]);
+        PermissionService.instance.setUserDepartments(teacherUser.id, [
+          testDept.id,
+        ]);
 
         final authStore = _FakeAuthStore(user: teacherUser);
         final rbacStore = RBACStore();
@@ -487,8 +502,9 @@ void main() {
         expect(find.textContaining('Your next class is'), findsOneWidget);
 
         // 2. Tap "Mark Attendance" banner button
-        final markBtn =
-            find.byKey(const ValueKey('banner_mark_attendance_button'));
+        final markBtn = find.byKey(
+          const ValueKey('banner_mark_attendance_button'),
+        );
         expect(markBtn, findsOneWidget);
         await tester.tap(markBtn);
         await tester.pump();

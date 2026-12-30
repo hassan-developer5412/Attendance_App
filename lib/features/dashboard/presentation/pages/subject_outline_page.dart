@@ -986,29 +986,67 @@ bool _canEditSubjectOutline({
   required TimetableStore timetableStore,
   required String? currentUserId,
 }) {
+  if (currentUserId == null ||
+      PermissionService.instance.isUserSuspended(currentUserId)) {
+    return false;
+  }
+
   if (!rbac.hasPermission(PermissionCodes.syllabusManage)) return false;
 
-  final roles = rbac.currentUserRoles;
+  if (!PermissionService.instance.hasPermission(
+    PermissionCodes.syllabusManage,
+    userId: currentUserId,
+    departmentId: subject.departmentId,
+  )) {
+    return false;
+  }
 
-  // Admin, Principal, Vice Principal: institute-wide authority.
-  if (roles.any((role) => Role.isCodeInstituteWide(role.code))) return true;
+  final roles = rbac.currentUserRoles.isNotEmpty
+      ? rbac.currentUserRoles
+      : PermissionService.instance
+          .roleIdsForUser(currentUserId)
+          .map((id) =>
+              PermissionService.instance.roleById(id) ??
+              PermissionService.instance.roleByCode(id))
+          .whereType<Role>()
+          .where((r) => !r.isDeleted)
+          .toList();
 
-  // HOD: within their assigned department(s).
+  // Super Admin or institute-wide roles holding syllabus.manage explicitly.
+  if (PermissionService.instance.isSuperAdmin(userId: currentUserId)) {
+    return true;
+  }
+  if (roles.any((role) => role.isInstituteWide) &&
+      PermissionService.instance.hasPermission(
+        PermissionCodes.syllabusManage,
+        userId: currentUserId,
+      )) {
+    return true;
+  }
+
+  // HOD / department-scoped roles: strictly within their assigned department(s).
+  final userDepts = rbac.currentUserDepartmentIds.isNotEmpty
+      ? rbac.currentUserDepartmentIds.toSet()
+      : PermissionService.instance.departmentIdsForUser(currentUserId).toSet();
   if (subject.departmentId != null &&
-      roles.any((role) => role.code == 'hod') &&
-      rbac.currentUserDepartmentIds.contains(subject.departmentId)) {
+      subject.departmentId!.isNotEmpty &&
+      roles.any((role) => role.code == 'hod' || role.isCustom) &&
+      userDepts.contains(subject.departmentId) &&
+      PermissionService.instance.hasPermission(
+        PermissionCodes.syllabusManage,
+        userId: currentUserId,
+        departmentId: subject.departmentId,
+      )) {
     return true;
   }
 
   // Assigned teacher: via subjects.teacher_id or timetable_slots
   // (teacher_id + subject_id).
   Teacher? assignedTeacher;
-  if (currentUserId != null) {
-    for (final teacher in instituteStore.teachers) {
-      if (teacher.userId == currentUserId) {
-        assignedTeacher = teacher;
-        break;
-      }
+  for (final teacher in instituteStore.teachers) {
+    if (!teacher.isDeleted && teacher.userId == currentUserId) {
+      assignedTeacher = teacher;
+      break;
     }
   }
   if (assignedTeacher != null) {

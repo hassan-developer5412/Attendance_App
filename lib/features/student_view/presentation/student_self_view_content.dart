@@ -13,7 +13,6 @@ import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
-import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
@@ -573,12 +572,7 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
                   permission: PermissionCodes.noticeView,
                   sectionName: 'Notices',
                   child: PortalNoticesView(
-                    audienceRole:
-                        PermissionService.instance.hasPermission(
-                          PermissionCodes.noticeManage,
-                        )
-                        ? null
-                        : 'student',
+                    audienceRole: 'student',
                     departmentId: _department?.id ?? _student?.departmentId,
                     onRefresh: _loadAllData,
                   ),

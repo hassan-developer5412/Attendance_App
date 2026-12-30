@@ -11,7 +11,6 @@ import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
-import 'package:attendance_app/core/utils/uuid_utils.dart';
 
 /// Cached RBAC grants for the signed-in user.
 ///
@@ -127,12 +126,10 @@ class RBACStore extends ChangeNotifier {
   /// refreshing in the background and skips [notifyListeners] when the user's
   /// roles, department scopes, permissions, and suspension status are unchanged.
   ///
-  /// [fallbackRole] is used when neither local SQLite nor Supabase can supply
-  /// role assignments — e.g. on Flutter Web where `sqflite` is unavailable, or
-  /// when the local/cloud tables are empty. Institute-wide roles
-  /// (`super_admin`, `admin`, `principal`, `vice_principal`) are registered as
-  /// institute-wide and granted every [PermissionCodes] so [DashboardShell]
-  /// renders all permitted modules instead of an empty menu.
+  /// [fallbackRole] is accepted for backward signature compatibility but is
+  /// never elevated to grant permissions: when neither local SQLite nor
+  /// Supabase can supply RBAC rows, [RBACStore] fails closed with empty roles
+  /// and an empty permission set.
   Future<void> loadForUser(
     String userId, {
     User? user,
@@ -199,8 +196,7 @@ class RBACStore extends ChangeNotifier {
     }
 
     if (!loaded) {
-      // Final fallback: register an institute-wide role derived from
-      // [fallbackRole] (or the [User] carried role) and grant all modules.
+      // Fail closed: never grant elevated permissions when RBAC rows are absent.
       _applyFallbackRole(userId, fallbackRole ?? user?.role);
     }
 
@@ -336,67 +332,20 @@ class RBACStore extends ChangeNotifier {
     _currentUserDepartmentIds = depts.toList()..sort();
   }
 
-  /// Registers an institute-wide fallback role for [userId] and grants every
-  /// [PermissionCodes] so the dashboard renders all modules. Used when neither
-  /// SQLite nor Supabase can supply role assignments.
+  /// Fails closed when neither SQLite nor Supabase can supply RBAC rows:
+  /// clears roles, permissions, role→permission grants, and department scopes
+  /// so missing RBAC data never grants elevated access.
   void _applyFallbackRole(String userId, UserRole? role) {
-    final roleCode = _fallbackRoleCode(role);
-    final fbRole = Role(
-      id: UuidUtils.deterministic('roles', 'fallback_$roleCode'),
-      name: _fallbackRoleName(roleCode),
-      code: roleCode,
-      isInstituteWide: _isInstituteWideCode(roleCode),
+    PermissionService.instance.loadRoles(const <Role>[]);
+    PermissionService.instance.loadPermissions(const <Permission>[]);
+    PermissionService.instance.loadRolePermissions(
+      const <String, Iterable<String>>{},
     );
+    PermissionService.instance.setUserRoles(userId, const <String>{});
+    PermissionService.instance.setUserDepartments(userId, const <String>{});
 
-    final allCodes = PermissionCodes.allCodes.toSet();
-    final allPermissions = allCodes.map((code) {
-      final module = code.contains('.') ? code.split('.').first : code;
-      return Permission(
-        id: UuidUtils.deterministic('permissions', 'fallback_$code'),
-        code: code,
-        module: module,
-        description: code,
-      );
-    }).toList();
-
-    PermissionService.instance.loadRoles([fbRole]);
-    PermissionService.instance.loadPermissions(allPermissions);
-    PermissionService.instance.loadRolePermissions({fbRole.id: allCodes});
-    PermissionService.instance.setUserRoles(userId, {fbRole.id});
-    PermissionService.instance.setUserDepartments(userId, <String>{});
-
-    _currentUserRoles = [fbRole];
+    _currentUserRoles = const [];
     _currentUserDepartmentIds = const [];
-  }
-
-  /// Resolves the role code to use for the cloud fallback. Institute-wide roles
-  /// (`super_admin`, `admin`) keep their code; anything else degrades to
-  /// `teacher`.
-  static String _fallbackRoleCode(UserRole? role) {
-    if (role == null) return UserRole.teacher.code;
-    switch (role) {
-      case UserRole.superAdmin:
-      case UserRole.admin:
-        return role.code;
-      default:
-        return UserRole.teacher.code;
-    }
-  }
-
-  /// Whether [code] is one of the institute-wide administrator roles.
-  static bool _isInstituteWideCode(String code) {
-    return code == 'super_admin' || code == 'admin';
-  }
-
-  static String _fallbackRoleName(String code) {
-    switch (code) {
-      case 'super_admin':
-        return 'Super Administrator';
-      case 'admin':
-        return 'Administrator';
-      default:
-        return 'Teacher';
-    }
   }
 
   /// Re-loads grants for the current user silently, skipping

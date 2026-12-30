@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/repositories/scheduled_test_repository.dart';
@@ -12,6 +14,7 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/scheduled_test_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
@@ -41,6 +44,7 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
   // Students in the class (resolved lazily)
   List<Student> _students = [];
   bool _studentsLoaded = false;
+  bool _isAuthorized = false;
 
   // Topic readiness defaults from the bulk bar
   TopicReadinessLevel? _bulkDefaultLevel;
@@ -51,6 +55,77 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
 
   // Whether results are already published (loaded from repository)
   bool _alreadyPublished = false;
+
+  bool _canEnterResults({
+    required InstituteStore instituteStore,
+    RBACStore? rbacStore,
+    AuthStore? authStore,
+  }) {
+    final test = widget.test.test;
+    final schoolClass = instituteStore.classById(test.classId);
+    final subject = instituteStore.subjectById(test.subjectId);
+    final deptId = schoolClass?.departmentId ?? subject?.departmentId;
+
+    final uid =
+        authStore?.currentUser?.id ?? PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return false;
+    }
+
+    if (!PermissionService.instance.hasPermission(
+      PermissionCodes.testManage,
+      userId: uid,
+      departmentId: deptId,
+    )) {
+      return false;
+    }
+
+    final effectiveRoles =
+        (rbacStore != null && rbacStore.currentUserRoles.isNotEmpty)
+            ? rbacStore.currentUserRoles
+            : PermissionService.instance
+                .roleIdsForUser(uid)
+                .map((id) =>
+                    PermissionService.instance.roleById(id) ??
+                    PermissionService.instance.roleByCode(id))
+                .whereType<Role>()
+                .where((r) => !r.isDeleted)
+                .toList();
+
+    if (effectiveRoles.isEmpty) return false;
+
+    if (PermissionService.instance.isSuperAdmin(userId: uid) ||
+        effectiveRoles.any((r) => r.isInstituteWide)) {
+      return true;
+    }
+
+    final effectiveDeptIds =
+        (rbacStore != null && rbacStore.currentUserDepartmentIds.isNotEmpty)
+            ? rbacStore.currentUserDepartmentIds.toSet()
+            : PermissionService.instance.departmentIdsForUser(uid).toSet();
+
+    final isDeptScoped =
+        effectiveRoles.any((r) => r.code == 'hod' || r.isCustom);
+    if (isDeptScoped &&
+        deptId != null &&
+        deptId.isNotEmpty &&
+        effectiveDeptIds.contains(deptId)) {
+      return true;
+    }
+
+    Teacher? currentTeacher;
+    for (final t in instituteStore.teachers) {
+      if (!t.isDeleted && t.userId == uid) {
+        currentTeacher = t;
+        break;
+      }
+    }
+    if (currentTeacher != null && test.teacherId == currentTeacher.id) {
+      return true;
+    }
+
+    return false;
+  }
 
   @override
   void initState() {
@@ -70,6 +145,29 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
   Future<void> _loadStudentsAndExistingResults() async {
     final testStore = context.read<ScheduledTestStore>();
     final instituteStore = context.read<InstituteStore>();
+    RBACStore? rbacStore;
+    try {
+      rbacStore = Provider.of<RBACStore>(context, listen: false);
+    } catch (_) {}
+    AuthStore? authStore;
+    try {
+      authStore = Provider.of<AuthStore>(context, listen: false);
+    } catch (_) {}
+
+    if (!_canEnterResults(
+      instituteStore: instituteStore,
+      rbacStore: rbacStore,
+      authStore: authStore,
+    )) {
+      if (mounted) {
+        setState(() {
+          _isAuthorized = false;
+          _studentsLoaded = true;
+        });
+      }
+      return;
+    }
+
     final test = widget.test.test;
 
     // Load students for the class
@@ -120,6 +218,7 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
 
     if (mounted) {
       setState(() {
+        _isAuthorized = true;
         _students = students;
         _studentsLoaded = true;
         _alreadyPublished = hasPublished;
@@ -136,14 +235,28 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
     final colorScheme = theme.colorScheme;
     final test = widget.test.test;
 
-    final subject = context.watch<InstituteStore>().subjectById(test.subjectId);
-    final schoolClass =
-        context.watch<InstituteStore>().classById(test.classId);
+    final instituteStore = context.watch<InstituteStore>();
+    RBACStore? rbacStore;
+    try {
+      rbacStore = Provider.of<RBACStore>(context, listen: true);
+    } catch (_) {}
+    AuthStore? authStore;
+    try {
+      authStore = Provider.of<AuthStore>(context, listen: true);
+    } catch (_) {}
+
+    final canEdit = _canEnterResults(
+      instituteStore: instituteStore,
+      rbacStore: rbacStore,
+      authStore: authStore,
+    );
+
+    final subject = instituteStore.subjectById(test.subjectId);
+    final schoolClass = instituteStore.classById(test.classId);
     final subjectLabel =
         subject != null ? '${subject.name} (${subject.code})' : test.subjectId;
     final classLabel =
-        schoolClass?.displayName ??
-        context.read<InstituteStore>().classLabel(test.classId);
+        schoolClass?.displayName ?? instituteStore.classLabel(test.classId);
 
     return Scaffold(
       appBar: AppBar(
@@ -199,9 +312,46 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
           ),
         ],
       ),
-      body: _studentsLoaded
-          ? _buildBody(theme, colorScheme, test, subjectLabel, classLabel)
-          : const Center(child: CircularProgressIndicator()),
+      body: !_studentsLoaded
+          ? const Center(child: CircularProgressIndicator())
+          : (!canEdit || !_isAuthorized)
+              ? _buildAccessDenied(theme, colorScheme)
+              : _buildBody(theme, colorScheme, test, subjectLabel, classLabel),
+    );
+  }
+
+  Widget _buildAccessDenied(ThemeData theme, ColorScheme colorScheme) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.lock_outline_rounded,
+              size: 56,
+              color: colorScheme.error,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Access Denied',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'You do not have permission to enter or publish results for this '
+              'test. Only the assigned teacher, department head, or an '
+              'administrator can access results entry.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -507,20 +657,37 @@ class _TestResultsEntryPageState extends State<TestResultsEntryPage> {
   };
 
   Future<void> _publishResults() async {
+    final instituteStore = context.read<InstituteStore>();
+    RBACStore? rbacStore;
+    try {
+      rbacStore = Provider.of<RBACStore>(context, listen: false);
+    } catch (_) {}
+    AuthStore? authStore;
+    try {
+      authStore = Provider.of<AuthStore>(context, listen: false);
+    } catch (_) {}
+
+    if (!_canEnterResults(
+      instituteStore: instituteStore,
+      rbacStore: rbacStore,
+      authStore: authStore,
+    )) {
+      setState(() {
+        _publishError =
+            'You do not have permission to enter or publish results for this test.';
+      });
+      return;
+    }
+
     if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? true)) {
       return;
     }
 
     final testStore = context.read<ScheduledTestStore>();
-    final instituteStore = context.read<InstituteStore>();
     NoticeStore? noticeStore;
     try {
       noticeStore = Provider.of<NoticeStore>(context, listen: false);
-    } catch (_) {}
-    AuthStore? authStore;
-    try {
-      authStore = Provider.of<AuthStore>(context, listen: false);
     } catch (_) {}
     final test = widget.test.test;
 

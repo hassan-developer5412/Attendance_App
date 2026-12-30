@@ -7,6 +7,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
+import 'package:attendance_app/core/models/attendance_read_scope.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
@@ -32,7 +33,7 @@ import 'package:attendance_app/features/dashboard/presentation/widgets/live_over
 
 class _TestAuthStore extends AuthStore {
   _TestAuthStore({this._user, Set<String>? permissions})
-      : _permissions = permissions ?? const {};
+    : _permissions = permissions ?? const {};
   final User? _user;
   final Set<String> _permissions;
 
@@ -51,9 +52,7 @@ class _TestAuthStore extends AuthStore {
 }
 
 class _TestAttendanceStore extends AttendanceStore {
-  _TestAttendanceStore({
-    this.todayRecords = const [],
-  });
+  _TestAttendanceStore({this.todayRecords = const []});
 
   final List<AttendanceRecord> todayRecords;
 
@@ -64,21 +63,30 @@ class _TestAttendanceStore extends AttendanceStore {
   Future<void> loadForDate(DateTime date) async {}
 
   @override
-  Future<Map<String, dynamic>> todayOverview() async => const {};
+  Future<Map<String, dynamic>> todayOverview({
+    AttendanceReadScope? scope,
+  }) async => const {};
 
   @override
-  Future<List<Map<String, int>>> weeklyStats() async => const [];
+  Future<List<Map<String, int>>> weeklyStats({
+    AttendanceReadScope? scope,
+  }) async => const [];
 
   @override
-  Future<Map<AttendanceStatus, int>> monthlyDistribution() async => const {};
+  Future<Map<AttendanceStatus, int>> monthlyDistribution({
+    AttendanceReadScope? scope,
+  }) async => const {};
 
   @override
-  Future<List<AttendanceRecord>> recentActivity({int limit = 5}) async =>
-      const [];
+  Future<List<AttendanceRecord>> recentActivity({
+    int limit = 5,
+    AttendanceReadScope? scope,
+  }) async => const [];
 
   @override
-  Future<List<Map<String, dynamic>>> getAllStudentsAttendanceSummary() async =>
-      const [];
+  Future<List<Map<String, dynamic>>> getAllStudentsAttendanceSummary({
+    AttendanceReadScope? scope,
+  }) async => const [];
 }
 
 class _TestLeaveStore extends LeaveStore {
@@ -93,6 +101,7 @@ class _TestLeaveStore extends LeaveStore {
     String id,
     LeaveStatus newStatus, {
     String? remarks,
+    String? departmentId,
   }) async {
     final item = _items.firstWhere((r) => r.id == id);
     item.status = newStatus;
@@ -114,13 +123,13 @@ class _TestScheduledTestStore extends ScheduledTestStore {
   final List<ScheduledTestWithTopics> _items;
 
   @override
-  List<ScheduledTestWithTopics> get testsWithTopics => List.unmodifiable(_items);
+  List<ScheduledTestWithTopics> get testsWithTopics =>
+      List.unmodifiable(_items);
 
   @override
   Future<List<TestResultWithAssessments>> getResultsWithAssessmentsForTest(
     String scheduledTestId,
-  ) async =>
-      const [];
+  ) async => const [];
 }
 
 void main() {
@@ -173,7 +182,8 @@ void main() {
     required ScheduledTestStore testStore,
     AuthStore? authStore,
   }) {
-    final resolvedAuth = authStore ??
+    final resolvedAuth =
+        authStore ??
         _TestAuthStore(
           user: User(
             id: 'test_admin',
@@ -195,17 +205,14 @@ void main() {
         ChangeNotifierProvider<ScheduledTestStore>.value(value: testStore),
         ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
       ],
-      child: const MaterialApp(
-        home: Scaffold(
-          body: DashboardContent(),
-        ),
-      ),
+      child: const MaterialApp(home: Scaffold(body: DashboardContent())),
     );
   }
 
   group('Live Overview 10 Action Cards & Report Drawers', () {
-    testWidgets('renders all 10 cards in empty state without NaN or errors',
-        (tester) async {
+    testWidgets('renders all 10 cards in empty state without NaN or errors', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1440, 1000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -240,182 +247,187 @@ void main() {
     });
 
     testWidgets(
-        'clicking Late Today, Unmarked Slots, Pending Leave Requests, and Pending Test Results opens report drawers with search and department filter',
-        (tester) async {
-      tester.view.physicalSize = const Size(1440, 1000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+      'clicking Late Today, Unmarked Slots, Pending Leave Requests, and Pending Test Results opens report drawers with search and department filter',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
-      final now = DateTime.now();
-      final deptCit = instituteStore.departments.first;
-      final deptOther = instituteStore.departments.length > 1
-          ? instituteStore.departments[1]
-          : deptCit;
-      final session = instituteStore.currentAcademicSession;
+        final now = DateTime.now();
+        final deptCit = instituteStore.departments.first;
+        final deptOther = instituteStore.departments.length > 1
+            ? instituteStore.departments[1]
+            : deptCit;
+        final session = instituteStore.currentAcademicSession;
 
-      final cls1 = (await tester.runAsync(() => instituteStore.addClass(
+        final cls1 = (await tester.runAsync(
+          () => instituteStore.addClass(
             name: 'CIT-1st',
             departmentId: deptCit.id,
             academicSessionId: session?.id,
-          )))!;
-      final cls2 = (await tester.runAsync(() => instituteStore.addClass(
+          ),
+        ))!;
+        final cls2 = (await tester.runAsync(
+          () => instituteStore.addClass(
             name: 'LT-1st',
             departmentId: deptOther.id,
             academicSessionId: session?.id,
-          )))!;
-      final sub1 = (await tester.runAsync(() => instituteStore.addSubject(
+          ),
+        ))!;
+        final sub1 = (await tester.runAsync(
+          () => instituteStore.addSubject(
             name: 'Programming',
             code: 'CIT-101',
             teacherName: 'Prof. Ali',
             classId: cls1.id,
             departmentId: deptCit.id,
             academicSessionId: session?.id,
-          )))!;
+          ),
+        ))!;
 
-      final todayRecords = [
-        AttendanceRecord(
-          studentId: 'stu-1',
-          studentName: 'Ayesha Khan',
-          studentRollNumber: 'CIT-001',
-          studentClassId: cls1.id,
-          date: now,
-          status: AttendanceStatus.late,
-          checkInTime: DateTime(now.year, now.month, now.day, 9, 45),
-        ),
-        AttendanceRecord(
-          studentId: 'stu-2',
-          studentName: 'Bilal Ahmed',
-          studentRollNumber: 'LT-002',
-          studentClassId: cls2.id,
-          date: now,
-          status: AttendanceStatus.late,
-          checkInTime: DateTime(now.year, now.month, now.day, 10, 0),
-        ),
-      ];
+        final todayRecords = [
+          AttendanceRecord(
+            studentId: 'stu-1',
+            studentName: 'Ayesha Khan',
+            studentRollNumber: 'CIT-001',
+            studentClassId: cls1.id,
+            date: now,
+            status: AttendanceStatus.late,
+            checkInTime: DateTime(now.year, now.month, now.day, 9, 45),
+          ),
+          AttendanceRecord(
+            studentId: 'stu-2',
+            studentName: 'Bilal Ahmed',
+            studentRollNumber: 'LT-002',
+            studentClassId: cls2.id,
+            date: now,
+            status: AttendanceStatus.late,
+            checkInTime: DateTime(now.year, now.month, now.day, 10, 0),
+          ),
+        ];
 
-      final todaySlots = [
-        TimetableSlot(
-          instituteId: AppConstants.defaultInstituteId,
-          academicSessionId: session?.id,
-          classId: cls1.id,
-          subjectId: sub1.id,
-          teacherId: 't-1',
-          roomName: 'Lab 2',
-          dayOfWeek: now.weekday,
-          periodSlot: 1,
-          startTime: '08:00',
-          endTime: '09:00',
-        ),
-      ];
-
-      final leaveItems = [
-        LeaveRequest(
-          id: 'leave-1',
-          requesterName: 'Hamza Tariq',
-          leaveType: 'Sick',
-          startDate: now,
-          endDate: now,
-          reason: 'Fever',
-          status: LeaveStatus.pending,
-        ),
-      ];
-
-      final testItems = [
-        ScheduledTestWithTopics(
-          test: ScheduledTest(
-            id: 'test-1',
+        final todaySlots = [
+          TimetableSlot(
             instituteId: AppConstants.defaultInstituteId,
             academicSessionId: session?.id,
             classId: cls1.id,
             subjectId: sub1.id,
             teacherId: 't-1',
-            testType: TestType.classTest,
-            title: 'Midterm Quiz 1',
-            testDate:
-                '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+            roomName: 'Lab 2',
+            dayOfWeek: now.weekday,
+            periodSlot: 1,
+            startTime: '08:00',
+            endTime: '09:00',
           ),
-          topicIds: const [],
-          topicTitles: const [],
-        ),
-      ];
+        ];
 
-      await tester.pumpWidget(
-        buildDashboard(
-          attendanceStore: _TestAttendanceStore(todayRecords: todayRecords),
-          leaveStore: _TestLeaveStore(leaveItems),
-          timetableStore: _TestTimetableStore(todaySlots),
-          testStore: _TestScheduledTestStore(testItems),
-        ),
-      );
-      await tester.pumpAndSettle();
+        final leaveItems = [
+          LeaveRequest(
+            id: 'leave-1',
+            requesterName: 'Hamza Tariq',
+            leaveType: 'Sick',
+            startDate: now,
+            endDate: now,
+            reason: 'Fever',
+            status: LeaveStatus.pending,
+          ),
+        ];
 
-      // 1. Late Today drawer + search filter
-      await tester
-          .tap(find.byKey(const ValueKey('kpi-card-lateToday')));
-      await tester.pumpAndSettle();
-      expect(find.text('Ayesha Khan'), findsOneWidget);
-      expect(find.text('Bilal Ahmed'), findsOneWidget);
+        final testItems = [
+          ScheduledTestWithTopics(
+            test: ScheduledTest(
+              id: 'test-1',
+              instituteId: AppConstants.defaultInstituteId,
+              academicSessionId: session?.id,
+              classId: cls1.id,
+              subjectId: sub1.id,
+              teacherId: 't-1',
+              testType: TestType.classTest,
+              title: 'Midterm Quiz 1',
+              testDate:
+                  '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}',
+            ),
+            topicIds: const [],
+            topicTitles: const [],
+          ),
+        ];
 
-      await tester.enterText(
-        find.byKey(const ValueKey('report-drawer-search')),
-        'Ayesha',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Ayesha Khan'), findsOneWidget);
-      expect(find.text('Bilal Ahmed'), findsNothing);
+        await tester.pumpWidget(
+          buildDashboard(
+            attendanceStore: _TestAttendanceStore(todayRecords: todayRecords),
+            leaveStore: _TestLeaveStore(leaveItems),
+            timetableStore: _TestTimetableStore(todaySlots),
+            testStore: _TestScheduledTestStore(testItems),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // Clear search and test department filter dropdown
-      await tester.enterText(
-        find.byKey(const ValueKey('report-drawer-search')),
-        '',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('report-drawer-dept-filter')));
-      await tester.pumpAndSettle();
-      expect(find.text('All Departments'), findsWidgets);
-      await tester.tap(
-        find
-            .text('${deptCit.code} — ${deptCit.name}')
-            .last,
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Ayesha Khan'), findsOneWidget);
-      if (deptOther.id != deptCit.id) {
+        // 1. Late Today drawer + search filter
+        await tester.tap(find.byKey(const ValueKey('kpi-card-lateToday')));
+        await tester.pumpAndSettle();
+        expect(find.text('Ayesha Khan'), findsOneWidget);
+        expect(find.text('Bilal Ahmed'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('report-drawer-search')),
+          'Ayesha',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Ayesha Khan'), findsOneWidget);
         expect(find.text('Bilal Ahmed'), findsNothing);
-      }
 
-      await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
-      await tester.pumpAndSettle();
+        // Clear search and test department filter dropdown
+        await tester.enterText(
+          find.byKey(const ValueKey('report-drawer-search')),
+          '',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('report-drawer-dept-filter')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('All Departments'), findsWidgets);
+        await tester.tap(find.text('${deptCit.code} — ${deptCit.name}').last);
+        await tester.pumpAndSettle();
+        expect(find.text('Ayesha Khan'), findsOneWidget);
+        if (deptOther.id != deptCit.id) {
+          expect(find.text('Bilal Ahmed'), findsNothing);
+        }
 
-      // 2. Unmarked Slots drawer
-      await tester
-          .tap(find.byKey(const ValueKey('kpi-card-unmarkedSlots')));
-      await tester.pumpAndSettle();
-      expect(find.text('Programming (CIT-101)'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
+        await tester.pumpAndSettle();
 
-      // 3. Pending Leave Requests drawer
-      await tester
-          .tap(find.byKey(const ValueKey('kpi-card-pendingLeaveRequests')));
-      await tester.pumpAndSettle();
-      expect(find.text('Hamza Tariq'), findsOneWidget);
-      expect(find.text('Approve'), findsOneWidget);
-      expect(find.text('Reject'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
-      await tester.pumpAndSettle();
+        // 2. Unmarked Slots drawer
+        await tester.tap(find.byKey(const ValueKey('kpi-card-unmarkedSlots')));
+        await tester.pumpAndSettle();
+        expect(find.text('Programming (CIT-101)'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
+        await tester.pumpAndSettle();
 
-      // 4. Pending Test Results drawer
-      await tester
-          .tap(find.byKey(const ValueKey('kpi-card-pendingTestResults')));
-      await tester.pumpAndSettle();
-      expect(find.text('Midterm Quiz 1'), findsOneWidget);
-      expect(find.text('Enter Results'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
-      await tester.pumpAndSettle();
-    });
+        // 3. Pending Leave Requests drawer
+        await tester.tap(
+          find.byKey(const ValueKey('kpi-card-pendingLeaveRequests')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Hamza Tariq'), findsOneWidget);
+        expect(find.text('Approve'), findsOneWidget);
+        expect(find.text('Reject'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
+        await tester.pumpAndSettle();
+
+        // 4. Pending Test Results drawer
+        await tester.tap(
+          find.byKey(const ValueKey('kpi-card-pendingTestResults')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Midterm Quiz 1'), findsOneWidget);
+        expect(find.text('Enter Results'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('report-drawer-close')));
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

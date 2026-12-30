@@ -79,8 +79,23 @@ void main() {
       'institute_id': AppConstants.defaultInstituteId,
       'is_synced': 1,
     });
+    await db.insert('users', {
+      'id': 'user_teacher',
+      'username': 'ali',
+      'password_hash': 'hash',
+      'display_name': 'Mr. Ali',
+      'email': 'ali@gilt.edu',
+      'role': 'teacher',
+      'created_at': now,
+      'updated_at': now,
+      'sync_status': 'SYNCED',
+      'is_deleted': 0,
+      'institute_id': AppConstants.defaultInstituteId,
+      'is_synced': 1,
+    });
     await db.insert('teachers', {
       'id': 'teacher_1',
+      'user_id': 'user_teacher',
       'name': 'Mr. Ali',
       'subject': 'CS',
       'created_at': now,

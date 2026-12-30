@@ -84,7 +84,7 @@ class LabInventoryStore extends ChangeNotifier {
         .toList();
   }
 
-  int get itemCount => _items.where((item) => !item.isDeleted).length;
+  int get itemCount => items.where((item) => !item.isDeleted).length;
   int get lowStockCount => lowStockItems.length;
 
   /// Returns the item with [id], or null when it is not loaded.

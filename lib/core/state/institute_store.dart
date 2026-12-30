@@ -120,15 +120,15 @@ class InstituteStore extends ChangeNotifier {
   List<Subject> get subjects =>
       _scopeByDepartment(_subjects, (s) => s.departmentId);
 
-  int get departmentCount => _departments.where((d) => !d.isDeleted).length;
+  int get departmentCount => departments.where((d) => !d.isDeleted).length;
   int get activeDepartmentCount =>
-      _departments.where((d) => d.isActive && !d.isDeleted).length;
-  int get teacherCount => _teachers.length;
-  int get studentCount => _students.length;
-  int get classCount => _classes.length;
-  int get subjectCount => _subjects.length;
-  int get activeTeacherCount => _teachers.where((t) => t.isActive).length;
-  int get activeStudentCount => _students.where((s) => s.isActive).length;
+      departments.where((d) => d.isActive && !d.isDeleted).length;
+  int get teacherCount => teachers.length;
+  int get studentCount => students.length;
+  int get classCount => classes.length;
+  int get subjectCount => subjects.length;
+  int get activeTeacherCount => teachers.where((t) => t.isActive).length;
+  int get activeStudentCount => students.where((s) => s.isActive).length;
 
   bool _listsEqual<T>(
     List<T> a,
@@ -283,6 +283,23 @@ class InstituteStore extends ChangeNotifier {
 
   bool isAuthoritativeStudentLink(Student student, String userId) =>
       student.userId == userId;
+
+  /// Returns the active (non-deleted) [Teacher] linked to [userId], or `null`
+  /// when no linked teacher record exists. Used by scope resolution so regular
+  /// teachers without `user_departments` rows can still resolve their own
+  /// teacher identity without exposing cross-department faculty.
+  Teacher? teacherForUser(String userId) {
+    if (userId.isEmpty) return null;
+    return _teachers
+        .where((t) => !t.isDeleted && t.isActive && t.userId == userId)
+        .firstOrNull;
+  }
+
+  /// Returns the active (non-deleted) [SchoolClass] matching [id] if visible
+  /// to the caller's scope or when resolving metadata by ID.
+  ///
+  /// Note: [teachers], [classes], [subjects], and [students] remain strictly
+  /// department-scoped for non-institute-wide roles.
 
   List<Student> childrenForParent(String userId) {
     final studentIds = _parentLinks

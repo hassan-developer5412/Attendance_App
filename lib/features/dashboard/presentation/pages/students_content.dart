@@ -314,6 +314,10 @@ class _StudentsContentState extends State<StudentsContent> {
     final store = context.watch<InstituteStore>();
     final users = context.watch<UserStore>().users;
     final students = _filtered(store);
+    final guardDepartmentId = PermissionService.instance
+            .departmentIdsForUser(PermissionService.instance.currentUserId)
+            .firstOrNull ??
+        '__ACCESS_DENIED__';
     final exportableStudents = students.where((student) {
       final cls = store.classById(student.classId);
       return PermissionService.instance.hasPermission(
@@ -349,6 +353,7 @@ class _StudentsContentState extends State<StudentsContent> {
                   actions: [
                     PermissionGuard(
                       permission: PermissionCodes.studentEdit,
+                      departmentId: guardDepartmentId,
                       fallback: const SizedBox.shrink(),
                       child: IconButton(
                         tooltip: 'Batch Print ID Cards',
@@ -364,6 +369,7 @@ class _StudentsContentState extends State<StudentsContent> {
                     ),
                     PermissionGuard(
                       permission: PermissionCodes.studentCreate,
+                      departmentId: guardDepartmentId,
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => FilledButton.icon(
                           onPressed:
@@ -487,7 +493,8 @@ class _StudentsContentState extends State<StudentsContent> {
                               ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,
-                                departmentId: student.departmentId,
+                                departmentId:
+                                    student.departmentId ?? cls?.departmentId,
                                 fallback: const SizedBox.shrink(),
                                 child: OnlineActionGuard.builder(
                                   builder: (context, isOnline) => IconButton(
@@ -512,7 +519,8 @@ class _StudentsContentState extends State<StudentsContent> {
                               ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,
-                                departmentId: student.departmentId,
+                                departmentId:
+                                    student.departmentId ?? cls?.departmentId,
                                 fallback: const SizedBox.shrink(),
                                 child: OnlineActionGuard.builder(
                                   builder: (context, isOnline) => IconButton(
@@ -533,7 +541,8 @@ class _StudentsContentState extends State<StudentsContent> {
                               ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentDelete,
-                                departmentId: student.departmentId,
+                                departmentId:
+                                    student.departmentId ?? cls?.departmentId,
                                 fallback: const SizedBox.shrink(),
                                 child: OnlineActionGuard.builder(
                                   builder: (context, isOnline) => IconButton(

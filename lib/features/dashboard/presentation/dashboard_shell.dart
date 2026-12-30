@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
@@ -98,10 +99,8 @@ class DashboardShell extends StatefulWidget {
         'classes',
         'teachers',
         'students',
-        'user_management',
         'leave',
         'reports',
-        'lab_inventory',
       ];
     }
     return const [
@@ -136,6 +135,7 @@ class _DashboardShellState extends State<DashboardShell> {
   String? _preselectedClassId;
   String? _preselectedSubjectId;
   int? _preselectedPeriodSlot;
+  ScheduledTestWithTopics? _preselectedTest;
   String? _lastUserId;
   ActivePortal? _activePortal;
 
@@ -231,6 +231,18 @@ class _DashboardShellState extends State<DashboardShell> {
     }
   }
 
+  void _navigateToTests(ScheduledTestWithTopics test) {
+    final rbacStore = context.read<RBACStore>();
+    final activeItems = _getActiveItems(rbacStore);
+    final idx = activeItems.indexWhere((item) => item.id == 'tests_exams');
+    if (idx != -1) {
+      setState(() {
+        _preselectedTest = test;
+        _selectedIndex = idx;
+      });
+    }
+  }
+
   void _navigateToMenuId(String menuId) {
     final rbacStore = context.read<RBACStore>();
     final activeItems = _getActiveItems(rbacStore);
@@ -282,6 +294,7 @@ class _DashboardShellState extends State<DashboardShell> {
           onNavigateToAttendance: _navigateToAttendance,
           onNavigateToTimetable: () => _navigateToMenuId('timetable'),
           onNavigateToLeave: () => _navigateToMenuId('leave'),
+          onNavigateToTests: _navigateToTests,
         ),
       ),
       _MenuItem(
@@ -311,7 +324,14 @@ class _DashboardShellState extends State<DashboardShell> {
         permissionCheck: (rbac) =>
             rbac.hasPermission(PermissionCodes.testManage) ||
             rbac.hasPermission(PermissionCodes.testView),
-        builder: () => const TestsManagementPage(),
+        builder: () => TestsManagementPage(
+          initialTestToEnterResults: _preselectedTest,
+          onInitialTestConsumed: () {
+            if (_preselectedTest != null && mounted) {
+              setState(() => _preselectedTest = null);
+            }
+          },
+        ),
       ),
       _MenuItem(
         id: 'classes',
@@ -626,6 +646,9 @@ class _DashboardShellState extends State<DashboardShell> {
                                 _preselectedClassId = null;
                                 _preselectedSubjectId = null;
                                 _preselectedPeriodSlot = null;
+                              }
+                              if (items[index].id != 'tests_exams') {
+                                _preselectedTest = null;
                               }
                             });
                             if (isDrawer) Navigator.of(context).pop();

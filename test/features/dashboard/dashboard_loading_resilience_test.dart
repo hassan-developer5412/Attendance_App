@@ -7,6 +7,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/database/migrations/fresh_database_creator.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
+import 'package:attendance_app/core/models/attendance_read_scope.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/academic_session_repository.dart';
@@ -60,25 +61,34 @@ class FakeAttendanceStore extends AttendanceStore {
   }
 
   @override
-  Future<Map<String, dynamic>> todayOverview() async {
+  Future<Map<String, dynamic>> todayOverview({
+    AttendanceReadScope? scope,
+  }) async {
     if (shouldThrow) throw Exception('Simulated database failure');
     return overview;
   }
 
   @override
-  Future<List<Map<String, int>>> weeklyStats() async {
+  Future<List<Map<String, int>>> weeklyStats({
+    AttendanceReadScope? scope,
+  }) async {
     if (shouldThrow) throw Exception('Simulated database failure');
     return weekly;
   }
 
   @override
-  Future<Map<AttendanceStatus, int>> monthlyDistribution() async {
+  Future<Map<AttendanceStatus, int>> monthlyDistribution({
+    AttendanceReadScope? scope,
+  }) async {
     if (shouldThrow) throw Exception('Simulated database failure');
     return distribution;
   }
 
   @override
-  Future<List<AttendanceRecord>> recentActivity({int limit = 5}) async {
+  Future<List<AttendanceRecord>> recentActivity({
+    int limit = 5,
+    AttendanceReadScope? scope,
+  }) async {
     if (shouldThrow) throw Exception('Simulated database failure');
     return activity;
   }
@@ -136,84 +146,90 @@ void main() {
       expect(instituteStore.departments.isNotEmpty, isTrue);
     });
 
-    testWidgets('DashboardContent renders spinner while loading and displays content on success', (tester) async {
-      final fakeAttendanceStore = FakeAttendanceStore();
-      final fakeAuthStore = _FakeAuthStore();
+    testWidgets(
+      'DashboardContent renders spinner while loading and displays content on success',
+      (tester) async {
+        final fakeAttendanceStore = FakeAttendanceStore();
+        final fakeAuthStore = _FakeAuthStore();
 
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AuthStore>.value(value: fakeAuthStore),
-            ChangeNotifierProvider<InstituteStore>.value(value: instituteStore),
-            ChangeNotifierProvider<AttendanceStore>.value(value: fakeAttendanceStore),
-            ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: DashboardContent(),
-            ),
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthStore>.value(value: fakeAuthStore),
+              ChangeNotifierProvider<InstituteStore>.value(
+                value: instituteStore,
+              ),
+              ChangeNotifierProvider<AttendanceStore>.value(
+                value: fakeAttendanceStore,
+              ),
+              ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
+            ],
+            child: const MaterialApp(home: Scaffold(body: DashboardContent())),
           ),
-        ),
-      );
+        );
 
-      // Initially shows loading indicator
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        // Initially shows loading indicator
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-      // Allow async load to complete
-      await tester.pumpAndSettle();
+        // Allow async load to complete
+        await tester.pumpAndSettle();
 
-      // Spinner should be gone, content displayed
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Live Overview'), findsOneWidget);
-      expect(find.text('Present Today'), findsOneWidget);
-      expect(find.text('Pending Test Results'), findsOneWidget);
-    });
+        // Spinner should be gone, content displayed
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text('Live Overview'), findsOneWidget);
+        expect(find.text('Present Today'), findsOneWidget);
+        expect(find.text('Pending Test Results'), findsOneWidget);
+      },
+    );
 
-    testWidgets('DashboardContent displays error message and Retry button on failure, and Retry works', (tester) async {
-      final fakeAttendanceStore = FakeAttendanceStore(shouldThrow: true);
-      final fakeAuthStore = _FakeAuthStore();
+    testWidgets(
+      'DashboardContent displays error message and Retry button on failure, and Retry works',
+      (tester) async {
+        final fakeAttendanceStore = FakeAttendanceStore(shouldThrow: true);
+        final fakeAuthStore = _FakeAuthStore();
 
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AuthStore>.value(value: fakeAuthStore),
-            ChangeNotifierProvider<InstituteStore>.value(value: instituteStore),
-            ChangeNotifierProvider<AttendanceStore>.value(value: fakeAttendanceStore),
-            ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: DashboardContent(),
-            ),
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<AuthStore>.value(value: fakeAuthStore),
+              ChangeNotifierProvider<InstituteStore>.value(
+                value: instituteStore,
+              ),
+              ChangeNotifierProvider<AttendanceStore>.value(
+                value: fakeAttendanceStore,
+              ),
+              ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
+            ],
+            child: const MaterialApp(home: Scaffold(body: DashboardContent())),
           ),
-        ),
-      );
+        );
 
-      // Initially shows loading spinner
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        // Initially shows loading spinner
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
 
-      // Pump to trigger async failure in addPostFrameCallback
-      await tester.pumpAndSettle();
+        // Pump to trigger async failure in addPostFrameCallback
+        await tester.pumpAndSettle();
 
-      // Should NOT be stuck on spinner
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+        // Should NOT be stuck on spinner
+        expect(find.byType(CircularProgressIndicator), findsNothing);
 
-      // Should display error UI and Retry button
-      expect(find.text('Failed to load dashboard'), findsOneWidget);
-      expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+        // Should display error UI and Retry button
+        expect(find.text('Failed to load dashboard'), findsOneWidget);
+        expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+        expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
 
-      // Now recover from failure on retry
-      fakeAttendanceStore.shouldThrow = false;
+        // Now recover from failure on retry
+        fakeAttendanceStore.shouldThrow = false;
 
-      // Tap Retry button
-      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
-      await tester.pump();
+        // Tap Retry button
+        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+        await tester.pump();
 
-      // After load finishes, error should be gone and content displayed
-      await tester.pumpAndSettle();
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Live Overview'), findsOneWidget);
-    });
+        // After load finishes, error should be gone and content displayed
+        await tester.pumpAndSettle();
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text('Live Overview'), findsOneWidget);
+      },
+    );
   });
 }

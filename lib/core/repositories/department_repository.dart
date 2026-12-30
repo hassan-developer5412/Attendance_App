@@ -99,6 +99,7 @@ class DepartmentRepository {
 
   Future<void> softDelete(String id) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
+    _requireSettingManage();
     final db = await _dbHelper.database;
     await db.update(
       'departments',
@@ -115,6 +116,7 @@ class DepartmentRepository {
 
   Future<void> restore(String id) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
+    _requireSettingManage();
     final db = await _dbHelper.database;
     await db.update(
       'departments',

@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -6,7 +7,9 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
@@ -14,6 +17,7 @@ import 'package:attendance_app/features/dashboard/presentation/pages/leave_conte
 
 class _FakeLeaveRepo extends LeaveRepository {
   final List<LeaveRequest> items = [];
+  String? updatedDepartmentId;
 
   @override
   Future<List<LeaveRequest>> getAll({
@@ -42,11 +46,19 @@ class _FakeLeaveRepo extends LeaveRepository {
     String? requestingUserId,
     String? departmentId,
   }) async {
+    updatedDepartmentId = departmentId;
     final idx = items.indexWhere((r) => r.id == id);
     if (idx >= 0) {
       items[idx].status = newStatus;
     }
   }
+}
+
+class _ScopedLeaveStore extends LeaveStore {
+  _ScopedLeaveStore({required super.repository});
+
+  @override
+  String? departmentIdFor(LeaveRequest request) => 'leave-department';
 }
 
 void main() {
@@ -56,6 +68,14 @@ void main() {
   late RBACStore rbacStore;
 
   setUp(() async {
+    SyncService.instance.setConnectivityServiceForTesting(
+      ConnectivityService.forTesting(
+        initialOnline: true,
+        checkConnectivity: () async => [ConnectivityResult.wifi],
+        onConnectivityChanged: const Stream<List<ConnectivityResult>>.empty(),
+        reachabilityProbe: () async => true,
+      ),
+    );
     fakeRepo = _FakeLeaveRepo();
     final now = DateTime.now();
 
@@ -105,7 +125,7 @@ void main() {
       ),
     ]);
 
-    leaveStore = LeaveStore(repository: fakeRepo);
+    leaveStore = _ScopedLeaveStore(repository: fakeRepo);
     await leaveStore.loadAll();
 
     authStore = AuthStore();
@@ -134,6 +154,7 @@ void main() {
 
   tearDown(() {
     PermissionService.instance.reset();
+    SyncService.instance.resetStatusForTesting();
   });
 
   Widget createWidgetUnderTest() {
@@ -199,6 +220,7 @@ void main() {
 
       expect(find.text('Pending: 2'), findsOneWidget);
       expect(find.text('Approved: 9'), findsOneWidget);
+      expect(fakeRepo.updatedDepartmentId, 'leave-department');
     });
 
     testWidgets('tapping Reject on a pending request updates status and counts',

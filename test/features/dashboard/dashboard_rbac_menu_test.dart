@@ -43,7 +43,7 @@ void main() {
       expect(teacherMenu.contains('settings'), isFalse);
     });
 
-    test('HOD menu contains Departmental Management & User Management, but not Settings', () {
+    test('HOD menu contains departmental items and excludes User Management, Lab Inventory, & Settings', () {
       final hodMenu = DashboardShell.getMenuIdsForRole(UserRole.hod);
 
       expect(hodMenu.contains('dashboard'), isTrue);
@@ -51,11 +51,12 @@ void main() {
       expect(hodMenu.contains('classes'), isTrue);
       expect(hodMenu.contains('teachers'), isTrue);
       expect(hodMenu.contains('students'), isTrue);
-      expect(hodMenu.contains('user_management'), isTrue);
       expect(hodMenu.contains('leave'), isTrue);
       expect(hodMenu.contains('reports'), isTrue);
 
-      // Must NOT contain institute-wide configuration
+      // Must NOT contain modules requiring permissions HOD lacks
+      expect(hodMenu.contains('user_management'), isFalse);
+      expect(hodMenu.contains('lab_inventory'), isFalse);
       expect(hodMenu.contains('institute'), isFalse);
       expect(hodMenu.contains('settings'), isFalse);
     });

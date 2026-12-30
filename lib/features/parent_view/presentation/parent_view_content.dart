@@ -450,12 +450,7 @@ class _ParentViewContentState extends State<ParentViewContent>
                         sectionName: 'Notices',
                         child: PortalNoticesView(
                           key: ValueKey('parent-notices-$_resolvedStudentId'),
-                          audienceRole:
-                              PermissionService.instance.hasPermission(
-                                PermissionCodes.noticeManage,
-                              )
-                              ? null
-                              : 'parent',
+                          audienceRole: 'parent',
                           departmentId:
                               _department?.id ?? _student?.departmentId,
                           studentId: _resolvedStudentId,

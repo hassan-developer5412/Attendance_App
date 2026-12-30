@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/notice_repository.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 
 /// Manages the in-memory list of [Notice] rows backed by [NoticeRepository].
 ///
@@ -21,27 +23,90 @@ class NoticeStore extends ChangeNotifier {
   // Public read-only projections
   // ---------------------------------------------------------------------------
 
+  /// Whether the current user holds an active institute-wide role.
+  bool get _isInstituteWide {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null) return false;
+    return PermissionService.instance.roleIdsForUser(uid).any((roleId) {
+      final role = PermissionService.instance.roleById(roleId) ??
+          PermissionService.instance.roleByCode(roleId);
+      return role != null &&
+          !role.isDeleted &&
+          (role.isInstituteWide || Role.isCodeInstituteWide(role.code));
+    });
+  }
+
+  /// True when the signed-in user holds a non-institute-wide staff role
+  /// (e.g. `hod`, `teacher`, or custom staff role — not solely `student` /
+  /// `parent`). Such users only see institute-wide notices (`departmentId`
+  /// null/empty) and notices for their assigned department(s).
+  bool get _isScopedStaff {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return false;
+    }
+    if (_isInstituteWide) return false;
+    return PermissionService.instance.roleIdsForUser(uid).any((roleId) {
+      final role = PermissionService.instance.roleById(roleId) ??
+          PermissionService.instance.roleByCode(roleId);
+      return role != null &&
+          !role.isDeleted &&
+          role.code != 'student' &&
+          role.code != 'parent';
+    });
+  }
+
+  /// Filters [items] to non-deleted notices visible to the current user.
+  ///
+  /// - Suspended users see no notices (fail-closed).
+  /// - Non-institute-wide staff (HOD, teachers, custom roles) only see
+  ///   institute-wide notices (`departmentId == null` or empty) plus notices
+  ///   matching their assigned department(s).
+  /// - Institute-wide users see all non-deleted notices.
+  List<Notice> _scopeByDepartment(List<Notice> items) {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid != null && PermissionService.instance.isUserSuspended(uid)) {
+      return const <Notice>[];
+    }
+    final active = items.where((n) => !n.isDeleted);
+    if (!_isScopedStaff) {
+      return List.unmodifiable(active.toList());
+    }
+    final depts = PermissionService.instance.departmentIdsForUser(uid);
+    return List.unmodifiable(
+      active.where((n) {
+        final dept = n.departmentId;
+        if (dept == null || dept.isEmpty) return true;
+        return depts.contains(dept);
+      }).toList(),
+    );
+  }
+
   /// All non-deleted notices loaded from the local database, pinned-first
   /// then newest-first (mirrors the SQL order-by).
-  List<Notice> get notices => List.unmodifiable(_notices);
+  ///
+  /// Department-scoped for non-institute-wide staff so HODs and teachers do
+  /// not see unrelated department notices.
+  List<Notice> get notices => _scopeByDepartment(_notices);
 
-  /// Only the pinned notices, in creation order descending.
+  /// Only the pinned notices visible to the current user, in creation order
+  /// descending.
   List<Notice> get pinnedNotices =>
-      _notices.where((n) => n.isPinned && !n.isDeleted).toList();
+      _scopeByDepartment(_notices).where((n) => n.isPinned).toList();
 
   /// Returns notices visible to [role] and / or [departmentId].
   ///
   /// A notice is included when:
+  /// - It is visible under the current user's department scope.
   /// - Its `targetRole` is null, `'all'`, or matches [role] (when [role] is
   ///   provided).
   /// - Its `departmentId` is null or matches [departmentId] (when
   ///   [departmentId] is provided).
   ///
-  /// Pass neither argument to receive every loaded (non-deleted) notice.
+  /// Pass neither argument to receive every loaded (non-deleted) notice
+  /// within the current user's scope.
   List<Notice> noticesForUser({String? role, String? departmentId}) {
-    return _notices.where((n) {
-      if (n.isDeleted) return false;
-
+    return _scopeByDepartment(_notices).where((n) {
       // Role filter: null / 'all' target_role is visible to everyone.
       if (role != null && role.isNotEmpty) {
         final target = n.targetRole;

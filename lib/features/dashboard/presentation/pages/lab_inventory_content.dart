@@ -246,6 +246,11 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
     final departments = instituteStore.activeDepartments;
     final colorScheme = Theme.of(context).colorScheme;
     final items = _filtered(labStore, departments: departments);
+    final guardDepartmentId = _selectedDepartmentId ??
+        PermissionService.instance
+            .departmentIdsForUser(PermissionService.instance.currentUserId)
+            .firstOrNull ??
+        '__ACCESS_DENIED__';
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -308,6 +313,7 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                 actions: [
                   PermissionGuard(
                     permission: PermissionCodes.labManage,
+                    departmentId: guardDepartmentId,
                     child: OnlineActionGuard.builder(
                       builder: (context, isOnline) => FilledButton.icon(
                         key: const Key('labInventoryAddButton'),
@@ -491,6 +497,7 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                         children: [
                           PermissionGuard(
                             permission: PermissionCodes.labManage,
+                            departmentId: item.departmentId,
                             child: OnlineActionGuard.builder(
                               builder: (context, isOnline) => IconButton(
                                 key: Key('labInventoryEdit${item.id}'),
@@ -506,6 +513,7 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                           ),
                           PermissionGuard(
                             permission: PermissionCodes.labManage,
+                            departmentId: item.departmentId,
                             child: OnlineActionGuard.builder(
                               builder: (context, isOnline) => IconButton(
                                 key: Key('labInventoryDelete${item.id}'),
@@ -638,6 +646,7 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                   children: [
                     PermissionGuard(
                       permission: PermissionCodes.labManage,
+                      departmentId: item.departmentId,
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => IconButton(
                           key: Key('labInventoryEdit${item.id}'),
@@ -654,6 +663,7 @@ class _LabInventoryContentState extends State<LabInventoryContent> {
                     ),
                     PermissionGuard(
                       permission: PermissionCodes.labManage,
+                      departmentId: item.departmentId,
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => IconButton(
                           key: Key('labInventoryDelete${item.id}'),

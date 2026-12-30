@@ -39,6 +39,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
   UserRole? _selectedRoleFilter;
   bool?
   _selectedSuspensionFilter; // null = all, false = active, true = suspended
+  Set<String> _superAdminUserIds = const <String>{};
 
   late final TextEditingController _searchController;
 
@@ -48,7 +49,69 @@ class _UserManagementContentState extends State<UserManagementContent> {
     _searchController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<UserStore>().loadUsers();
+      _refreshSuperAdminUserIds();
     });
+  }
+
+  Future<void> _refreshSuperAdminUserIds() async {
+    try {
+      final roleRepo = RoleRepository();
+      final superAdminRole = await roleRepo.getByCode(UserRole.superAdmin.code);
+      if (superAdminRole == null) return;
+      final assignments = await UserRoleRepository().getUsersForRole(
+        superAdminRole.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _superAdminUserIds = assignments
+            .where((a) => !a.isDeleted)
+            .map((a) => a.userId)
+            .toSet();
+      });
+    } catch (_) {
+      // Fall back to legacy user.role check when DB is unavailable (e.g. widget tests).
+    }
+  }
+
+  bool _isCallerSuperAdmin(RBACStore rbacStore) {
+    return PermissionService.instance.isSuperAdmin() ||
+        rbacStore.currentUserRoles.any(
+          (r) => r.code == UserRole.superAdmin.code,
+        );
+  }
+
+  bool _isSuperAdminRow(User user) {
+    return user.role == UserRole.superAdmin ||
+        _superAdminUserIds.contains(user.id);
+  }
+
+  Future<bool> _isTargetSuperAdmin(User user, RBACStore rbacStore) async {
+    if (user.role == UserRole.superAdmin) return true;
+    try {
+      final userRoleRepo = UserRoleRepository();
+      final assignedRoles = await userRoleRepo.getRolesForUser(user.id);
+      if (assignedRoles.any((r) => r.code == UserRole.superAdmin.code)) {
+        return true;
+      }
+      final allRoles = await RoleRepository().getAll();
+      final superAdminRoleIds = allRoles
+          .where((r) => !r.isDeleted && r.code == UserRole.superAdmin.code)
+          .map((r) => r.id)
+          .toSet();
+      final assignments = await userRoleRepo.getAssignmentsForUser(user.id);
+      return assignments.any(
+        (a) => !a.isDeleted && superAdminRoleIds.contains(a.roleId),
+      );
+    } catch (_) {
+      final superAdminRoleIds = rbacStore.roles
+          .where((r) => !r.isDeleted && r.code == UserRole.superAdmin.code)
+          .map((r) => r.id)
+          .toSet();
+      return _superAdminUserIds.contains(user.id) ||
+          superAdminRoleIds.any(
+            (id) => PermissionService.instance.roleIdsForUser(user.id).contains(id),
+          );
+    }
   }
 
   @override
@@ -143,6 +206,22 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final instituteStore = context.read<InstituteStore>();
     final userStore = context.read<UserStore>();
     final authStore = context.read<AuthStore>();
+
+    final isCallerSuperAdmin = _isCallerSuperAdmin(rbacStore);
+    if (!isCallerSuperAdmin && await _isTargetSuperAdmin(user, rbacStore)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Only a Super Admin can edit or assign roles on a Super Admin account.',
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
 
     // Load available roles from repository (with RBACStore.roles fallback)
     final availableRoles = await _loadAvailableRoles(rbacStore);
@@ -529,13 +608,22 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           setDialogState(() => isSaving = true);
 
                           try {
-                            // 1. Synchronize roles in user_roles via UserRoleRepository
+                            // 1. Synchronize roles in user_roles via UserRoleRepository.
+                            // Never drop currently assigned roles that were hidden
+                            // from [availableRoleIds] (e.g. role filters).
                             final current = await userRoleRepo
                                 .getAssignmentsForUser(user.id);
                             final existingIds = current
                                 .where((a) => !a.isDeleted)
                                 .map((a) => a.roleId)
                                 .toSet();
+                            final hiddenAssignedIds = existingIds
+                                .where((id) => !availableRoleIds.contains(id))
+                                .toSet();
+                            final desiredRoleIds = <String>{
+                              ...selectedRoleIds,
+                              ...hiddenAssignedIds,
+                            };
 
                             // Assign newly selected roles
                             for (final roleId in selectedRoleIds) {
@@ -548,9 +636,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                               }
                             }
 
-                            // Revoke unselected roles
+                            // Revoke only unselected *visible* roles
                             for (final roleId in existingIds) {
-                              if (!selectedRoleIds.contains(roleId)) {
+                              if (!desiredRoleIds.contains(roleId)) {
                                 await userRoleRepo.revokeRoleFromUser(
                                   user.id,
                                   roleId,
@@ -565,6 +653,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             );
 
                             // 3. Keep legacy user.role in sync with highest selected role
+                            //    (never overwrite when hidden roles are still assigned).
                             final selectedRoles = availableRoles
                                 .where((r) => selectedRoleIds.contains(r.id))
                                 .toList();
@@ -576,7 +665,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 primaryRole = matched;
                               }
                             }
-                            if (primaryRole != null &&
+                            if (hiddenAssignedIds.isEmpty &&
+                                primaryRole != null &&
                                 primaryRole != user.role) {
                               await userStore.updateLegacyRoleColumn(
                                 user.id,
@@ -704,6 +794,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
     );
 
     if (updated == true && context.mounted) {
+      _refreshSuperAdminUserIds();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -717,9 +808,26 @@ class _UserManagementContentState extends State<UserManagementContent> {
   }
 
   Future<void> _showAssignTeacherDialog(BuildContext context, User user) async {
+    final rbacStore = context.read<RBACStore>();
     final instituteStore = context.read<InstituteStore>();
     final userStore = context.read<UserStore>();
     final userRoleRepo = UserRoleRepository();
+
+    if (!_isCallerSuperAdmin(rbacStore) &&
+        await _isTargetSuperAdmin(user, rbacStore)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Only a Super Admin can modify a Super Admin account.',
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
 
     final departments = instituteStore.activeDepartments.isNotEmpty
         ? instituteStore.activeDepartments
@@ -890,7 +998,24 @@ class _UserManagementContentState extends State<UserManagementContent> {
   }
 
   Future<void> _confirmToggleSuspension(BuildContext context, User user) async {
+    final rbacStore = context.read<RBACStore>();
     final userStore = context.read<UserStore>();
+    if (!_isCallerSuperAdmin(rbacStore) &&
+        await _isTargetSuperAdmin(user, rbacStore)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Only a Super Admin can suspend or reactivate a Super Admin account.',
+            ),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+    if (!context.mounted) return;
     final isSuspending = !user.isSuspended;
     final reasonController = TextEditingController(
       text: isSuspending ? 'Administrative hold / Disciplinary action' : '',
@@ -1257,9 +1382,26 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           itemBuilder: (context, index) {
                             final user = users[index];
                             final roleColor = _roleColor(user.role);
+                            final isProtectedSuperAdmin =
+                                _isSuperAdminRow(user) &&
+                                !_isCallerSuperAdmin(rbacStore);
 
-                            final actionButtons = canManageRoles
-                                ? <Widget>[
+                            final actionButtons = !canManageRoles
+                                ? const <Widget>[]
+                                : isProtectedSuperAdmin
+                                ? const <Widget>[
+                                    Tooltip(
+                                      message: 'Protected Super Admin account',
+                                      child: Padding(
+                                        padding: EdgeInsets.all(8),
+                                        child: Icon(
+                                          Icons.lock_outline_rounded,
+                                          size: 20,
+                                        ),
+                                      ),
+                                    ),
+                                  ]
+                                : <Widget>[
                                     IconButton(
                                       icon: const Icon(Icons.security_rounded),
                                       tooltip: 'Edit Roles & Departments',
@@ -1294,8 +1436,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                         user,
                                       ),
                                     ),
-                                  ]
-                                : const <Widget>[];
+                                  ];
 
                             final detailsColumn = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,

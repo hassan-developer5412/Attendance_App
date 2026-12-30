@@ -22,10 +22,18 @@ class NoticeRepository {
   // ---------------------------------------------------------------------------
 
   /// Throws [PermissionDeniedException] unless the current user can manage
-  /// notices. Fail-closed: unauthenticated or suspended users are denied.
-  void _requireNoticeManage() {
-    if (!PermissionService.instance.hasPermission(PermissionCodes.noticeManage)) {
-      throw PermissionDeniedException(PermissionCodes.noticeManage);
+  /// notices (optionally scoped to [departmentId]). Fail-closed:
+  /// unauthenticated or suspended users are denied.
+  void _requireNoticeManage({String? departmentId}) {
+    if (!PermissionService.instance.hasPermission(
+      PermissionCodes.noticeManage,
+      departmentId: departmentId,
+    )) {
+      throw PermissionDeniedException(
+        PermissionCodes.noticeManage,
+        userId: PermissionService.instance.currentUserId,
+        departmentId: departmentId,
+      );
     }
   }
 
@@ -129,7 +137,7 @@ class NoticeRepository {
   /// Inserts [notice] into SQLite and queues a Supabase push.
   Future<Notice> insert(Notice notice) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireNoticeManage();
+    _requireNoticeManage(departmentId: notice.departmentId);
     return _persistNotice(notice);
   }
 
@@ -157,7 +165,11 @@ class NoticeRepository {
   /// `PENDING` sync) and queues a Supabase push.
   Future<void> update(Notice notice) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireNoticeManage();
+    final existing = await getById(notice.id);
+    if (existing != null) {
+      _requireNoticeManage(departmentId: existing.departmentId);
+    }
+    _requireNoticeManage(departmentId: notice.departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
     final updated = notice.copyWith(
@@ -181,7 +193,8 @@ class NoticeRepository {
   /// Soft-deletes the notice with [id] and queues a Supabase push.
   Future<void> softDelete(String id) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireNoticeManage();
+    final existing = await getById(id);
+    _requireNoticeManage(departmentId: existing?.departmentId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(

@@ -1,9 +1,46 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/models/user_role.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
+import 'package:attendance_app/core/repositories/role_repository.dart';
+import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
+
+class _EmptyRoleRepository extends RoleRepository {
+  @override
+  Future<List<Role>> getAll({bool includeDeleted = false}) async => const [];
+
+  @override
+  Future<Set<String>> getPermissionCodesForRole(String roleId) async =>
+      const <String>{};
+}
+
+class _EmptyPermissionRepository extends PermissionRepository {
+  @override
+  Future<List<Permission>> getAll({bool includeDeleted = false}) async =>
+      const [];
+}
+
+class _EmptyUserRoleRepository extends UserRoleRepository {
+  @override
+  Future<List<UserRoleAssignment>> getAssignmentsForUser(String userId) async =>
+      const [];
+
+  @override
+  Future<Set<String>> getDepartmentsForUser(String userId) async =>
+      const <String>{};
+}
+
+class _FakeUserRepository extends UserRepository {
+  @override
+  Future<User?> getById(String id) async => null;
+}
 
 void main() {
   late RBACStore store;
@@ -55,6 +92,10 @@ void main() {
         isInstituteWide: true,
       );
       PermissionService.instance.loadRoles([role]);
+      PermissionService.instance.grantPermissionToRole(
+        role.id,
+        PermissionCodes.studentView,
+      );
       PermissionService.instance.assignRoleToUser('u1', role.id);
       PermissionService.instance.currentUserId = 'u1';
 
@@ -79,6 +120,10 @@ void main() {
         isInstituteWide: true,
       );
       PermissionService.instance.loadRoles([role]);
+      PermissionService.instance.grantPermissionToRole(
+        role.id,
+        PermissionCodes.studentView,
+      );
       PermissionService.instance.assignRoleToUser('u1', role.id);
       PermissionService.instance.currentUserId = 'u1';
 
@@ -92,6 +137,36 @@ void main() {
       expect(store.hasPermission(PermissionCodes.studentView), isFalse);
       expect(store.hasAnyPermission([PermissionCodes.studentView]), isFalse);
       expect(store.hasAllPermissions([PermissionCodes.studentView]), isFalse);
+    });
+
+    test('missing RBAC rows fail closed with zero elevated grants even for super_admin/admin fallback', () async {
+      final emptyStore = RBACStore(
+        roleRepository: _EmptyRoleRepository(),
+        userRoleRepository: _EmptyUserRoleRepository(),
+        permissionRepository: _EmptyPermissionRepository(),
+        userRepository: _FakeUserRepository(),
+      );
+
+      for (final fallbackRole in UserRole.values) {
+        await emptyStore.loadForUser(
+          'u_fallback_${fallbackRole.code}',
+          fallbackRole: fallbackRole,
+        );
+
+        expect(emptyStore.isLoaded, isTrue);
+        expect(emptyStore.currentUserRoles, isEmpty);
+        expect(emptyStore.currentUserDepartmentIds, isEmpty);
+        expect(emptyStore.currentUserPermissions, isEmpty);
+        expect(PermissionService.instance.isSuperAdmin(), isFalse);
+        expect(PermissionService.instance.canManageRoles(), isFalse);
+        for (final code in PermissionCodes.allCodes) {
+          expect(
+            emptyStore.hasPermission(code),
+            isFalse,
+            reason: 'Fallback for ${fallbackRole.code} must not grant $code',
+          );
+        }
+      }
     });
   });
 }

@@ -37,10 +37,14 @@ class PermissionDeniedException implements Exception {
 /// [RBACStore] on login and kept in sync by the RBAC repositories.
 ///
 /// Authority rules:
-///   * Roles marked [Role.isInstituteWide] (Admin, Principal, Vice Principal)
-///     have institute-wide admin authority and bypass department scoping.
+///   * Only `super_admin` holds an unconditional bypass across all permissions
+///     and departments.
+///   * Roles marked [Role.isInstituteWide] (e.g. Admin) bypass department
+///     scoping, but must explicitly hold the requested permission in
+///     `_rolePermissions`.
 ///   * HOD permissions are restricted to their assigned department by default.
-///   * Only Admin or Principal/VP can assign or modify user roles.
+///   * Only Super Admin or Admin can assign or modify user roles (and only
+///     Super Admin may modify `super_admin` accounts or role definitions).
 ///   * A user holds a permission when any of their assigned roles grants it
 ///     and authority rules are satisfied.
 ///   * Strict fail-closed: unauthenticated users (`currentUserId == null`) and
@@ -215,8 +219,10 @@ class PermissionService {
   /// Returns `true` when the user holds [permissionCode].
   ///
   /// Authority rules:
-  ///   * Principal/Vice Principal & Admin have institute-wide admin authority
-  ///     and bypass department scoping.
+  ///   * Only `super_admin` bypasses both permission grants and department
+  ///     scoping unconditionally.
+  ///   * Other institute-wide roles (e.g. Admin) bypass department scoping but
+  ///     must explicitly hold [permissionCode] in `_rolePermissions`.
   ///   * Department-scoped staff roles (HOD, Lab In-Charge, Assistant and
   ///     custom department roles) are restricted to the user's assigned
   ///     departments when [departmentId] is supplied, unless the caller is the
@@ -258,9 +264,11 @@ class PermissionService {
       final role = _roles[roleId] ?? _rolesByCode[roleId];
       if (role == null || role.isDeleted) continue;
 
-      // 1. Institute-wide admin authority (Admin, Principal, Vice Principal):
-      //    Holds institute-wide authority across all departments and modules.
-      if (role.isInstituteWide || Role.isCodeInstituteWide(role.code)) {
+      // 1. Only super_admin holds an unconditional bypass across all
+      //    permissions and departments. Other institute-wide roles (e.g. admin)
+      //    must explicitly hold the permission in `_rolePermissions` so revoked
+      //    grants take effect cleanly.
+      if (role.code == 'super_admin') {
         return true;
       }
 
@@ -400,7 +408,25 @@ class PermissionService {
     return false;
   }
 
-  /// Returns whether the user has role-management authority (Admin, Principal, or Vice Principal).
+  /// Returns `true` when [userId] (or [currentUserId] if omitted) is an active
+  /// (non-suspended) user assigned an active `super_admin` role.
+  bool isSuperAdmin({String? userId}) {
+    final uid = userId ?? currentUserId;
+    if (uid == null || isUserSuspended(uid)) return false;
+
+    final roleIds = _userRoles[uid];
+    if (roleIds == null || roleIds.isEmpty) return false;
+
+    for (final roleId in roleIds) {
+      final role = _roles[roleId] ?? _rolesByCode[roleId];
+      if (role != null && !role.isDeleted && role.code == 'super_admin') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Returns whether the user has role-management authority (Super Admin or Admin).
   bool canManageRoles({String? userId}) {
     final uid = userId ?? currentUserId;
     if (uid == null || isUserSuspended(uid)) return false;
@@ -439,10 +465,8 @@ class PermissionService {
 
     for (final roleId in roleIds) {
       final role = _roles[roleId] ?? _rolesByCode[roleId];
-      if (role != null &&
-          !role.isDeleted &&
-          (role.isInstituteWide || Role.isCodeInstituteWide(role.code))) {
-        // Institute-wide admin holds all registered permissions.
+      if (role != null && !role.isDeleted && role.code == 'super_admin') {
+        // Only super_admin unconditionally holds all registered permissions.
         return _permissionsByCode.keys.toSet();
       }
     }

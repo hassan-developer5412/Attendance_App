@@ -63,13 +63,47 @@ class AttendanceSessionRepository {
     return AttendanceSession.fromMap(rows.first);
   }
 
+  /// Resolves the target department ID from [session.departmentId], falling
+  /// back to `classes.department_id` via [session.classId].
+  Future<String?> _resolveDepartmentId(AttendanceSession? session) async {
+    if (session == null) return null;
+    if (session.departmentId.isNotEmpty) {
+      return session.departmentId;
+    }
+    final classId = session.classId;
+    if (classId != null && classId.isNotEmpty) {
+      final db = await _dbHelper.database;
+      final rows = await db.query(
+        'classes',
+        columns: ['department_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [classId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final deptId = rows.first['department_id'] as String?;
+        if (deptId != null && deptId.isNotEmpty) return deptId;
+      }
+    }
+    return null;
+  }
+
   /// Requires [code] from the current user
-  /// ([PermissionService.instance.currentUserId]). Fail-closed: unauthenticated
-  /// or suspended users, and users missing the grant, are denied.
-  void _requirePermission(String code) {
+  /// ([PermissionService.instance.currentUserId]), scoped to [departmentId]
+  /// when provided. Fail-closed: unauthenticated or suspended users, and users
+  /// missing the grant, are denied.
+  void _requirePermission(String code, {String? departmentId}) {
     final uid = PermissionService.instance.currentUserId;
-    if (!PermissionService.instance.hasPermission(code, userId: uid)) {
-      throw PermissionDeniedException(code, userId: uid);
+    if (!PermissionService.instance.hasPermission(
+      code,
+      userId: uid,
+      departmentId: departmentId,
+    )) {
+      throw PermissionDeniedException(
+        code,
+        userId: uid,
+        departmentId: departmentId,
+      );
     }
   }
 
@@ -90,7 +124,11 @@ class AttendanceSessionRepository {
 
   Future<AttendanceSession> insert(AttendanceSession session) async {
     // Creating a session is part of marking attendance.
-    _requirePermission(PermissionCodes.attendanceMark);
+    final departmentId = await _resolveDepartmentId(session);
+    _requirePermission(
+      PermissionCodes.attendanceMark,
+      departmentId: departmentId,
+    );
     await _ensureClassAndSubjectAuthorized(session);
     final db = await _dbHelper.database;
     await db.insert('attendance_sessions', session.toMap());
@@ -105,7 +143,11 @@ class AttendanceSessionRepository {
   Future<void> update(AttendanceSession session) async {
     // Updates include any session state change, e.g. locking or unlocking a
     // session for further edits.
-    _requirePermission(PermissionCodes.attendanceEdit);
+    final departmentId = await _resolveDepartmentId(session);
+    _requirePermission(
+      PermissionCodes.attendanceEdit,
+      departmentId: departmentId,
+    );
     await _ensureClassAndSubjectAuthorized(session);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -127,9 +169,14 @@ class AttendanceSessionRepository {
   }
 
   Future<void> softDelete(String id) async {
-    _requirePermission(PermissionCodes.attendanceDelete);
-    // Preserve class/subject restrictions on the row being deleted.
+    // Resolve the target session first so permission checks include its dept.
     final session = await getById(id);
+    final departmentId = await _resolveDepartmentId(session);
+    _requirePermission(
+      PermissionCodes.attendanceDelete,
+      departmentId: departmentId,
+    );
+    // Preserve class/subject restrictions on the row being deleted.
     if (session != null) {
       await _ensureClassAndSubjectAuthorized(session);
     }

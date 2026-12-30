@@ -6,6 +6,7 @@ import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/department.dart';
 import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
@@ -35,7 +36,8 @@ class LiveOverviewReportDrawer extends StatefulWidget {
     required String classId,
     required String subjectId,
     int? periodSlot,
-  })? onNavigateToAttendance;
+  })?
+  onNavigateToAttendance;
   final VoidCallback? onNavigateToTimetable;
   final VoidCallback? onNavigateToLeave;
   final void Function(ScheduledTestWithTopics test)? onNavigateToTests;
@@ -51,7 +53,8 @@ class LiveOverviewReportDrawer extends StatefulWidget {
       required String classId,
       required String subjectId,
       int? periodSlot,
-    })? onNavigateToAttendance,
+    })?
+    onNavigateToAttendance,
     VoidCallback? onNavigateToTimetable,
     VoidCallback? onNavigateToLeave,
     void Function(ScheduledTestWithTopics test)? onNavigateToTests,
@@ -77,10 +80,7 @@ class LiveOverviewReportDrawer extends StatefulWidget {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        builder: (_) => FractionallySizedBox(
-          heightFactor: 0.92,
-          child: drawer,
-        ),
+        builder: (_) => FractionallySizedBox(heightFactor: 0.92, child: drawer),
       );
     }
 
@@ -106,7 +106,10 @@ class LiveOverviewReportDrawer extends StatefulWidget {
         );
       },
       transitionBuilder: (_, anim, _, child) {
-        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+        );
         return SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(1, 0),
@@ -127,9 +130,23 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String? _selectedDepartmentId;
+  bool _didInitDeptFilter = false;
   final Set<String> _processingLeaveIds = {};
   final Set<String> _resolvedLeaveIds = {};
   bool _isExporting = false;
+
+  LiveOverviewScope get _scope => widget.snapshot.scope;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didInitDeptFilter) return;
+    _didInitDeptFilter = true;
+    final departments = _loadDepartments();
+    if (!_scope.isInstituteWide && departments.isNotEmpty) {
+      _selectedDepartmentId = departments.first.id;
+    }
+  }
 
   @override
   void dispose() {
@@ -137,28 +154,75 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     super.dispose();
   }
 
-  bool _canWrite(String permissionCode) {
+  bool _canWrite(String permissionCode, {String? departmentId}) {
+    final uid = _effectiveUserId();
+    if (uid == null || uid.isEmpty) return false;
     try {
       final authStore = Provider.of<AuthStore>(context, listen: false);
-      return authStore.hasPermission(permissionCode);
+      return authStore.hasPermission(
+        permissionCode,
+        departmentId: departmentId,
+      );
     } catch (_) {
-      return false;
+      return PermissionService.instance.hasPermission(
+        permissionCode,
+        userId: uid,
+        departmentId: departmentId,
+      );
+    }
+  }
+
+  bool _canApproveLeave(LeaveCardRow row) =>
+      _scope.allowsDepartment(row.departmentId) &&
+      _canWrite(PermissionCodes.leaveApprove, departmentId: row.departmentId);
+
+  String? _effectiveUserId() {
+    try {
+      final authStore = Provider.of<AuthStore>(context, listen: false);
+      return authStore.currentUser?.id ??
+          PermissionService.instance.currentUserId;
+    } catch (_) {
+      return PermissionService.instance.currentUserId;
     }
   }
 
   List<Department> _loadDepartments() {
+    List<Department> all;
+    InstituteStore? instituteStore;
     try {
-      final instituteStore =
-          Provider.of<InstituteStore>(context, listen: false);
-      return instituteStore.activeDepartments.isNotEmpty
+      instituteStore = Provider.of<InstituteStore>(context, listen: false);
+      all = instituteStore.activeDepartments.isNotEmpty
           ? instituteStore.activeDepartments
           : instituteStore.departments;
     } catch (_) {
-      return const [];
+      all = const [];
     }
+    if (_scope.isInstituteWide) return all;
+    if (_scope.isDepartmentScoped) {
+      return all.where((d) => _scope.departmentIds.contains(d.id)).toList();
+    }
+    if (_scope.isRegularTeacher) {
+      final classDepartmentIds =
+          instituteStore?.classes
+              .where((c) => _scope.allowedClassIds.contains(c.id))
+              .map((c) => c.departmentId)
+              .whereType<String>()
+              .toSet() ??
+          const <String>{};
+      return all.where((d) => classDepartmentIds.contains(d.id)).toList();
+    }
+    return const [];
   }
 
   bool _matchesDept(String? deptId) {
+    if (_scope.isDenied) return false;
+    if (!_scope.isInstituteWide && _scope.isDepartmentScoped) {
+      if (deptId == null ||
+          deptId.isEmpty ||
+          !_scope.departmentIds.contains(deptId)) {
+        return false;
+      }
+    }
     if (_selectedDepartmentId == null || _selectedDepartmentId!.isEmpty) {
       return true;
     }
@@ -170,46 +234,84 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     switch (widget.metricType) {
       case LiveOverviewMetricType.presentToday:
         return widget.snapshot.presentRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.absentToday:
         return widget.snapshot.absentRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.lateToday:
         return widget.snapshot.lateRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.onLeaveToday:
         return widget.snapshot.onLeaveRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.unmarkedSlots:
         return widget.snapshot.unmarkedSlotRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.pendingLeaveRequests:
         return widget.snapshot.pendingLeaveRows
-            .where((r) =>
-                !_resolvedLeaveIds.contains(r.request.id) &&
-                _matchesDept(r.departmentId) &&
-                (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  !_resolvedLeaveIds.contains(r.request.id) &&
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.lowAttendanceAlerts:
         return widget.snapshot.lowAttendanceRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.absentFaculty:
         return widget.snapshot.absentFacultyRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.activeLecturesNow:
         return widget.snapshot.activeLectureRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
       case LiveOverviewMetricType.pendingTestResults:
         return widget.snapshot.pendingTestRows
-            .where((r) => _matchesDept(r.departmentId) && (q.isEmpty || r.matchesQuery(q)))
+            .where(
+              (r) =>
+                  _matchesDept(r.departmentId) &&
+                  (q.isEmpty || r.matchesQuery(q)),
+            )
             .toList();
     }
   }
@@ -228,13 +330,14 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
         : departments.where((d) => d.id == _selectedDepartmentId).firstOrNull;
     final deptLabel = selectedDept != null
         ? (selectedDept.code.isNotEmpty
-            ? '${selectedDept.code} - ${selectedDept.name}'
-            : selectedDept.name)
-        : 'All Departments';
-    final queryLabel =
-        _searchQuery.trim().isNotEmpty ? ' | Search: "${_searchQuery.trim()}"' : '';
-    final dateLabel =
-        DateFormat('EEEE, d MMMM yyyy').format(widget.snapshot.generatedAt);
+              ? '${selectedDept.code} - ${selectedDept.name}'
+              : selectedDept.name)
+        : (_scope.isInstituteWide ? 'All Departments' : 'Assigned Scope');
+    final queryLabel = _searchQuery.trim().isNotEmpty
+        ? ' | Search: "${_searchQuery.trim()}"'
+        : '';
+    final dateLabel = DateFormat('EEEE, d MMMM yyyy')
+        .format(widget.snapshot.generatedAt);
     final subtitle = '$dateLabel | $deptLabel$queryLabel';
 
     List<String> headers;
@@ -248,7 +351,8 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
         label: 'Department',
         value: selectedDept?.code.isNotEmpty == true
             ? selectedDept!.code
-            : (selectedDept?.name ?? 'All'),
+            : (selectedDept?.name ??
+                  (_scope.isInstituteWide ? 'All' : 'Scoped')),
       ),
     ];
 
@@ -283,18 +387,23 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.minutesLate?.toString() ?? '-',
           ]);
         }
-        kpis.add(PdfKpiItem(
-          label: 'Report Date',
-          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
-        ));
-        kpis.add(PdfKpiItem(
-          label: widget.metricType == LiveOverviewMetricType.lateToday
-              ? 'With Late Mins'
-              : 'Status',
-          value: widget.metricType == LiveOverviewMetricType.lateToday
-              ? '$lateCount'
-              : widget.metricType.title.replaceAll(' Today', ''),
-        ));
+        kpis.add(
+          PdfKpiItem(
+            label: 'Report Date',
+            value: DateFormat('dd MMM yyyy')
+                .format(widget.snapshot.generatedAt),
+          ),
+        );
+        kpis.add(
+          PdfKpiItem(
+            label: widget.metricType == LiveOverviewMetricType.lateToday
+                ? 'With Late Mins'
+                : 'Status',
+            value: widget.metricType == LiveOverviewMetricType.lateToday
+                ? '$lateCount'
+                : widget.metricType.title.replaceAll(' Today', ''),
+          ),
+        );
         break;
 
       case LiveOverviewMetricType.onLeaveToday:
@@ -321,10 +430,13 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.request.status.displayName,
           ]);
         }
-        kpis.add(PdfKpiItem(
-          label: 'Report Date',
-          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
-        ));
+        kpis.add(
+          PdfKpiItem(
+            label: 'Report Date',
+            value: DateFormat('dd MMM yyyy')
+                .format(widget.snapshot.generatedAt),
+          ),
+        );
         break;
 
       case LiveOverviewMetricType.unmarkedSlots:
@@ -362,13 +474,16 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ]);
         }
         kpis.add(PdfKpiItem(label: 'Marked', value: '$markedCount'));
-        kpis.add(PdfKpiItem(
-          label: 'Unmarked',
-          value: '$unmarkedCount',
-          valueColor: unmarkedCount > 0 ? PdfReportService.dangerText : null,
-          backgroundColor:
-              unmarkedCount > 0 ? PdfReportService.dangerTint : null,
-        ));
+        kpis.add(
+          PdfKpiItem(
+            label: 'Unmarked',
+            value: '$unmarkedCount',
+            valueColor: unmarkedCount > 0 ? PdfReportService.dangerText : null,
+            backgroundColor: unmarkedCount > 0
+                ? PdfReportService.dangerTint
+                : null,
+          ),
+        );
         break;
 
       case LiveOverviewMetricType.lowAttendanceAlerts:
@@ -406,18 +521,22 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ]);
         }
         final avgRate = lowRows.isNotEmpty ? rateSum / lowRows.length : 0.0;
-        kpis.add(PdfKpiItem(
-          label: 'Avg Attendance',
-          value: '${avgRate.toStringAsFixed(1)}%',
-          valueColor: PdfReportService.dangerText,
-          backgroundColor: PdfReportService.dangerTint,
-        ));
-        kpis.add(PdfKpiItem(
-          label: 'Defaulters (<75%)',
-          value: '${defaulterIndices.length}',
-          valueColor: PdfReportService.dangerText,
-          backgroundColor: PdfReportService.dangerTint,
-        ));
+        kpis.add(
+          PdfKpiItem(
+            label: 'Avg Attendance',
+            value: '${avgRate.toStringAsFixed(1)}%',
+            valueColor: PdfReportService.dangerText,
+            backgroundColor: PdfReportService.dangerTint,
+          ),
+        );
+        kpis.add(
+          PdfKpiItem(
+            label: 'Defaulters (<75%)',
+            value: '${defaulterIndices.length}',
+            valueColor: PdfReportService.dangerText,
+            backgroundColor: PdfReportService.dangerTint,
+          ),
+        );
         break;
 
       case LiveOverviewMetricType.pendingTestResults:
@@ -442,10 +561,13 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
             r.test.testDate,
           ]);
         }
-        kpis.add(PdfKpiItem(
-          label: 'Report Date',
-          value: DateFormat('dd MMM yyyy').format(widget.snapshot.generatedAt),
-        ));
+        kpis.add(
+          PdfKpiItem(
+            label: 'Report Date',
+            value: DateFormat('dd MMM yyyy')
+                .format(widget.snapshot.generatedAt),
+          ),
+        );
         break;
     }
 
@@ -457,8 +579,9 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
         kpis: kpis,
         headers: headers,
         rows: tableRows,
-        defaulterRowIndices:
-            defaulterIndices.isNotEmpty ? defaulterIndices : null,
+        defaulterRowIndices: defaulterIndices.isNotEmpty
+            ? defaulterIndices
+            : null,
         rightAlignedColumns: rightAlignedCols,
         statusColumnIndex: statusColIndex,
         generatedAt: now,
@@ -481,6 +604,21 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     LeaveCardRow row,
     LeaveStatus decision,
   ) async {
+    if (!_canApproveLeave(row)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'You are not authorized to update this leave request.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     LeaveStore? leaveStore;
     try {
       leaveStore = Provider.of<LeaveStore>(context, listen: false);
@@ -491,7 +629,11 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
 
     setState(() => _processingLeaveIds.add(row.request.id));
     try {
-      await leaveStore.updateStatus(row.request.id, decision);
+      await leaveStore.updateStatus(
+        row.request.id,
+        decision,
+        departmentId: row.departmentId,
+      );
       if (!mounted) return;
       setState(() => _resolvedLeaveIds.add(row.request.id));
       ScaffoldMessenger.of(context).showSnackBar(
@@ -499,8 +641,9 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           content: Text(
             '${row.request.requesterName}\'s request ${decision == LeaveStatus.approved ? "approved" : "rejected"}.',
           ),
-          backgroundColor:
-              decision == LeaveStatus.approved ? Colors.green : Colors.red,
+          backgroundColor: decision == LeaveStatus.approved
+              ? Colors.green
+              : Colors.red,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -528,12 +671,13 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     final accent = widget.metricType.accentColor(colorScheme);
     final departments = _loadDepartments();
     final rows = _filteredItems();
-    final dateSubtitle =
-        DateFormat('EEEE, d MMMM yyyy').format(widget.snapshot.generatedAt);
+    final dateSubtitle = DateFormat('EEEE, d MMMM yyyy')
+        .format(widget.snapshot.generatedAt);
 
-    final validDeptSelection = departments.any((d) => d.id == _selectedDepartmentId)
+    final validDeptSelection =
+        departments.any((d) => d.id == _selectedDepartmentId)
         ? _selectedDepartmentId
-        : null;
+        : (_scope.isInstituteWide ? null : departments.firstOrNull?.id);
 
     return Column(
       children: [
@@ -662,15 +806,25 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                ),
-                hint: const Text('All Departments'),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('All Departments', overflow: TextOverflow.ellipsis),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
                   ),
+                ),
+                hint: Text(
+                  _scope.isInstituteWide
+                      ? 'All Departments'
+                      : 'Assigned Department',
+                ),
+                items: [
+                  if (_scope.isInstituteWide)
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'All Departments',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ...departments.map(
                     (d) => DropdownMenuItem<String?>(
                       value: d.id,
@@ -727,8 +881,13 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     ColorScheme colorScheme,
     Color accent,
   ) {
+    final departments = _loadDepartments();
+    final defaultDeptId = _scope.isInstituteWide
+        ? null
+        : departments.firstOrNull?.id;
     final hasActiveFilter =
-        _searchQuery.trim().isNotEmpty || _selectedDepartmentId != null;
+        _searchQuery.trim().isNotEmpty ||
+        _selectedDepartmentId != defaultDeptId;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -760,7 +919,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                   _searchController.clear();
                   setState(() {
                     _searchQuery = '';
-                    _selectedDepartmentId = null;
+                    _selectedDepartmentId = defaultDeptId;
                   });
                 },
                 icon: const Icon(Icons.clear_all_rounded, size: 18),
@@ -836,7 +995,8 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     ColorScheme colorScheme,
     Color accent,
   ) {
-    final badgeText = row.status == AttendanceStatus.late && row.minutesLate != null
+    final badgeText =
+        row.status == AttendanceStatus.late && row.minutesLate != null
         ? '${row.minutesLate}m late'
         : row.status.label;
 
@@ -896,8 +1056,9 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     ColorScheme colorScheme,
     Color accent,
   ) {
-    final isPending = widget.metricType == LiveOverviewMetricType.pendingLeaveRequests;
-    final canApprove = _canWrite(PermissionCodes.leaveApprove);
+    final isPending =
+        widget.metricType == LiveOverviewMetricType.pendingLeaveRequests;
+    final canApprove = _canApproveLeave(row);
     final isBusy = _processingLeaveIds.contains(row.request.id);
 
     return _cardContainer(
@@ -927,16 +1088,17 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           ),
           if (row.request.reason.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              row.request.reason,
-              style: theme.textTheme.bodySmall,
-            ),
+            Text(row.request.reason, style: theme.textTheme.bodySmall),
           ],
           if (row.hasAttachment) ...[
             const SizedBox(height: 6),
             Row(
               children: [
-                Icon(Icons.attach_file_rounded, size: 14, color: colorScheme.primary),
+                Icon(
+                  Icons.attach_file_rounded,
+                  size: 14,
+                  color: colorScheme.primary,
+                ),
                 const SizedBox(width: 4),
                 Text(
                   'Attachment available',
@@ -990,7 +1152,12 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     ColorScheme colorScheme,
     Color accent,
   ) {
-    final canMark = _canWrite(PermissionCodes.attendanceMark);
+    final canMark =
+        _scope.allowsSlot(row.slot, departmentId: row.departmentId) &&
+        _canWrite(
+          PermissionCodes.attendanceMark,
+          departmentId: row.departmentId,
+        );
     final isUnmarkedCard =
         widget.metricType == LiveOverviewMetricType.unmarkedSlots;
     final isAbsentFacultyCard =
@@ -1016,7 +1183,9 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
               ),
               _statusChip(
                 row.isMarked ? 'Marked' : 'Unmarked',
-                row.isMarked ? const Color(0xFF22C55E) : const Color(0xFFF97316),
+                row.isMarked
+                    ? const Color(0xFF22C55E)
+                    : const Color(0xFFF97316),
                 theme,
               ),
             ],
@@ -1039,12 +1208,17 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
           Text(
             'Faculty: ${row.teacherName}${row.slot.roomName.isNotEmpty ? " | Room: ${row.slot.roomName}" : ""}',
             style: theme.textTheme.bodySmall?.copyWith(
-              color: isAbsentFacultyCard ? accent : colorScheme.onSurfaceVariant,
-              fontWeight:
-                  isAbsentFacultyCard ? FontWeight.w600 : FontWeight.normal,
+              color: isAbsentFacultyCard
+                  ? accent
+                  : colorScheme.onSurfaceVariant,
+              fontWeight: isAbsentFacultyCard
+                  ? FontWeight.w600
+                  : FontWeight.normal,
             ),
           ),
-          if (isUnmarkedCard && canMark && widget.onNavigateToAttendance != null) ...[
+          if (isUnmarkedCard &&
+              canMark &&
+              widget.onNavigateToAttendance != null) ...[
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
@@ -1135,7 +1309,18 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
     ColorScheme colorScheme,
     Color accent,
   ) {
-    final canEnter = _canWrite(PermissionCodes.testManage);
+    final hasOwnerOrDeptAccess =
+        _scope.isInstituteWide ||
+        (_scope.isDepartmentScoped &&
+            row.departmentId != null &&
+            row.departmentId!.isNotEmpty &&
+            _scope.departmentIds.contains(row.departmentId)) ||
+        (_scope.isRegularTeacher &&
+            _scope.teacherId != null &&
+            row.test.teacherId == _scope.teacherId);
+    final canEnter =
+        hasOwnerOrDeptAccess &&
+        _canWrite(PermissionCodes.testManage, departmentId: row.departmentId);
     return _cardContainer(
       colorScheme: colorScheme,
       child: Column(

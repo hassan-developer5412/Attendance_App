@@ -197,17 +197,113 @@ class TestNoticeFormatter {
   }
 }
 
-/// Resolves role-based subject & teacher context for test scheduling.
+/// Resolves role-based subject, class, department, and teacher context for
+/// test scheduling and management.
 class _TestSchedulingContext {
   const _TestSchedulingContext({
-    required this.isInstituteWideOrHod,
+    required this.isInstituteWide,
+    required this.isHodOrDeptScoped,
+    required this.allowedDepartmentIds,
     required this.currentTeacher,
     required this.allowedSubjects,
+    required this.allowedClasses,
   });
 
-  final bool isInstituteWideOrHod;
+  final bool isInstituteWide;
+  final bool isHodOrDeptScoped;
+  final Set<String> allowedDepartmentIds;
   final Teacher? currentTeacher;
   final List<Subject> allowedSubjects;
+  final List<SchoolClass> allowedClasses;
+
+  bool get canAssignOtherTeacher => isInstituteWide || isHodOrDeptScoped;
+
+  bool canViewTest(
+    ScheduledTest test, {
+    required InstituteStore instituteStore,
+  }) {
+    if (isInstituteWide) {
+      return true;
+    }
+
+    final schoolClass = instituteStore.classById(test.classId);
+    final subject = instituteStore.subjectById(test.subjectId);
+    final deptId = schoolClass?.departmentId ?? subject?.departmentId;
+
+    if (isHodOrDeptScoped) {
+      if (currentTeacher != null && test.teacherId == currentTeacher!.id) {
+        return true;
+      }
+      if (allowedClasses.isEmpty) {
+        return false;
+      }
+      if (deptId != null &&
+          deptId.isNotEmpty &&
+          allowedDepartmentIds.contains(deptId)) {
+        return true;
+      }
+      return false;
+    }
+
+    if (currentTeacher != null) {
+      if (test.teacherId == currentTeacher!.id) return true;
+      if (allowedSubjects.any((s) => s.id == test.subjectId)) return true;
+    }
+    return false;
+  }
+
+  bool canManageTest(
+    ScheduledTest test, {
+    required InstituteStore instituteStore,
+  }) {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return false;
+    }
+
+    if (!PermissionService.instance.hasPermission(
+      PermissionCodes.testManage,
+      userId: uid,
+    )) {
+      return false;
+    }
+
+    if (isInstituteWide) {
+      return true;
+    }
+
+    final schoolClass = instituteStore.classById(test.classId);
+    final subject = instituteStore.subjectById(test.subjectId);
+    final deptId = schoolClass?.departmentId ?? subject?.departmentId;
+
+    if (isHodOrDeptScoped) {
+      final classDept = schoolClass?.departmentId;
+      final subjectDept = subject?.departmentId;
+      final classAllowed = classDept == null ||
+          classDept.isEmpty ||
+          allowedDepartmentIds.contains(classDept);
+      final subjectAllowed = subjectDept == null ||
+          subjectDept.isEmpty ||
+          allowedDepartmentIds.contains(subjectDept);
+      if (deptId != null &&
+          deptId.isNotEmpty &&
+          classAllowed &&
+          subjectAllowed &&
+          PermissionService.instance.hasPermission(
+            PermissionCodes.testManage,
+            userId: uid,
+            departmentId: deptId,
+          )) {
+        return true;
+      }
+    }
+
+    if (currentTeacher != null && test.teacherId == currentTeacher!.id) {
+      return true;
+    }
+
+    return false;
+  }
 
   static _TestSchedulingContext resolve({
     required AuthStore? authStore,
@@ -216,60 +312,146 @@ class _TestSchedulingContext {
     required TimetableStore? timetableStore,
   }) {
     final currentUser = authStore?.currentUser;
-    final roles = rbacStore?.currentUserRoles ?? const <Role>[];
+    final uid = currentUser?.id ?? PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return const _TestSchedulingContext(
+        isInstituteWide: false,
+        isHodOrDeptScoped: false,
+        allowedDepartmentIds: <String>{},
+        currentTeacher: null,
+        allowedSubjects: <Subject>[],
+        allowedClasses: <SchoolClass>[],
+      );
+    }
 
-    final isAdminOrHod = roles.any(
-          (r) => Role.isCodeInstituteWide(r.code) || r.code == 'hod',
-        ) ||
-        (roles.isEmpty &&
-            (currentUser?.role == UserRole.admin ||
-                currentUser?.role == UserRole.hod));
+    final roles = (rbacStore != null && rbacStore.currentUserRoles.isNotEmpty)
+        ? rbacStore.currentUserRoles
+        : PermissionService.instance
+            .roleIdsForUser(uid)
+            .map((id) =>
+                PermissionService.instance.roleById(id) ??
+                PermissionService.instance.roleByCode(id))
+            .whereType<Role>()
+            .where((r) => !r.isDeleted)
+            .toList();
+
+    final isInstituteWide = PermissionService.instance.isSuperAdmin(userId: uid) ||
+        roles.any((r) => r.isInstituteWide);
+    final isHodOrDeptScoped = !isInstituteWide &&
+        roles.any((r) => r.code == 'hod' || r.isCustom);
+
+    final deptIds = (rbacStore != null &&
+            rbacStore.currentUserDepartmentIds.isNotEmpty)
+        ? rbacStore.currentUserDepartmentIds.toSet()
+        : PermissionService.instance.departmentIdsForUser(uid).toSet();
 
     Teacher? currentTeacher;
-    if (currentUser != null) {
-      for (final t in instituteStore.teachers) {
-        if (!t.isDeleted && t.isActive && t.userId == currentUser.id) {
-          currentTeacher = t;
-          break;
-        }
+    for (final t in instituteStore.teachers) {
+      if (!t.isDeleted && t.isActive && t.userId == uid) {
+        currentTeacher = t;
+        break;
       }
     }
 
-    final allSubjects = instituteStore.subjects
-        .where((s) => !s.isDeleted)
-        .toList();
+    final allSubjects =
+        instituteStore.subjects.where((s) => !s.isDeleted).toList();
+    final allClasses =
+        instituteStore.classes.where((c) => !c.isDeleted).toList();
 
-    if (isAdminOrHod) {
+    if (isInstituteWide) {
       return _TestSchedulingContext(
-        isInstituteWideOrHod: true,
+        isInstituteWide: true,
+        isHodOrDeptScoped: false,
+        allowedDepartmentIds: deptIds,
         currentTeacher: currentTeacher,
         allowedSubjects: allSubjects,
+        allowedClasses: allClasses,
+      );
+    }
+
+    final teacherId = currentTeacher?.id;
+    final timetableSubjectIds = <String>{
+      if (teacherId != null && timetableStore != null)
+        for (final slot in timetableStore.slots)
+          if (!slot.isDeleted && slot.teacherId == teacherId) slot.subjectId,
+    };
+    final timetableClassIds = <String>{
+      if (teacherId != null && timetableStore != null)
+        for (final slot in timetableStore.slots)
+          if (!slot.isDeleted && slot.teacherId == teacherId) slot.classId,
+    };
+
+    if (isHodOrDeptScoped) {
+      final deptClasses = deptIds.isEmpty
+          ? <SchoolClass>[]
+          : allClasses
+              .where((c) =>
+                  c.departmentId != null && deptIds.contains(c.departmentId))
+              .toList();
+      final deptSubjects = deptIds.isEmpty
+          ? <Subject>[]
+          : allSubjects
+              .where((s) =>
+                  s.departmentId != null && deptIds.contains(s.departmentId))
+              .toList();
+
+      final allowedSubjectIds = <String>{
+        for (final s in deptSubjects) s.id,
+        if (teacherId != null)
+          for (final s in allSubjects)
+            if (s.teacherId == teacherId || timetableSubjectIds.contains(s.id))
+              s.id,
+      };
+      final allowedSubjects =
+          allSubjects.where((s) => allowedSubjectIds.contains(s.id)).toList();
+
+      final allowedClassIds = <String>{
+        for (final c in deptClasses) c.id,
+        if (teacherId != null) ...timetableClassIds,
+        if (teacherId != null)
+          for (final s in allSubjects)
+            if (s.teacherId == teacherId && s.classId.isNotEmpty) s.classId,
+      };
+      final allowedClasses =
+          allClasses.where((c) => allowedClassIds.contains(c.id)).toList();
+
+      return _TestSchedulingContext(
+        isInstituteWide: false,
+        isHodOrDeptScoped: true,
+        allowedDepartmentIds: deptIds,
+        currentTeacher: currentTeacher,
+        allowedSubjects: allowedSubjects,
+        allowedClasses: allowedClasses,
       );
     }
 
     if (currentTeacher == null) {
       return const _TestSchedulingContext(
-        isInstituteWideOrHod: false,
+        isInstituteWide: false,
+        isHodOrDeptScoped: false,
+        allowedDepartmentIds: <String>{},
         currentTeacher: null,
         allowedSubjects: <Subject>[],
+        allowedClasses: <SchoolClass>[],
       );
     }
-
-    final teacherId = currentTeacher.id;
-    final timetableSubjectIds = <String>{
-      if (timetableStore != null)
-        for (final slot in timetableStore.slots)
-          if (!slot.isDeleted && slot.teacherId == teacherId) slot.subjectId,
-    };
 
     final teacherSubjects = allSubjects.where((s) {
       return s.teacherId == teacherId || timetableSubjectIds.contains(s.id);
     }).toList();
+    final teacherClasses = allClasses
+        .where((c) =>
+            teacherSubjects.any((s) => s.classId == c.id) ||
+            timetableClassIds.contains(c.id))
+        .toList();
 
     return _TestSchedulingContext(
-      isInstituteWideOrHod: false,
+      isInstituteWide: false,
+      isHodOrDeptScoped: false,
+      allowedDepartmentIds: deptIds,
       currentTeacher: currentTeacher,
       allowedSubjects: teacherSubjects,
+      allowedClasses: teacherClasses,
     );
   }
 }
@@ -301,7 +483,35 @@ Future<bool> showScheduledTestFormDialog(
 /// verification, inline syllabus topic creation, and automatic Notice publishing
 /// for Student and Parent portals.
 class TestsManagementPage extends StatefulWidget {
-  const TestsManagementPage({super.key});
+  const TestsManagementPage({
+    super.key,
+    this.initialTestToEnterResults,
+    this.onInitialTestConsumed,
+  });
+
+  final ScheduledTestWithTopics? initialTestToEnterResults;
+  final VoidCallback? onInitialTestConsumed;
+
+  /// Resolves the teacher id to attribute a scheduled test to.
+  /// Fails closed (`null`) when an unlinked non-manager teacher attempts to
+  /// schedule a test, and never falls back to `activeTeachers.first.id`.
+  @visibleForTesting
+  static String? resolveTeacherId({
+    required Teacher? currentTeacher,
+    required bool canAssignOtherTeacher,
+    required Subject subject,
+    required String classId,
+    required InstituteStore instituteStore,
+    required TimetableStore? timetableStore,
+  }) =>
+      _ScheduledTestFormDialogState._resolveTeacherId(
+        currentTeacher: currentTeacher,
+        canAssignOtherTeacher: canAssignOtherTeacher,
+        subject: subject,
+        classId: classId,
+        instituteStore: instituteStore,
+        timetableStore: timetableStore,
+      );
 
   @override
   State<TestsManagementPage> createState() => _TestsManagementPageState();
@@ -315,6 +525,7 @@ class _TestsManagementPageState extends State<TestsManagementPage>
   String? _filterSubjectId;
   TestType? _filterType;
   bool _isRefreshing = false;
+  bool _handledInitialTest = false;
 
   @override
   void initState() {
@@ -346,6 +557,14 @@ class _TestsManagementPageState extends State<TestsManagementPage>
         if (timetableStore != null && timetableStore.slots.isEmpty)
           timetableStore.init(),
       ]);
+      if (mounted &&
+          !_handledInitialTest &&
+          widget.initialTestToEnterResults != null) {
+        _handledInitialTest = true;
+        final target = widget.initialTestToEnterResults!;
+        widget.onInitialTestConsumed?.call();
+        await _openResultsEntry(target);
+      }
     } catch (e) {
       debugPrint('TestsManagementPage._refreshData error: $e');
     } finally {
@@ -783,8 +1002,44 @@ class _TestsManagementPageState extends State<TestsManagementPage>
     );
   }
 
-  /// Navigates to [TestResultsEntryPage] for the selected [ScheduledTestWithTopics].
+  /// Navigates to [TestResultsEntryPage] for the selected [ScheduledTestWithTopics]
+  /// only when the current user passes department and ownership checks.
   Future<void> _openResultsEntry(ScheduledTestWithTopics item) async {
+    final instituteStore = context.read<InstituteStore>();
+    final rbacStore = context.read<RBACStore>();
+    AuthStore? authStore;
+    try {
+      authStore = Provider.of<AuthStore>(context, listen: false);
+    } catch (_) {}
+    TimetableStore? timetableStore;
+    try {
+      timetableStore = Provider.of<TimetableStore>(context, listen: false);
+    } catch (_) {}
+
+    final schedulingContext = _TestSchedulingContext.resolve(
+      authStore: authStore,
+      rbacStore: rbacStore,
+      instituteStore: instituteStore,
+      timetableStore: timetableStore,
+    );
+    if (!schedulingContext.canManageTest(
+      item.test,
+      instituteStore: instituteStore,
+    )) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'You do not have permission to enter results for this test.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => TestResultsEntryPage(test: item),
@@ -821,26 +1076,12 @@ class _TestsManagementPageState extends State<TestsManagementPage>
         SyncService.instance.syncState == SyncState.offline ||
         !SyncService.instance.isAuthenticated;
 
-    // Filter visible tests based on role + active filter bar.
-    final allowedSubjectIds =
-        schedulingContext.allowedSubjects.map((s) => s.id).toSet();
-    final accessibleClassIds =
-        instituteStore.classes.map((c) => c.id).toSet();
-
+    // Filter visible tests based on role, department scope, ownership, + filter bar.
     final visibleTests = testStore.testsWithTopics.where((item) {
       final t = item.test;
       if (t.isDeleted) return false;
 
-      if (!schedulingContext.isInstituteWideOrHod) {
-        final isOwnTeacher = schedulingContext.currentTeacher != null &&
-            t.teacherId == schedulingContext.currentTeacher!.id;
-        final isAssignedSubject = allowedSubjectIds.contains(t.subjectId);
-        if (!isOwnTeacher && !isAssignedSubject) {
-          return false;
-        }
-      } else if (accessibleClassIds.isNotEmpty &&
-          !accessibleClassIds.contains(t.classId) &&
-          !allowedSubjectIds.contains(t.subjectId)) {
+      if (!schedulingContext.canViewTest(t, instituteStore: instituteStore)) {
         return false;
       }
 
@@ -889,20 +1130,7 @@ class _TestsManagementPageState extends State<TestsManagementPage>
             .toList();
 
     // Classes shown in the Class filter dropdown.
-    final filterClasses = schedulingContext.isInstituteWideOrHod
-        ? instituteStore.classes.where((c) => !c.isDeleted).toList()
-        : instituteStore.classes
-            .where((c) =>
-                !c.isDeleted &&
-                (schedulingContext.allowedSubjects
-                        .any((s) => s.classId == c.id) ||
-                    (timetableStore?.slots.any((slot) =>
-                            !slot.isDeleted &&
-                            slot.teacherId ==
-                                schedulingContext.currentTeacher?.id &&
-                            slot.classId == c.id) ??
-                        false)))
-            .toList();
+    final filterClasses = schedulingContext.allowedClasses;
 
     final effectiveFilterClassId =
         filterClasses.any((c) => c.id == _filterClassId) ? _filterClassId : null;
@@ -1244,7 +1472,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                 _buildTestsList(
                   items: upcomingTests,
                   isUpcoming: true,
-                  canManage: canManageTests,
+                  schedulingContext: schedulingContext,
+                  canCreateTests: canManageTests,
                   instituteStore: instituteStore,
                   syllabusStore: syllabusStore,
                   testStore: testStore,
@@ -1257,7 +1486,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
                 _buildTestsList(
                   items: pastTests,
                   isUpcoming: false,
-                  canManage: canManageTests,
+                  schedulingContext: schedulingContext,
+                  canCreateTests: canManageTests,
                   instituteStore: instituteStore,
                   syllabusStore: syllabusStore,
                   testStore: testStore,
@@ -1277,7 +1507,8 @@ class _TestsManagementPageState extends State<TestsManagementPage>
   Widget _buildTestsList({
     required List<ScheduledTestWithTopics> items,
     required bool isUpcoming,
-    required bool canManage,
+    required _TestSchedulingContext schedulingContext,
+    required bool canCreateTests,
     required InstituteStore instituteStore,
     required SyllabusStore syllabusStore,
     required ScheduledTestStore testStore,
@@ -1331,10 +1562,14 @@ class _TestsManagementPageState extends State<TestsManagementPage>
         separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
           final item = items[index];
+          final canManageThisTest = schedulingContext.canManageTest(
+            item.test,
+            instituteStore: instituteStore,
+          );
           return _ScheduledTestCard(
             item: item,
             isUpcoming: isUpcoming,
-            canManage: canManage,
+            canManage: canManageThisTest,
             instituteStore: instituteStore,
             syllabusStore: syllabusStore,
             testStore: testStore,
@@ -1957,9 +2192,9 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
     required TimetableStore? timetableStore,
     required Teacher? currentTeacher,
     required bool isAdminOrHod,
+    required List<SchoolClass> allowedClasses,
   }) {
-    final allClasses =
-        instituteStore.classes.where((c) => !c.isDeleted).toList();
+    final allClasses = allowedClasses;
     if (subject == null) return allClasses;
 
     final currentSessionId = instituteStore.currentAcademicSession?.id;
@@ -1986,19 +2221,19 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
         .toList();
 
     if (candidates.isEmpty) {
-      candidates = instituteStore
-          .classesForContext(
-            departmentId: subject.departmentId,
-            academicSessionId: subject.academicSessionId ?? currentSessionId,
-          )
-          .where((c) => !c.isDeleted)
+      candidates = allClasses
+          .where((c) =>
+              (subject.departmentId == null ||
+                  c.departmentId == subject.departmentId) &&
+              ((subject.academicSessionId ?? currentSessionId) == null ||
+                  c.academicSessionId ==
+                      (subject.academicSessionId ?? currentSessionId)))
           .toList();
     }
 
     if (candidates.isEmpty && subject.departmentId != null) {
-      candidates = instituteStore
-          .classesForDepartment(subject.departmentId)
-          .where((c) => !c.isDeleted)
+      candidates = allClasses
+          .where((c) => c.departmentId == subject.departmentId)
           .toList();
     }
 
@@ -2063,6 +2298,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
     required TimetableStore? timetableStore,
     required Teacher? currentTeacher,
     required bool isAdminOrHod,
+    required List<SchoolClass> allowedClasses,
   }) {
     setState(() {
       _selectedSubjectId = subjectId;
@@ -2079,6 +2315,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
         timetableStore: timetableStore,
         currentTeacher: currentTeacher,
         isAdminOrHod: isAdminOrHod,
+        allowedClasses: allowedClasses,
       );
 
       if (_selectedClassId == null ||
@@ -2185,17 +2422,21 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
     }
   }
 
-  String? _resolveTeacherId({
+  static String? _resolveTeacherId({
     required Teacher? currentTeacher,
+    required bool canAssignOtherTeacher,
     required Subject subject,
     required String classId,
     required InstituteStore instituteStore,
     required TimetableStore? timetableStore,
   }) {
     if (currentTeacher != null) return currentTeacher.id;
+    if (!canAssignOtherTeacher) return null;
+
     if (subject.teacherId != null &&
         subject.teacherId!.isNotEmpty &&
-        instituteStore.teachers.any((t) => t.id == subject.teacherId)) {
+        instituteStore.teachers
+            .any((t) => !t.isDeleted && t.id == subject.teacherId)) {
       return subject.teacherId;
     }
     if (timetableStore != null) {
@@ -2206,14 +2447,6 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
           return slot.teacherId;
         }
       }
-    }
-    final activeTeachers =
-        instituteStore.teachers.where((t) => t.isActive && !t.isDeleted);
-    if (activeTeachers.isNotEmpty) {
-      return activeTeachers.first.id;
-    }
-    if (instituteStore.teachers.isNotEmpty) {
-      return instituteStore.teachers.first.id;
     }
     return null;
   }
@@ -2238,8 +2471,20 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
     final classId = _selectedClassId;
     if (subject == null || classId == null) return;
 
+    if (_isEditMode &&
+        !schedulingContext.canManageTest(
+          widget.existing!.test,
+          instituteStore: instituteStore,
+        )) {
+      setState(() {
+        _submitError = 'You do not have permission to edit this test.';
+      });
+      return;
+    }
+
     final teacherId = _resolveTeacherId(
       currentTeacher: schedulingContext.currentTeacher,
+      canAssignOtherTeacher: schedulingContext.canAssignOtherTeacher,
       subject: subject,
       classId: classId,
       instituteStore: instituteStore,
@@ -2247,8 +2492,9 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
     );
     if (teacherId == null) {
       setState(() {
-        _submitError =
-            'No teacher record is available in the institute directory to assign to this test.';
+        _submitError = schedulingContext.canAssignOtherTeacher
+            ? 'No assigned teacher was found for this subject/class to attribute the test.'
+            : 'Your account is not linked to an active teacher profile. Please contact an administrator.';
       });
       return;
     }
@@ -2436,9 +2682,8 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
       timetableStore: timetableStore,
     );
 
-    final isAdminOrHod = schedulingContext.isInstituteWideOrHod;
-    final adminClasses =
-        instituteStore.classes.where((c) => !c.isDeleted).toList();
+    final isAdminOrHod = schedulingContext.canAssignOtherTeacher;
+    final adminClasses = schedulingContext.allowedClasses;
     final effectiveAdminClassFilter =
         isAdminOrHod &&
                 _adminClassFilterId != null &&
@@ -2472,6 +2717,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
       timetableStore: timetableStore,
       currentTeacher: schedulingContext.currentTeacher,
       isAdminOrHod: isAdminOrHod,
+      allowedClasses: schedulingContext.allowedClasses,
     );
     final effectiveClassId = validClasses.any((c) => c.id == _selectedClassId)
         ? _selectedClassId
@@ -2643,6 +2889,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                             timetableStore: timetableStore,
                             currentTeacher: schedulingContext.currentTeacher,
                             isAdminOrHod: isAdminOrHod,
+                            allowedClasses: schedulingContext.allowedClasses,
                           ),
                 ),
                 const SizedBox(height: 12),

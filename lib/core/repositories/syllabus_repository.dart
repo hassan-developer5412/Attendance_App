@@ -1,6 +1,7 @@
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/errors/offline_write_exception.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/subject_outline_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -13,12 +14,144 @@ class SyllabusRepository {
 
   final DatabaseHelper _dbHelper;
 
-  void _requireSyllabusManage() {
-    if (!PermissionService.instance.hasPermission(
-          PermissionCodes.syllabusManage,
-        )) {
-      throw PermissionDeniedException(PermissionCodes.syllabusManage);
+  Future<void> _requireSyllabusManage({
+    String? subjectId,
+    String? chapterId,
+    String? topicId,
+  }) async {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      throw PermissionDeniedException(
+        PermissionCodes.syllabusManage,
+        userId: uid,
+      );
     }
+
+    PermissionService.instance.requirePermission(
+      PermissionCodes.syllabusManage,
+      userId: uid,
+    );
+
+    final db = await _dbHelper.database;
+
+    String? resolvedSubjectId = subjectId;
+    if (resolvedSubjectId == null && chapterId != null) {
+      final rows = await db.query(
+        'subject_chapters',
+        columns: ['subject_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [chapterId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        resolvedSubjectId = rows.first['subject_id'] as String?;
+      }
+    }
+    if (resolvedSubjectId == null && topicId != null) {
+      final rows = await db.query(
+        'subject_topics',
+        columns: ['subject_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [topicId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        resolvedSubjectId = rows.first['subject_id'] as String?;
+      }
+    }
+
+    String? departmentId;
+    String? subjectTeacherId;
+    if (resolvedSubjectId != null && resolvedSubjectId.isNotEmpty) {
+      final subjectRows = await db.query(
+        'subjects',
+        columns: ['department_id', 'teacher_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [resolvedSubjectId],
+        limit: 1,
+      );
+      if (subjectRows.isNotEmpty) {
+        final dept = subjectRows.first['department_id'] as String?;
+        if (dept != null && dept.isNotEmpty) departmentId = dept;
+        subjectTeacherId = subjectRows.first['teacher_id'] as String?;
+      }
+    }
+
+    PermissionService.instance.requirePermission(
+      PermissionCodes.syllabusManage,
+      userId: uid,
+      departmentId: departmentId,
+    );
+
+    final roleIds = PermissionService.instance.roleIdsForUser(uid);
+    final roles = roleIds
+        .map((id) =>
+            PermissionService.instance.roleById(id) ??
+            PermissionService.instance.roleByCode(id))
+        .whereType<Role>()
+        .where((r) => !r.isDeleted)
+        .toList();
+
+    // Super admin or institute-wide roles holding syllabus.manage explicitly.
+    if (PermissionService.instance.isSuperAdmin(userId: uid) ||
+        roles.any((r) => r.isInstituteWide)) {
+      return;
+    }
+
+    // HOD / department-scoped roles: strictly within assigned department(s).
+    final isDeptScoped = roles.any((r) => r.code == 'hod' || r.isCustom);
+    if (isDeptScoped && departmentId != null && departmentId.isNotEmpty) {
+      final userDepts = PermissionService.instance.departmentIdsForUser(uid);
+      if (userDepts.contains(departmentId)) {
+        return;
+      }
+    }
+
+    // Assigned teacher: subjects.teacher_id or timetable_slots (teacher_id +
+    // subject_id), matching subject_outline_page.dart.
+    if (resolvedSubjectId == null || resolvedSubjectId.isEmpty) {
+      throw PermissionDeniedException(
+        PermissionCodes.syllabusManage,
+        userId: uid,
+        departmentId: departmentId,
+      );
+    }
+
+    final teacherRows = await db.query(
+      'teachers',
+      columns: ['id'],
+      where: 'user_id = ? AND is_deleted = 0',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    if (teacherRows.isEmpty) {
+      throw PermissionDeniedException(
+        PermissionCodes.syllabusManage,
+        userId: uid,
+        departmentId: departmentId,
+      );
+    }
+    final currentTeacherId = teacherRows.first['id'] as String;
+    if (subjectTeacherId == currentTeacherId) {
+      return;
+    }
+
+    final slotRows = await db.query(
+      'timetable_slots',
+      columns: ['id'],
+      where: 'teacher_id = ? AND subject_id = ? AND is_deleted = 0',
+      whereArgs: [currentTeacherId, resolvedSubjectId],
+      limit: 1,
+    );
+    if (slotRows.isNotEmpty) {
+      return;
+    }
+
+    throw PermissionDeniedException(
+      PermissionCodes.syllabusManage,
+      userId: uid,
+      departmentId: departmentId,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -60,7 +193,7 @@ class SyllabusRepository {
 
   Future<SubjectChapter> insertChapter(SubjectChapter chapter) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(subjectId: chapter.subjectId);
     final db = await _dbHelper.database;
     await db.insert('subject_chapters', chapter.toMap());
     SyncService.instance.schedulePush(
@@ -73,7 +206,8 @@ class SyllabusRepository {
 
   Future<void> updateChapter(SubjectChapter chapter) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(chapterId: chapter.id);
+    await _requireSyllabusManage(subjectId: chapter.subjectId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
     final updated = chapter.copyWith(
@@ -96,7 +230,7 @@ class SyllabusRepository {
 
   Future<void> softDeleteChapter(String id) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(chapterId: id);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     late final List<String> childTopicIds;
@@ -273,7 +407,8 @@ class SyllabusRepository {
 
   Future<SubjectTopic> insertTopic(SubjectTopic topic) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(subjectId: topic.subjectId);
+    await _requireSyllabusManage(chapterId: topic.chapterId);
     final db = await _dbHelper.database;
     await db.insert('subject_topics', topic.toMap());
     SyncService.instance.schedulePush(
@@ -286,7 +421,8 @@ class SyllabusRepository {
 
   Future<void> updateTopic(SubjectTopic topic) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(topicId: topic.id);
+    await _requireSyllabusManage(subjectId: topic.subjectId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
     final updated = topic.copyWith(
@@ -309,7 +445,7 @@ class SyllabusRepository {
 
   Future<void> softDeleteTopic(String id) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(topicId: id);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
@@ -332,7 +468,7 @@ class SyllabusRepository {
 
   Future<void> setTopicCovered(String topicId, bool covered) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireSyllabusManage();
+    await _requireSyllabusManage(topicId: topicId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
     await db.update(

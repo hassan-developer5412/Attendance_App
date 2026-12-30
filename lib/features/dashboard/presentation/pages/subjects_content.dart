@@ -321,6 +321,7 @@ class _SubjectsContentState extends State<SubjectsContent> {
                           final subjectActions = <Widget>[
                             PermissionGuard(
                               permission: PermissionCodes.syllabusView,
+                              departmentId: widget.schoolClass.departmentId,
                               child: IconButton(
                                 tooltip: 'Course Outline',
                                 visualDensity: isMobile

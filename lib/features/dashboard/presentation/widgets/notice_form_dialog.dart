@@ -1,7 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:attendance_app/core/constants/app_constants.dart';
+import 'package:attendance_app/core/models/department.dart';
 import 'package:attendance_app/core/models/notice.dart';
+import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
@@ -65,8 +71,86 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
   String? _targetRole; // null means 'all'
   String? _departmentId;
   bool _isPinned = false;
+  bool _didInitDeptScope = false;
 
   bool get _isEditMode => widget.existing != null;
+
+  T? _maybeRead<T>() {
+    try {
+      return Provider.of<T>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  ({
+    bool canPublishAllDepartments,
+    List<Department> allowedDepartments,
+  }) _resolveNoticeScope() {
+    final instituteStore = _maybeRead<InstituteStore>();
+    final rbacStore = _maybeRead<RBACStore>();
+    final authStore = _maybeRead<AuthStore>();
+    final activeDepartments = instituteStore?.activeDepartments ?? const <Department>[];
+
+    final uid = authStore?.currentUser?.id ?? PermissionService.instance.currentUserId;
+    if (uid == null || uid.isEmpty || PermissionService.instance.isUserSuspended(uid)) {
+      return (canPublishAllDepartments: false, allowedDepartments: const []);
+    }
+
+    final roles = (rbacStore != null && rbacStore.currentUserRoles.isNotEmpty)
+        ? rbacStore.currentUserRoles.where((r) => !r.isDeleted).toList()
+        : PermissionService.instance
+            .roleIdsForUser(uid)
+            .map((id) =>
+                PermissionService.instance.roleById(id) ??
+                PermissionService.instance.roleByCode(id))
+            .whereType<Role>()
+            .where((r) => !r.isDeleted)
+            .toList();
+
+    final hasInstituteWideRole = PermissionService.instance
+            .isSuperAdmin(userId: uid) ||
+        roles.any(
+          (r) => r.isInstituteWide || Role.isCodeInstituteWide(r.code),
+        );
+
+    final hasNoticeManageGlobal = authStore != null
+        ? authStore.hasPermission(PermissionCodes.noticeManage)
+        : PermissionService.instance
+            .hasPermission(PermissionCodes.noticeManage, userId: uid);
+
+    final canPublishAll = hasInstituteWideRole && hasNoticeManageGlobal;
+    if (canPublishAll) {
+      return (
+        canPublishAllDepartments: true,
+        allowedDepartments: activeDepartments,
+      );
+    }
+
+    final assignedDeptIds =
+        (rbacStore != null && rbacStore.currentUserDepartmentIds.isNotEmpty)
+            ? rbacStore.currentUserDepartmentIds.toSet()
+            : PermissionService.instance.departmentIdsForUser(uid).toSet();
+
+    final allowed = activeDepartments.where((d) {
+      if (!assignedDeptIds.contains(d.id)) return false;
+      return authStore != null
+          ? authStore.hasPermission(
+              PermissionCodes.noticeManage,
+              departmentId: d.id,
+            )
+          : PermissionService.instance.hasPermission(
+              PermissionCodes.noticeManage,
+              userId: uid,
+              departmentId: d.id,
+            );
+    }).toList();
+
+    return (
+      canPublishAllDepartments: false,
+      allowedDepartments: allowed,
+    );
+  }
 
   @override
   void initState() {
@@ -84,6 +168,20 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didInitDeptScope) return;
+    _didInitDeptScope = true;
+    final scope = _resolveNoticeScope();
+    if (!scope.canPublishAllDepartments) {
+      final allowedIds = scope.allowedDepartments.map((d) => d.id).toSet();
+      if (_departmentId == null || !allowedIds.contains(_departmentId)) {
+        _departmentId = scope.allowedDepartments.firstOrNull?.id;
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _titleController.dispose();
     _bodyController.dispose();
@@ -94,6 +192,22 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
   void _submit() {
     if (!OnlineActionGuard.ensureOnline(context)) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final scope = _resolveNoticeScope();
+    final allowedIds = scope.allowedDepartments.map((d) => d.id).toSet();
+    if (!scope.canPublishAllDepartments &&
+        (_departmentId == null || !allowedIds.contains(_departmentId))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'You can only publish notices to your assigned department.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
 
     final attachmentUrl = _attachmentController.text.trim();
     Navigator.of(context).pop(
@@ -113,11 +227,21 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    InstituteStore? instituteStore;
-    try {
-      instituteStore = Provider.of<InstituteStore>(context, listen: false);
-    } catch (_) {}
-    final activeDepartments = instituteStore?.activeDepartments ?? const [];
+    final scope = _resolveNoticeScope();
+    final allowedDepartments = scope.allowedDepartments;
+    final canPublishAll = scope.canPublishAllDepartments;
+
+    final allowedIds = allowedDepartments.map((d) => d.id).toSet();
+    final effectiveDeptId = canPublishAll
+        ? ((_departmentId == null || allowedIds.contains(_departmentId))
+            ? _departmentId
+            : null)
+        : (allowedIds.contains(_departmentId)
+            ? _departmentId
+            : allowedDepartments.firstOrNull?.id);
+    if (effectiveDeptId != _departmentId) {
+      _departmentId = effectiveDeptId;
+    }
 
     return AlertDialog(
       insetPadding: AppResponsive.dialogInsetPadding,
@@ -208,25 +332,34 @@ class _NoticeFormDialogState extends State<NoticeFormDialog> {
 
                   // ── Department ─────────────────────────────────────────────
                   AppDropdownButtonFormField<String?>(
-                    initialValue: _departmentId,
+                    key: ValueKey('notice-dept-$effectiveDeptId-${canPublishAll ? "all" : "scoped"}'),
+                    initialValue: effectiveDeptId,
                     isExpanded: true,
                     labelText: 'Department',
                     icon: const Icon(Icons.apartment_rounded),
                     items: [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text(
-                          'All Departments',
-                          overflow: TextOverflow.ellipsis,
+                      if (canPublishAll)
+                        const DropdownMenuItem(
+                          value: null,
+                          child: Text(
+                            'All Departments',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                      ...activeDepartments.map(
+                      ...allowedDepartments.map(
                         (d) => DropdownMenuItem(
                           value: d.id,
                           child: Text(d.name, overflow: TextOverflow.ellipsis),
                         ),
                       ),
                     ],
+                    validator: (val) {
+                      if (!canPublishAll &&
+                          (val == null || !allowedIds.contains(val))) {
+                        return 'Select an assigned department';
+                      }
+                      return null;
+                    },
                     onChanged: (val) => setState(() => _departmentId = val),
                   ),
                   const SizedBox(height: 14),

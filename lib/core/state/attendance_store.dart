@@ -2,15 +2,17 @@ import 'package:flutter/foundation.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/models/attendance_record.dart';
+import 'package:attendance_app/core/models/attendance_read_scope.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
+
 /// Manages attendance records and subject-based attendance sessions backed
 /// by [AttendanceRepository].
 ///
 /// All student/class/subject identifiers are now UUID strings (v6 schema).
 class AttendanceStore extends ChangeNotifier {
   AttendanceStore({AttendanceRepository? repository})
-      : _repository = repository ?? AttendanceRepository();
+    : _repository = repository ?? AttendanceRepository();
 
   final AttendanceRepository _repository;
 
@@ -92,7 +94,9 @@ class AttendanceStore extends ChangeNotifier {
 
     if (existingRecords.isNotEmpty) {
       _isPreviouslySaved = true;
-      final recordMap = {for (final r in existingRecords) r.studentId: r.status};
+      final recordMap = {
+        for (final r in existingRecords) r.studentId: r.status,
+      };
       for (final student in students) {
         _draftStatuses[student.id] =
             recordMap[student.id] ?? AttendanceStatus.present;
@@ -139,7 +143,8 @@ class AttendanceStore extends ChangeNotifier {
     final now = DateTime.now();
     for (final student in students) {
       final status = _draftStatuses[student.id] ?? AttendanceStatus.present;
-      final checkIn = (status == AttendanceStatus.present ||
+      final checkIn =
+          (status == AttendanceStatus.present ||
               status == AttendanceStatus.late)
           ? now
           : null;
@@ -161,8 +166,8 @@ class AttendanceStore extends ChangeNotifier {
   /// Returns the set of `classId`s and `subjectId`s the current user is
   /// allowed to take attendance for. Empty sets mean unrestricted access.
   Future<({Set<String> classIds, Set<String> subjectIds})>
-      getAllowedClassAndSubjectIds() async =>
-          _repository.allowedClassAndSubjectIds();
+  getAllowedClassAndSubjectIds() async =>
+      _repository.allowedClassAndSubjectIds();
 
   // ---------------------------------------------------------------------------
   // Backward-compatible CRUD
@@ -223,72 +228,91 @@ class AttendanceStore extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<int> todayLateCount() => _repository.getTodayLateCount();
-  Future<Map<String, dynamic>> todayOverview() => _repository.getTodayOverview();
-  Future<List<Map<String, int>>> weeklyStats() => _repository.getWeeklyStats();
-  Future<Map<AttendanceStatus, int>> monthlyDistribution() =>
-      _repository.getMonthlyDistribution();
-  Future<List<AttendanceRecord>> recentActivity({int limit = 5}) =>
-      _repository.getRecentActivity(limit: limit);
+  Future<Map<String, dynamic>> todayOverview({AttendanceReadScope? scope}) =>
+      _repository.getTodayOverview(requestedScope: scope);
+  Future<List<Map<String, int>>> weeklyStats({AttendanceReadScope? scope}) =>
+      _repository.getWeeklyStats(requestedScope: scope);
+  Future<Map<AttendanceStatus, int>> monthlyDistribution({
+    AttendanceReadScope? scope,
+  }) => _repository.getMonthlyDistribution(requestedScope: scope);
+  Future<List<AttendanceRecord>> recentActivity({
+    int limit = 5,
+    AttendanceReadScope? scope,
+  }) => _repository.getRecentActivity(limit: limit, requestedScope: scope);
 
   // ---------------------------------------------------------------------------
   // Reports queries
   // ---------------------------------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> monthlyTrend({int months = 6}) async {
-    final trend = await _repository.getMonthlyTrend();
+  Future<List<Map<String, dynamic>>> monthlyTrend({
+    int months = 6,
+    AttendanceReadScope? scope,
+  }) async {
+    final trend = await _repository.getMonthlyTrend(requestedScope: scope);
     if (months >= trend.length) return trend;
     return trend.sublist(trend.length - months);
   }
 
-  Future<List<Map<String, dynamic>>> classComparison() =>
-      _repository.getClassComparison();
+  Future<List<Map<String, dynamic>>> classComparison({
+    AttendanceReadScope? scope,
+  }) => _repository.getClassComparison(requestedScope: scope);
 
-  Future<List<Map<String, dynamic>>> topAttenders({int limit = 5}) =>
-      _repository.getTopAttenders(limit: limit);
+  Future<List<Map<String, dynamic>>> topAttenders({
+    int limit = 5,
+    AttendanceReadScope? scope,
+  }) => _repository.getTopAttenders(limit: limit, requestedScope: scope);
 
   /// Sessions history for a subject.
   Future<List<Map<String, dynamic>>> getSubjectSessionHistory(
-          String subjectId) =>
-      _repository.getSubjectSessionHistory(subjectId);
+    String subjectId,
+  ) => _repository.getSubjectSessionHistory(subjectId);
 
   /// Per-student attendance for a subject.
   Future<List<Map<String, dynamic>>> getSubjectAttendanceByStudent({
     required String subjectId,
     String? classId,
-  }) =>
-      _repository.getSubjectAttendanceByStudent(
-        subjectId: subjectId,
-        classId: classId,
-      );
+  }) => _repository.getSubjectAttendanceByStudent(
+    subjectId: subjectId,
+    classId: classId,
+  );
 
   /// Summary for all subjects in a session or class.
   Future<List<Map<String, dynamic>>> getSubjectAttendanceSummary({
     String? academicSessionId,
     String? classId,
-  }) =>
-      _repository.getSubjectAttendanceSummary(
-        academicSessionId: academicSessionId,
-        classId: classId,
-      );
+  }) => _repository.getSubjectAttendanceSummary(
+    academicSessionId: academicSessionId,
+    classId: classId,
+  );
 
   /// Attendance breakdown across subjects for a student.
   Future<List<Map<String, dynamic>>> getStudentAttendanceBySubject(
-          String studentId) =>
-      _repository.getStudentAttendanceBySubject(studentId);
+    String studentId,
+  ) => _repository.getStudentAttendanceBySubject(studentId);
 
   /// Per-subject attendance analytics for a student including recent trend
   /// (last 5 sessions vs overall average).
-  Future<List<Map<String, dynamic>>> getStudentSubjectAnalytics(String studentId) async {
+  Future<List<Map<String, dynamic>>> getStudentSubjectAnalytics(
+    String studentId,
+  ) async {
     // Base per‑subject analytics from the repository
-    final List<Map<String, dynamic>> base = await _repository.getStudentSubjectAnalytics(studentId);
+    final List<Map<String, dynamic>> base = await _repository
+        .getStudentSubjectAnalytics(studentId);
     // Enrich each subject entry with recent‑trend information (last 5 sessions)
     for (final item in base) {
       final String subjectId = item['subject_id'] as String;
-      final recent = await _repository.getSubjectRecentStats(studentId, subjectId, limit: 5);
+      final recent = await _repository.getSubjectRecentStats(
+        studentId,
+        subjectId,
+        limit: 5,
+      );
       final int recentSessions = recent['recentSessions'] as int? ?? 0;
       final double? recentRate = recent['recentRate'] as double?;
-      final double overallRate = (item['attendanceRate'] as num?)?.toDouble() ?? 0.0;
-      final double? trend = recentRate != null ? recentRate - overallRate : null;
+      final double overallRate =
+          (item['attendanceRate'] as num?)?.toDouble() ?? 0.0;
+      final double? trend = recentRate != null
+          ? recentRate - overallRate
+          : null;
       item['recentSessions'] = recentSessions;
       item['recentRate'] = recentRate;
       item['trend'] = trend;
@@ -298,11 +322,12 @@ class AttendanceStore extends ChangeNotifier {
 
   /// Detailed attendance log records for a student.
   Future<List<Map<String, dynamic>>> getDetailedAttendanceForStudent(
-          String studentId) =>
-      _repository.getDetailedAttendanceForStudent(studentId);
+    String studentId,
+  ) => _repository.getDetailedAttendanceForStudent(studentId);
 
   /// Overall attendance percentage for every active student (used by reports
   /// and CSV export).
-  Future<List<Map<String, dynamic>>> getAllStudentsAttendanceSummary() =>
-      _repository.getAllStudentsAttendanceSummary();
+  Future<List<Map<String, dynamic>>> getAllStudentsAttendanceSummary({
+    AttendanceReadScope? scope,
+  }) => _repository.getAllStudentsAttendanceSummary(requestedScope: scope);
 }

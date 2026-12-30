@@ -58,7 +58,12 @@ class _LeaveContentState extends State<LeaveContent> {
 
   Future<void> _updateStatus(LeaveRequest request, LeaveStatus newStatus) async {
     try {
-      await context.read<LeaveStore>().updateStatus(request.id, newStatus);
+      final store = context.read<LeaveStore>();
+      await store.updateStatus(
+        request.id,
+        newStatus,
+        departmentId: store.departmentIdFor(request),
+      );
     } on PermissionDeniedException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -170,6 +175,7 @@ class _LeaveContentState extends State<LeaveContent> {
                       padding: const EdgeInsets.only(bottom: 24),
                       itemBuilder: (ctx, index) {
                         final item = items[index];
+                        final departmentId = store.departmentIdFor(item);
                         return Card(
                           margin: const EdgeInsets.symmetric(vertical: 6),
                           child: Padding(
@@ -299,6 +305,7 @@ class _LeaveContentState extends State<LeaveContent> {
                                   const SizedBox(height: 10),
                                   PermissionGuard(
                                     permission: PermissionCodes.leaveApprove,
+                                    departmentId: departmentId,
                                     fallback: const SizedBox.shrink(),
                                     child: OnlineActionGuard.builder(
                                       builder: (context, isOnline) => Row(

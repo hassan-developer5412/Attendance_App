@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/errors/offline_write_exception.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/scheduled_test.dart';
 import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -37,11 +38,248 @@ class ScheduledTestRepository {
   final DatabaseHelper _dbHelper;
   final Future<void> Function()? _ensureOnline;
 
-  void _requireTestManage() {
-    if (!PermissionService.instance.hasPermission(
+  Future<String?> _resolveDepartmentId(
+    dynamic db, {
+    String? classId,
+    String? subjectId,
+  }) async {
+    if (classId != null && classId.isNotEmpty) {
+      final rows = await db.query(
+        'classes',
+        columns: ['department_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [classId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final deptId = rows.first['department_id'] as String?;
+        if (deptId != null && deptId.isNotEmpty) return deptId;
+      }
+    }
+    if (subjectId != null && subjectId.isNotEmpty) {
+      final rows = await db.query(
+        'subjects',
+        columns: ['department_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [subjectId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final deptId = rows.first['department_id'] as String?;
+        if (deptId != null && deptId.isNotEmpty) return deptId;
+      }
+    }
+    return null;
+  }
+
+  Future<bool> _isTeacherAssignedToSubject(
+    dynamic db, {
+    required String teacherId,
+    required String subjectId,
+  }) async {
+    final subjectRows = await db.query(
+      'subjects',
+      columns: ['teacher_id'],
+      where: 'id = ? AND is_deleted = 0',
+      whereArgs: [subjectId],
+      limit: 1,
+    );
+    if (subjectRows.isNotEmpty &&
+        subjectRows.first['teacher_id'] == teacherId) {
+      return true;
+    }
+    final slotRows = await db.query(
+      'timetable_slots',
+      columns: ['id'],
+      where: 'teacher_id = ? AND subject_id = ? AND is_deleted = 0',
+      whereArgs: [teacherId, subjectId],
+      limit: 1,
+    );
+    return slotRows.isNotEmpty;
+  }
+
+  Future<bool> _authorizeDepartmentScope(
+    dynamic db, {
+    required String uid,
+    required String? departmentId,
+  }) async {
+    if (departmentId == null || departmentId.isEmpty) return false;
+    final userDepts = PermissionService.instance.departmentIdsForUser(uid);
+    return userDepts.contains(departmentId);
+  }
+
+  Future<void> _requireTestManage({
+    String? testId,
+    String? classId,
+    String? subjectId,
+    String? teacherId,
+    bool verifySubjectAssignmentForTeacher = false,
+  }) async {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      throw PermissionDeniedException(
+        PermissionCodes.testManage,
+        userId: uid,
+      );
+    }
+
+    // Fail fast if caller lacks test.manage globally.
+    PermissionService.instance.requirePermission(
+      PermissionCodes.testManage,
+      userId: uid,
+    );
+
+    final db = await _dbHelper.database;
+
+    String? resolvedClassId = classId;
+    String? resolvedSubjectId = subjectId;
+    String? resolvedTeacherId = teacherId;
+    bool missingExistingRow = false;
+
+    if (testId != null) {
+      final existingRows = await db.query(
+        'scheduled_tests',
+        columns: ['class_id', 'subject_id', 'teacher_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [testId],
+        limit: 1,
+      );
+      if (existingRows.isEmpty) {
+        missingExistingRow = true;
+      } else {
+        resolvedClassId ??= existingRows.first['class_id'] as String?;
+        resolvedSubjectId ??= existingRows.first['subject_id'] as String?;
+        resolvedTeacherId ??= existingRows.first['teacher_id'] as String?;
+      }
+    }
+
+    if (missingExistingRow) {
+      // Allow offline checks to surface TestOfflineException when the record
+      // does not exist locally yet; online callers still fail closed below.
+      return;
+    }
+
+    final departmentId = await _resolveDepartmentId(
+      db,
+      classId: resolvedClassId,
+      subjectId: resolvedSubjectId,
+    );
+
+    PermissionService.instance.requirePermission(
+      PermissionCodes.testManage,
+      userId: uid,
+      departmentId: departmentId,
+    );
+
+    final roleIds = PermissionService.instance.roleIdsForUser(uid);
+    final roles = roleIds
+        .map((id) =>
+            PermissionService.instance.roleById(id) ??
+            PermissionService.instance.roleByCode(id))
+        .whereType<Role>()
+        .where((r) => !r.isDeleted)
+        .toList();
+
+    // Super admin or institute-wide roles (requirePermission already verified
+    // explicit test.manage grant for non-super_admin institute-wide roles).
+    if (PermissionService.instance.isSuperAdmin(userId: uid) ||
+        roles.any((r) => r.isInstituteWide)) {
+      return;
+    }
+
+    // Department-scoped roles (HOD / custom roles): require matching departmentId
+    // on both class and subject when present.
+    final isDeptScoped = roles.any((r) => r.code == 'hod' || r.isCustom);
+    if (isDeptScoped) {
+      final classDept = await _resolveDepartmentId(db, classId: resolvedClassId);
+      final subjectDept =
+          await _resolveDepartmentId(db, subjectId: resolvedSubjectId);
+      final effectiveDept = classDept ?? subjectDept;
+      final classAllowed = classDept == null ||
+          await _authorizeDepartmentScope(db, uid: uid, departmentId: classDept);
+      final subjectAllowed = subjectDept == null ||
+          await _authorizeDepartmentScope(
+            db,
+            uid: uid,
+            departmentId: subjectDept,
+          );
+      if (effectiveDept != null && classAllowed && subjectAllowed) {
+        return;
+      }
+    }
+
+    // Non-manager teachers (or HOD acting without matching department scope):
+    // strictly require teacher ownership (test.teacherId == currentTeacher.id).
+    final teacherRows = await db.query(
+      'teachers',
+      columns: ['id'],
+      where: 'user_id = ? AND is_deleted = 0',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    if (teacherRows.isEmpty) {
+      throw PermissionDeniedException(
+        PermissionCodes.testManage,
+        userId: uid,
+        departmentId: departmentId,
+      );
+    }
+    final currentTeacherId = teacherRows.first['id'] as String;
+    if (resolvedTeacherId == null || resolvedTeacherId != currentTeacherId) {
+      throw PermissionDeniedException(
+        PermissionCodes.testManage,
+        userId: uid,
+        departmentId: departmentId,
+      );
+    }
+    if (verifySubjectAssignmentForTeacher &&
+        resolvedSubjectId != null &&
+        resolvedSubjectId.isNotEmpty) {
+      final assigned = await _isTeacherAssignedToSubject(
+        db,
+        teacherId: currentTeacherId,
+        subjectId: resolvedSubjectId,
+      );
+      if (!assigned) {
+        throw PermissionDeniedException(
           PermissionCodes.testManage,
-        )) {
-      throw PermissionDeniedException(PermissionCodes.testManage);
+          userId: uid,
+          departmentId: departmentId,
+        );
+      }
+    }
+  }
+
+  /// Ensures an existing test record exists and is authorized after verifying
+  /// connectivity (so online mutations on missing rows fail closed for
+  /// non-institute-wide users).
+  Future<void> _requireExistingTestAfterOnline(String testId) async {
+    final db = await _dbHelper.database;
+    final rows = await db.query(
+      'scheduled_tests',
+      columns: ['id'],
+      where: 'id = ? AND is_deleted = 0',
+      whereArgs: [testId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      final uid = PermissionService.instance.currentUserId;
+      final roleIds = uid == null
+          ? const <String>{}
+          : PermissionService.instance.roleIdsForUser(uid);
+      final isInstituteWide = uid != null &&
+          (PermissionService.instance.isSuperAdmin(userId: uid) ||
+              roleIds.any((id) {
+                final role = PermissionService.instance.roleById(id) ??
+                    PermissionService.instance.roleByCode(id);
+                return role != null && !role.isDeleted && role.isInstituteWide;
+              }));
+      if (!isInstituteWide) {
+        throw PermissionDeniedException(
+          PermissionCodes.testManage,
+          userId: uid,
+        );
+      }
     }
   }
 
@@ -274,7 +512,12 @@ class ScheduledTestRepository {
   // ---------------------------------------------------------------------------
 
   Future<ScheduledTest> insert(ScheduledTest test, List<String> topicIds) async {
-    _requireTestManage();
+    await _requireTestManage(
+      classId: test.classId,
+      subjectId: test.subjectId,
+      teacherId: test.teacherId,
+      verifySubjectAssignmentForTeacher: true,
+    );
     await _assertSupabaseReady();
 
     final db = await _dbHelper.database;
@@ -312,8 +555,15 @@ class ScheduledTestRepository {
   }
 
   Future<void> update(ScheduledTest test, List<String> topicIds) async {
-    _requireTestManage();
+    await _requireTestManage(testId: test.id);
+    await _requireTestManage(
+      classId: test.classId,
+      subjectId: test.subjectId,
+      teacherId: test.teacherId,
+      verifySubjectAssignmentForTeacher: true,
+    );
     await _assertSupabaseReady();
+    await _requireExistingTestAfterOnline(test.id);
 
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();
@@ -371,8 +621,9 @@ class ScheduledTestRepository {
   }
 
   Future<void> updateStatus(String testId, TestStatus status) async {
-    _requireTestManage();
+    await _requireTestManage(testId: testId);
     await _assertSupabaseReady();
+    await _requireExistingTestAfterOnline(testId);
 
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -404,8 +655,9 @@ class ScheduledTestRepository {
     String? newStartTime, {
     TestStatus status = TestStatus.postponed,
   }) async {
-    _requireTestManage();
+    await _requireTestManage(testId: testId);
     await _assertSupabaseReady();
+    await _requireExistingTestAfterOnline(testId);
 
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -430,8 +682,9 @@ class ScheduledTestRepository {
   }
 
   Future<void> softDelete(String id) async {
-    _requireTestManage();
+    await _requireTestManage(testId: id);
     await _assertSupabaseReady();
+    await _requireExistingTestAfterOnline(id);
 
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -470,8 +723,9 @@ class ScheduledTestRepository {
     required List<TestResult> results,
     required List<StudentTopicAssessment> assessments,
   }) async {
-    _requireTestManage();
+    await _requireTestManage(testId: scheduledTestId);
     await _assertSupabaseReady();
+    await _requireExistingTestAfterOnline(scheduledTestId);
 
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc();

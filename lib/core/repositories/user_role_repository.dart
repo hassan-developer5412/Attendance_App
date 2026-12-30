@@ -1,8 +1,8 @@
 import 'package:sqflite/sqflite.dart';
 
+import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/errors/offline_write_exception.dart';
-import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user_role.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
@@ -25,6 +25,64 @@ class UserRoleRepository {
   void _requireRoleManage() {
     if (!PermissionService.instance.canManageRoles()) {
       throw PermissionDeniedException(PermissionCodes.userManageRoles);
+    }
+  }
+
+  bool get _isCallerSuperAdmin =>
+      PermissionService.instance.isSyncBypassActive ||
+      PermissionService.instance.isSuperAdmin();
+
+  /// Returns `true` when [roleId] refers to the `super_admin` role in either
+  /// the in-memory cache or the database.
+  Future<bool> _isSuperAdminRole(DatabaseExecutor db, String roleId) async {
+    final cached = PermissionService.instance.roleById(roleId);
+    if (cached != null && cached.code == UserRole.superAdmin.code) {
+      return true;
+    }
+    final rows = await db.query(
+      'roles',
+      columns: ['code'],
+      where: 'id = ?',
+      whereArgs: [roleId],
+      limit: 1,
+    );
+    return rows.isNotEmpty && rows.first['code'] == UserRole.superAdmin.code;
+  }
+
+  /// Returns `true` when [userId] currently holds an active `super_admin`
+  /// assignment in `user_roles`.
+  Future<bool> _userHoldsSuperAdminRole(
+    DatabaseExecutor db,
+    String userId,
+  ) async {
+    final rows = await db.rawQuery(
+      '''
+      SELECT 1
+      FROM user_roles ur
+      INNER JOIN roles r ON r.id = ur.role_id
+      WHERE ur.user_id = ?
+        AND ur.is_deleted = 0
+        AND r.is_deleted = 0
+        AND r.code = ?
+      LIMIT 1
+      ''',
+      [userId, UserRole.superAdmin.code],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<void> _requireSuperAdminForAssignment(
+    DatabaseExecutor db,
+    String userId,
+    String roleId,
+  ) async {
+    if (_isCallerSuperAdmin) return;
+    if (await _isSuperAdminRole(db, roleId) ||
+        await _userHoldsSuperAdminRole(db, userId)) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
     }
   }
 
@@ -93,6 +151,7 @@ class UserRoleRepository {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
     final db = executor ?? await _dbHelper.database;
+    await _requireSuperAdminForAssignment(db, userId, roleId);
     final now = DateTime.now().toUtc().toIso8601String();
     final institute = instituteId ?? 'default_institute';
 
@@ -169,6 +228,7 @@ class UserRoleRepository {
     _requireRoleManage();
 
     final db = executor ?? await _dbHelper.database;
+    await _requireSuperAdminForAssignment(db, userId, roleId);
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'user_roles',
@@ -197,6 +257,12 @@ class UserRoleRepository {
     _requireRoleManage();
 
     final db = await _dbHelper.database;
+    if (!_isCallerSuperAdmin && await _userHoldsSuperAdminRole(db, userId)) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
     await db.update(
       'user_roles',
       {'is_deleted': 1, 'updated_at': DateTime.now().toUtc().toIso8601String()},

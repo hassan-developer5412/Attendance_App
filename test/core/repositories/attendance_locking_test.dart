@@ -256,12 +256,26 @@ void main() {
       expect(foundStudent!.id, equals('std_self'));
       expect(foundStudent.name, equals('Self Student'));
 
+      // Insert linked teacher so teacher scoping authorizes sub_algo/class_cs
+      await db.insert('teachers', {
+        'id': 't_algo',
+        'user_id': 'u_teacher',
+        'name': 'Prof. Turing',
+        'subject': 'Algorithms',
+        'department_id': 'dept_cs',
+        'sync_status': 'synced',
+        'created_at': nowStr,
+        'updated_at': nowStr,
+        'institute_id': AppConstants.defaultInstituteId,
+      });
+
       // Insert subject & session
       await db.insert('subjects', {
         'id': 'sub_algo',
         'name': 'Algorithms',
         'code': 'CS301',
         'teacher_name': 'Prof. Turing',
+        'teacher_id': 't_algo',
         'class_id': 'class_cs',
         'sync_status': 'synced',
         'created_at': nowStr,

@@ -14,15 +14,50 @@ class ParentLinkRepository {
 
   final DatabaseHelper _dbHelper;
 
-  void _requireStudentEdit() {
+  void _requireStudentEdit({String? departmentId}) {
     if (!PermissionService.instance.hasPermission(
       PermissionCodes.studentEdit,
+      departmentId: departmentId,
     )) {
       throw PermissionDeniedException(
         PermissionCodes.studentEdit,
         userId: PermissionService.instance.currentUserId,
+        departmentId: departmentId,
       );
     }
+  }
+
+  /// Resolves the department ID for [studentId] using `students.department_id`
+  /// and falling back to `classes.department_id`.
+  Future<String?> _resolveStudentDepartmentId(
+    DatabaseExecutor db,
+    String studentId,
+  ) async {
+    final studentRows = await db.query(
+      'students',
+      columns: ['department_id', 'class_id'],
+      where: 'id = ? AND is_deleted = 0',
+      whereArgs: [studentId],
+      limit: 1,
+    );
+    if (studentRows.isEmpty) return null;
+    final studentDept = studentRows.single['department_id'] as String?;
+    if (studentDept != null && studentDept.isNotEmpty) return studentDept;
+    final classId = studentRows.single['class_id'] as String?;
+    if (classId != null && classId.isNotEmpty) {
+      final classRows = await db.query(
+        'classes',
+        columns: ['department_id'],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [classId],
+        limit: 1,
+      );
+      if (classRows.isNotEmpty) {
+        final classDept = classRows.single['department_id'] as String?;
+        if (classDept != null && classDept.isNotEmpty) return classDept;
+      }
+    }
+    return null;
   }
 
   Future<List<ParentLink>> linksForParent(String userId) async {
@@ -68,8 +103,9 @@ class ParentLinkRepository {
     DatabaseExecutor? executor,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireStudentEdit();
     final db = executor ?? await _dbHelper.database;
+    final departmentId = await _resolveStudentDepartmentId(db, studentId);
+    _requireStudentEdit(departmentId: departmentId);
     final now = DateTime.now().toUtc().toIso8601String();
     final existing = await db.query(
       'parents',
@@ -118,8 +154,9 @@ class ParentLinkRepository {
     DatabaseExecutor? executor,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
-    _requireStudentEdit();
     final db = executor ?? await _dbHelper.database;
+    final departmentId = await _resolveStudentDepartmentId(db, studentId);
+    _requireStudentEdit(departmentId: departmentId);
     final existing = await db.query(
       'parents',
       columns: ['id'],
@@ -166,6 +203,25 @@ class ParentLinkRepository {
     final desiredByStudent = <String, String>{
       for (final link in desired) link.studentId: link.relationship,
     };
+    // Verify department-scoped student.edit for every student link that will
+    // be removed, inserted, reactivated, or updated BEFORE mutating any row.
+    final affectedStudentIds = <String>{
+      for (final row in existing.entries)
+        if (!desiredByStudent.containsKey(row.key) &&
+            row.value['is_deleted'] != 1)
+          row.key,
+      for (final entry in desiredByStudent.entries)
+        if (existing[entry.key] == null ||
+            existing[entry.key]!['is_deleted'] == 1 ||
+            existing[entry.key]!['relationship'] != entry.value ||
+            existing[entry.key]!['institute_id'] != instituteId)
+          entry.key,
+    };
+    for (final studentId in affectedStudentIds) {
+      final departmentId = await _resolveStudentDepartmentId(db, studentId);
+      _requireStudentEdit(departmentId: departmentId);
+    }
+
     final changedIds = <String>[];
 
     for (final row in existing.entries) {

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bcrypt/bcrypt.dart';
 import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
 
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
@@ -66,6 +67,51 @@ class UserRepository {
       PermissionCodes.userManageRoles,
     )) {
       throw PermissionDeniedException(PermissionCodes.userManageRoles);
+    }
+  }
+
+  /// Returns `true` when [userId] holds `super_admin` either via the legacy
+  /// `users.role` column or an active `user_roles` assignment.
+  Future<bool> _isTargetSuperAdmin(DatabaseExecutor db, String userId) async {
+    final userRows = await db.query(
+      'users',
+      columns: ['role'],
+      where: 'id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (userRows.isNotEmpty &&
+        userRows.first['role'] == UserRole.superAdmin.code) {
+      return true;
+    }
+    final assignedRows = await db.rawQuery(
+      '''
+      SELECT 1
+      FROM user_roles ur
+      INNER JOIN roles r ON r.id = ur.role_id
+      WHERE ur.user_id = ?
+        AND ur.is_deleted = 0
+        AND r.is_deleted = 0
+        AND r.code = ?
+      LIMIT 1
+      ''',
+      [userId, UserRole.superAdmin.code],
+    );
+    return assignedRows.isNotEmpty;
+  }
+
+  /// Throws [PermissionDeniedException] when a non-`super_admin` attempts to
+  /// mutate a `super_admin` account.
+  Future<void> _requireSuperAdminForTarget(
+    DatabaseExecutor db,
+    String targetUserId,
+  ) async {
+    if (PermissionService.instance.isSuperAdmin()) return;
+    if (await _isTargetSuperAdmin(db, targetUserId)) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
     }
   }
 
@@ -317,6 +363,7 @@ class UserRepository {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
+    await _requireSuperAdminForTarget(db, id);
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'users',
@@ -537,6 +584,7 @@ class UserRepository {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
+    await _requireSuperAdminForTarget(db, userId);
     final now = DateTime.now().toUtc().toIso8601String();
     await db.update(
       'users',
@@ -562,6 +610,14 @@ class UserRepository {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserManageRoles();
     final db = await _dbHelper.database;
+    if (newRole == UserRole.superAdmin &&
+        !PermissionService.instance.isSuperAdmin()) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
+    await _requireSuperAdminForTarget(db, userId);
     final now = DateTime.now().toUtc().toIso8601String();
     final rowsChanged = await db.update(
       'users',
@@ -595,7 +651,9 @@ class UserRepository {
     String? classId,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
+    _requireUserManageRoles();
     final db = await _dbHelper.database;
+    await _requireSuperAdminForTarget(db, userId);
     final now = DateTime.now().toUtc().toIso8601String();
 
     final teacherRows = await db.query(

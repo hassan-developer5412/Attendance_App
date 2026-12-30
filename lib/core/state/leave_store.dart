@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:attendance_app/core/models/leave_request.dart';
+import 'package:attendance_app/core/models/permission.dart';
+import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 
@@ -12,12 +14,20 @@ import 'package:attendance_app/core/services/permission_service.dart';
 /// failure the previously loaded [_requests] are kept intact and only the
 /// error message is exposed.
 class LeaveStore extends ChangeNotifier {
-  LeaveStore({LeaveRepository? repository})
-      : _repository = repository ?? LeaveRepository();
+  LeaveStore({
+    LeaveRepository? repository,
+    this._departmentIdResolver,
+    this._ownershipResolver,
+  }) : _repository = repository ?? LeaveRepository();
 
   final LeaveRepository _repository;
+  final String? Function(LeaveRequest request)? _departmentIdResolver;
+  final bool Function(LeaveRequest request, String userId)? _ownershipResolver;
 
   List<LeaveRequest> _requests = [];
+  final Map<String, String?> _departmentByRequestId = <String, String?>{};
+  final Set<String> _ownedRequestIds = <String>{};
+  String? _lastMetadataUserId;
 
   /// Error message from the most recent failed leave operation, or `null`
   /// when the last operation succeeded or no operation has run yet.
@@ -47,15 +57,74 @@ class LeaveStore extends ChangeNotifier {
     }
   }
 
+  void _syncMetadataFromRepository() {
+    _departmentByRequestId
+      ..clear()
+      ..addAll(_repository.lastResolvedDepartments);
+    _ownedRequestIds
+      ..clear()
+      ..addAll(_repository.lastOwnedRequestIds);
+    _lastMetadataUserId = _repository.lastMetadataUserId;
+  }
+
+  /// Resolves the department associated with a leave request, when available.
+  String? departmentIdFor(LeaveRequest request) {
+    final override = _departmentIdResolver?.call(request);
+    if (override != null && override.isNotEmpty) return override;
+    final cached = _departmentByRequestId[request.id];
+    if (cached != null && cached.isNotEmpty) return cached;
+    return null;
+  }
+
+  bool _isOwnRequest(LeaveRequest request, String uid) {
+    if (_ownershipResolver != null && _ownershipResolver(request, uid)) {
+      return true;
+    }
+    if (_lastMetadataUserId == uid && _ownedRequestIds.contains(request.id)) {
+      return true;
+    }
+    final sid = request.studentId;
+    return sid != null && sid.isNotEmpty && sid == uid;
+  }
+
   /// Whether the current user holds an active institute-wide role.
   /// Institute-wide users bypass department scoping and see all requests.
   bool get _isInstituteWide {
     final uid = PermissionService.instance.currentUserId;
     if (uid == null) return false;
     return PermissionService.instance.roleIdsForUser(uid).any((roleId) {
-      final role = PermissionService.instance.roleById(roleId);
-      return role != null && !role.isDeleted && role.isInstituteWide;
+      final role =
+          PermissionService.instance.roleById(roleId) ??
+          PermissionService.instance.roleByCode(roleId);
+      return role != null &&
+          !role.isDeleted &&
+          (role.isInstituteWide || Role.isCodeInstituteWide(role.code));
     });
+  }
+
+  /// Whether the current user holds a department-scoped role (e.g. HOD or
+  /// custom department role) granted [PermissionCodes.leaveApprove].
+  bool get _isDepartmentScopedLeaveManager {
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return false;
+    }
+    if (_isInstituteWide) return false;
+    final hasDeptScopedRole = PermissionService.instance
+        .roleIdsForUser(uid)
+        .any((roleId) {
+          final role =
+              PermissionService.instance.roleById(roleId) ??
+              PermissionService.instance.roleByCode(roleId);
+          return role != null &&
+              !role.isDeleted &&
+              (role.code == 'hod' || role.isCustom);
+        });
+    if (!hasDeptScopedRole) return false;
+    return PermissionService.instance.hasPermission(
+      PermissionCodes.leaveApprove,
+      userId: uid,
+    );
   }
 
   /// Department ids the current user is assigned to.
@@ -66,21 +135,40 @@ class LeaveStore extends ChangeNotifier {
     return PermissionService.instance.departmentIdsForUser(uid).toList();
   }
 
-  /// All non-deleted leave requests, most recent first.
+  /// Non-deleted leave requests visible to the current user, most recent first.
   ///
-  /// Department-scoped: institute-wide users see all requests. Non-institute-wide
-  /// users receive an empty list when they are not assigned to any department
-  /// (fail-closed). Leave requests are associated with students via [studentId]
-  /// and students belong to departments, so leave requests cannot be filtered by
-  /// department without resolving the student's department; callers requiring
-  /// student-level scoping should use [loadForStudent].
+  /// - Unauthenticated / suspended users see an empty list (fail-closed).
+  /// - Institute-wide users see all non-deleted requests.
+  /// - Department-scoped `leave.approve` managers (HOD / custom dept roles)
+  ///   see their own submitted requests plus requests belonging to their
+  ///   assigned department(s).
+  /// - Regular / unlinked teachers and other users see only their own
+  ///   submitted leave requests (even when assigned 0 departments).
+  ///
+  /// Callers requiring student-level self-service scoping should use
+  /// [loadForStudent] and [requestsForStudent].
   List<LeaveRequest> get requests {
-    if (_isInstituteWide) {
-      return List.unmodifiable(_requests.where((r) => !r.isDeleted).toList());
+    final uid = PermissionService.instance.currentUserId;
+    if (uid == null || PermissionService.instance.isUserSuspended(uid)) {
+      return const <LeaveRequest>[];
     }
-    final depts = _departmentIds;
-    if (depts.isEmpty) return const <LeaveRequest>[];
-    return List.unmodifiable(_requests.where((r) => !r.isDeleted).toList());
+    final active = _requests.where((r) => !r.isDeleted);
+    if (_isInstituteWide) {
+      return List.unmodifiable(active.toList());
+    }
+    if (_isDepartmentScopedLeaveManager) {
+      final depts = _departmentIds.toSet();
+      return List.unmodifiable(
+        active.where((r) {
+          if (_isOwnRequest(r, uid)) return true;
+          final deptId = departmentIdFor(r);
+          return deptId != null && depts.contains(deptId);
+        }).toList(),
+      );
+    }
+    return List.unmodifiable(
+      active.where((r) => _isOwnRequest(r, uid)).toList(),
+    );
   }
 
   /// Non-deleted leave requests scoped to a specific [studentId].
@@ -95,13 +183,13 @@ class LeaveStore extends ChangeNotifier {
   }
 
   int get pendingCount =>
-      _requests.where((r) => r.status == LeaveStatus.pending).length;
+      requests.where((r) => r.status == LeaveStatus.pending).length;
 
   int get approvedCount =>
-      _requests.where((r) => r.status == LeaveStatus.approved).length;
+      requests.where((r) => r.status == LeaveStatus.approved).length;
 
   int get rejectedCount =>
-      _requests.where((r) => r.status == LeaveStatus.rejected).length;
+      requests.where((r) => r.status == LeaveStatus.rejected).length;
 
   bool _requestsEqual(List<LeaveRequest> a, List<LeaveRequest> b) {
     if (a.length != b.length) return false;
@@ -117,12 +205,20 @@ class LeaveStore extends ChangeNotifier {
   /// On failure the previously loaded [_requests] are kept intact (no state
   /// corruption) and [errorMessage] is set instead. When [silent] is `true`,
   /// only calls [notifyListeners] if the loaded requests or error changed.
-  Future<void> loadAll({String? studentId, bool silent = false}) async {
+  Future<void> loadAll({
+    String? studentId,
+    String? departmentId,
+    bool silent = false,
+  }) async {
     final prevError = _errorMessage;
     _clearError();
     var changed = false;
     try {
-      final loaded = await _repository.getAll(studentId: studentId);
+      final loaded = await _repository.getAll(
+        studentId: studentId,
+        departmentId: departmentId,
+      );
+      _syncMetadataFromRepository();
       changed = !silent || !_requestsEqual(_requests, loaded);
       _requests = loaded;
     } on PermissionDeniedException catch (e) {
@@ -141,10 +237,14 @@ class LeaveStore extends ChangeNotifier {
   ///
   /// On failure the previously loaded [_requests] are kept intact and
   /// [errorMessage] is set instead.
-  Future<void> loadForStudent(String studentId) async {
+  Future<void> loadForStudent(String studentId, {String? departmentId}) async {
     _clearError();
     try {
-      _requests = await _repository.getByStudentId(studentId);
+      _requests = await _repository.getByStudentId(
+        studentId,
+        departmentId: departmentId,
+      );
+      _syncMetadataFromRepository();
     } on PermissionDeniedException catch (e) {
       _setError(e);
     } catch (e, s) {
@@ -206,18 +306,28 @@ class LeaveStore extends ChangeNotifier {
 
   /// Updates the status of a leave request (approve or reject).
   ///
-  /// [id] is the canonical UUID of the request. The repository enforces
-  /// [PermissionCodes.leaveApprove] and the self-approval block. On failure
-  /// [errorMessage] is set, local state is not corrupted, and the exception
-  /// is rethrown.
+  /// [id] is the canonical UUID of the request. Resolves and forwards
+  /// [departmentId] to the repository, which enforces
+  /// [PermissionCodes.leaveApprove], department scoping, and the self-approval
+  /// block. On failure [errorMessage] is set, local state is not corrupted,
+  /// and the exception is rethrown.
   Future<void> updateStatus(
     String id,
     LeaveStatus newStatus, {
     String? remarks,
+    String? departmentId,
   }) async {
     _clearError();
     try {
-      await _repository.updateStatus(id, newStatus, remarks: remarks);
+      final target = _requests.where((r) => r.id == id).firstOrNull;
+      final resolvedDepartmentId =
+          departmentId ?? (target != null ? departmentIdFor(target) : null);
+      await _repository.updateStatus(
+        id,
+        newStatus,
+        remarks: remarks,
+        departmentId: resolvedDepartmentId,
+      );
       await loadAll();
     } on PermissionDeniedException catch (e) {
       _setError(e);

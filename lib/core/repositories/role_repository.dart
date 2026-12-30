@@ -72,6 +72,38 @@ class RoleRepository {
     }
   }
 
+  /// Throws [PermissionDeniedException] when a non-`super_admin` attempts to
+  /// mutate the `super_admin` role definition or its permission grants.
+  Future<void> _requireSuperAdminForRole(
+    String roleId, {
+    String? roleCode,
+  }) async {
+    if (PermissionService.instance.isSyncBypassActive ||
+        PermissionService.instance.isSuperAdmin()) {
+      return;
+    }
+    if (roleCode == UserRole.superAdmin.code) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
+    final cached = PermissionService.instance.roleById(roleId);
+    if (cached != null && cached.code == UserRole.superAdmin.code) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
+    final existing = await getById(roleId);
+    if (existing != null && existing.code == UserRole.superAdmin.code) {
+      throw PermissionDeniedException(
+        'super_admin.protected',
+        userId: PermissionService.instance.currentUserId,
+      );
+    }
+  }
+
   /// All roles, optionally including soft-deleted ones.
   Future<List<Role>> getAll({bool includeDeleted = false}) async {
     final db = await _dbHelper.database;
@@ -166,6 +198,7 @@ class RoleRepository {
   Future<void> update(Role role) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
+    await _requireSuperAdminForRole(role.id, roleCode: role.code);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
 
@@ -317,6 +350,7 @@ class RoleRepository {
   Future<void> grantPermission(String roleId, String permissionCode) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
+    await _requireSuperAdminForRole(roleId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
 
@@ -336,6 +370,7 @@ class RoleRepository {
   Future<void> revokePermission(String roleId, String permissionCode) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
+    await _requireSuperAdminForRole(roleId);
     final db = await _dbHelper.database;
 
     await db.delete(
@@ -354,6 +389,7 @@ class RoleRepository {
   ) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireRoleManage();
+    await _requireSuperAdminForRole(roleId);
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
 

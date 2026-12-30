@@ -21,8 +21,8 @@ void main() {
   });
 
   group('institute-wide authority', () {
-    test('Admin holds every permission regardless of department', () {
-      // Arrange: assign admin role and set institute-wide grants.
+    test('Admin honors explicit role_permissions grants and bypasses department scoping', () {
+      // Arrange: assign admin role with explicit grants only.
       final adminRole = Role(
         id: 'r1',
         name: 'Administrator',
@@ -30,17 +30,43 @@ void main() {
         isInstituteWide: true,
       );
       service.loadRoles([adminRole]);
+      service.loadPermissions(
+        PermissionCodes.allCodes.map(
+          (code) => Permission(
+            id: 'p_$code',
+            code: code,
+            module: code.split('.').first,
+            description: code,
+          ),
+        ),
+      );
       service.grantPermissionToRole(adminRole.id, PermissionCodes.studentCreate);
       service.grantPermissionToRole(adminRole.id, PermissionCodes.feeManage);
       service.assignRoleToUser('u1', adminRole.id);
 
-      // Act / Assert
+      // Granted permissions succeed regardless of department.
       expect(service.hasPermission(PermissionCodes.studentCreate, userId: 'u1'), isTrue);
+      expect(
+        service.hasPermission(PermissionCodes.studentCreate, userId: 'u1', departmentId: 'dept_any'),
+        isTrue,
+      );
       expect(service.hasPermission(PermissionCodes.feeManage, userId: 'u1'), isTrue);
-      expect(service.hasPermission(PermissionCodes.dashboardView, userId: 'u1'), isTrue);
+
+      // Revoked / ungranted permissions must be denied for admin.
+      expect(service.hasPermission(PermissionCodes.dashboardView, userId: 'u1'), isFalse);
+      expect(service.hasPermission(PermissionCodes.attendanceMark, userId: 'u1'), isFalse);
+      expect(service.hasPermission(PermissionCodes.attendanceEdit, userId: 'u1'), isFalse);
+      expect(service.hasPermission(PermissionCodes.attendanceDelete, userId: 'u1'), isFalse);
+      expect(service.hasPermission(PermissionCodes.syllabusManage, userId: 'u1'), isFalse);
+      expect(service.hasPermission(PermissionCodes.testManage, userId: 'u1'), isFalse);
+
+      expect(
+        service.permissionsForUser('u1'),
+        equals({PermissionCodes.studentCreate, PermissionCodes.feeManage}),
+      );
     });
 
-    test('Vice Principal holds institute-wide permissions', () {
+    test('Vice Principal honors explicit grants instead of bypassing checks', () {
       final vpRole = Role(
         id: 'r2',
         name: 'Vice Principal',
@@ -52,7 +78,7 @@ void main() {
       service.assignRoleToUser('u2', vpRole.id);
 
       expect(service.hasPermission(PermissionCodes.teacherView, userId: 'u2'), isTrue);
-      expect(service.hasPermission(PermissionCodes.attendanceMark, userId: 'u2'), isTrue);
+      expect(service.hasPermission(PermissionCodes.attendanceMark, userId: 'u2'), isFalse);
     });
   });
 

@@ -413,6 +413,10 @@ class _TeachersContentState extends State<TeachersContent> {
     final colorScheme = theme.colorScheme;
     final store = context.watch<InstituteStore>();
     final teachers = _filtered(store);
+    final guardDepartmentId = PermissionService.instance
+            .departmentIdsForUser(PermissionService.instance.currentUserId)
+            .firstOrNull ??
+        '__ACCESS_DENIED__';
 
     return SafeArea(
       child: LayoutBuilder(
@@ -441,6 +445,7 @@ class _TeachersContentState extends State<TeachersContent> {
                   actions: [
                     PermissionGuard(
                       permission: PermissionCodes.teacherCreate,
+                      departmentId: guardDepartmentId,
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => FilledButton.icon(
                           onPressed:
@@ -501,28 +506,39 @@ class _TeachersContentState extends State<TeachersContent> {
                             );
 
                             final actionButtons = <Widget>[
-                              IconButton(
-                                tooltip: 'Edit teacher',
-                                visualDensity: isMobile
-                                    ? VisualDensity.compact
-                                    : VisualDensity.standard,
-                                icon: Icon(
-                                  Icons.edit_outlined,
-                                  color: colorScheme.primary,
+                              PermissionGuard(
+                                permission: PermissionCodes.teacherEdit,
+                                departmentId: teacher.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Edit teacher',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.edit_outlined,
+                                    color: colorScheme.primary,
+                                  ),
+                                  onPressed: () =>
+                                      _showEditDialog(store, teacher),
                                 ),
-                                onPressed: () =>
-                                    _showEditDialog(store, teacher),
                               ),
-                              IconButton(
-                                tooltip: 'Delete teacher',
-                                visualDensity: isMobile
-                                    ? VisualDensity.compact
-                                    : VisualDensity.standard,
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: colorScheme.error,
+                              PermissionGuard(
+                                permission: PermissionCodes.teacherDelete,
+                                departmentId: teacher.departmentId,
+                                fallback: const SizedBox.shrink(),
+                                child: IconButton(
+                                  tooltip: 'Delete teacher',
+                                  visualDensity: isMobile
+                                      ? VisualDensity.compact
+                                      : VisualDensity.standard,
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: colorScheme.error,
+                                  ),
+                                  onPressed: () =>
+                                      _confirmDelete(store, teacher),
                                 ),
-                                onPressed: () => _confirmDelete(store, teacher),
                               ),
                             ];
 
