@@ -226,6 +226,8 @@ class Teacher {
     DateTime? updatedAt,
     this.syncStatus = SyncStatus.pending,
     this.isDeleted = false,
+    this.phone,
+    this.whatsapp,
   }) : id = id ?? UuidUtils.generate(),
        createdAt = createdAt ?? DateTime.now().toUtc(),
        updatedAt = updatedAt ?? DateTime.now().toUtc();
@@ -253,6 +255,8 @@ class Teacher {
   final DateTime updatedAt;
   final SyncStatus syncStatus;
   final bool isDeleted;
+  String? phone;
+  String? whatsapp;
 
   String get initials => _initialsFrom(name);
 
@@ -289,6 +293,8 @@ class Teacher {
           : null,
       syncStatus: SyncStatus.fromString(map['sync_status'] as String?),
       isDeleted: (map['is_deleted'] as int? ?? 0) == 1,
+      phone: map['phone'] as String?,
+      whatsapp: map['whatsapp'] as String?,
     );
   }
 
@@ -311,6 +317,8 @@ class Teacher {
       'updated_at': updatedAt.toIso8601String(),
       'sync_status': syncStatus.value,
       'is_deleted': isDeleted ? 1 : 0,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -332,6 +340,8 @@ class Teacher {
       'updated_at': updatedAt.toIso8601String(),
       'sync_status': syncStatus.value,
       'is_deleted': isDeleted,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -354,6 +364,8 @@ class Teacher {
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
       'is_deleted': isDeleted,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -374,6 +386,8 @@ class Teacher {
     DateTime? updatedAt,
     SyncStatus? syncStatus,
     bool? isDeleted,
+    Object? phone = _unset,
+    Object? whatsapp = _unset,
   }) {
     return Teacher(
       id: id ?? this.id,
@@ -396,6 +410,10 @@ class Teacher {
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
       isDeleted: isDeleted ?? this.isDeleted,
+      phone: identical(phone, _unset) ? this.phone : phone as String?,
+      whatsapp: identical(whatsapp, _unset)
+          ? this.whatsapp
+          : whatsapp as String?,
     );
   }
 }

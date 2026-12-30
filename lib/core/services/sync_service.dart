@@ -116,7 +116,8 @@ class SyncService with ChangeNotifier {
   ConnectivityService _connectivity = ConnectivityService.instance;
   bool _connectivityListening = false;
   bool _started = false;
-  bool _wasOnline = SupabaseConfig.isReady && ConnectivityService.instance.isOnline;
+  bool _wasOnline =
+      SupabaseConfig.isReady && ConnectivityService.instance.isOnline;
   bool _bypassEnabledForTesting = false;
   Future<void> Function()? _onReconnectForTesting;
   Timer? _timer;
@@ -126,8 +127,8 @@ class SyncService with ChangeNotifier {
   /// render a live badge without polling the database.
   SyncState _state =
       (SupabaseConfig.isReady && ConnectivityService.instance.isOnline)
-          ? SyncState.idle
-          : SyncState.offline;
+      ? SyncState.idle
+      : SyncState.offline;
 
   /// Queue rows awaiting push (PENDING, including items in backoff).
   int _pendingCount = 0;
@@ -607,9 +608,7 @@ class SyncService with ChangeNotifier {
     }
     if (!isOnline) {
       if (_offlineWritableTables.contains(table)) {
-        _log(
-          'schedulePush OFFLINE ENQUEUE for "$table" ($idColumn=$idValue)',
-        );
+        _log('schedulePush OFFLINE ENQUEUE for "$table" ($idColumn=$idValue)');
         unawaited(_enqueueLocalRowQuietly(table, idColumn, idValue));
       } else {
         _log(
@@ -1227,16 +1226,12 @@ class SyncService with ChangeNotifier {
     required String table,
     required SyncCursor cursor,
   }) async {
-    await db.insert(
-      'sync_cursors',
-      <String, Object?>{
-        'institute_id': instituteId,
-        'table_name': table,
-        'last_server_updated_at': cursor.lastServerUpdatedAt,
-        'last_id': cursor.lastId,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('sync_cursors', <String, Object?>{
+      'institute_id': instituteId,
+      'table_name': table,
+      'last_server_updated_at': cursor.lastServerUpdatedAt,
+      'last_id': cursor.lastId,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
     _cursorCache[table] = cursor;
   }
 
@@ -1807,7 +1802,8 @@ class SyncService with ChangeNotifier {
     Future<Map<String, dynamic>?> Function(
       String table,
       Map<String, Object?> matchKeys,
-    )? remoteFetcher,
+    )?
+    remoteFetcher,
     DatabaseExecutor? dbExecutor,
   }) async {
     try {
@@ -1822,7 +1818,9 @@ class SyncService with ChangeNotifier {
         remoteRow = await remoteFetcher(table, matchKeys);
       } else {
         if (!_enabled) {
-          _log('_reconcileRejectedRow SKIPPED: SupabaseConfig.isReady is FALSE');
+          _log(
+            '_reconcileRejectedRow SKIPPED: SupabaseConfig.isReady is FALSE',
+          );
           return;
         }
         final client = Supabase.instance.client;
@@ -2231,7 +2229,9 @@ class SyncService with ChangeNotifier {
     for (var i = 0; i < orderColumns.length; i++) {
       final conditions = <String>['updated_at.eq.$quotedTs'];
       for (var j = 0; j < i; j++) {
-        conditions.add('${orderColumns[j]}.eq.${_quotePostgrestValue(parts[j])}');
+        conditions.add(
+          '${orderColumns[j]}.eq.${_quotePostgrestValue(parts[j])}',
+        );
       }
       conditions.add('${orderColumns[i]}.gt.${_quotePostgrestValue(parts[i])}');
       clauses.add('and(${conditions.join(',')})');
@@ -2508,7 +2508,8 @@ class SyncService with ChangeNotifier {
   }) async {
     final totalSw = Stopwatch()..start();
     final changedTables = await _pullTablesWithCursors(
-      tiers: tiers ??
+      tiers:
+          tiers ??
           <List<String>>[
             _pullTier1,
             _pullTier2,

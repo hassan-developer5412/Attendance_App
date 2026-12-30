@@ -91,10 +91,6 @@ class _DepartmentScopeSectionState extends State<DepartmentScopeSection> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final chipLabelWidth = (MediaQuery.sizeOf(context).width - 140)
-        .clamp(140.0, 300.0)
-        .toDouble();
-
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,19 +138,15 @@ class _DepartmentScopeSectionState extends State<DepartmentScopeSection> {
                       dept.id;
               return FilterChip(
                 key: ValueKey('dept_chip_${dept.id}'),
+                tooltip: dept.name,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 label: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: chipLabelWidth),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          '${dept.code} — ${dept.name}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  constraints: const BoxConstraints(maxWidth: 112),
+                  child: Text(
+                    dept.code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 selected: isSelected,

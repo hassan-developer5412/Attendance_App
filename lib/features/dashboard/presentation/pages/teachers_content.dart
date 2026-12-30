@@ -10,6 +10,7 @@ import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/core/widgets/contact_action_sheet.dart';
 
 /// Staff directory for teachers with admin add, edit, and delete actions,
 /// displaying department affiliation, designation, employee code, and assigned subjects with academic context.
@@ -153,6 +154,8 @@ class _TeachersContentState extends State<TeachersContent> {
         employeeCode: result.employeeCode,
         designation: result.designation,
         classId: result.classId,
+        phone: result.phone,
+        whatsapp: result.whatsapp,
       );
     } on PermissionDeniedException catch (e) {
       if (!mounted) return;
@@ -308,7 +311,7 @@ class _TeachersContentState extends State<TeachersContent> {
                                     Text(
                                       '${sub.name} (${sub.code})',
                                       style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w600,
                                         fontSize: 13,
                                       ),
                                     ),
@@ -413,7 +416,8 @@ class _TeachersContentState extends State<TeachersContent> {
     final colorScheme = theme.colorScheme;
     final store = context.watch<InstituteStore>();
     final teachers = _filtered(store);
-    final guardDepartmentId = PermissionService.instance
+    final guardDepartmentId =
+        PermissionService.instance
             .departmentIdsForUser(PermissionService.instance.currentUserId)
             .firstOrNull ??
         '__ACCESS_DENIED__';
@@ -448,8 +452,9 @@ class _TeachersContentState extends State<TeachersContent> {
                       departmentId: guardDepartmentId,
                       child: OnlineActionGuard.builder(
                         builder: (context, isOnline) => FilledButton.icon(
-                          onPressed:
-                              isOnline ? () => _showAddDialog(store) : null,
+                          onPressed: isOnline
+                              ? () => _showAddDialog(store)
+                              : null,
                           icon: const Icon(Icons.add_rounded),
                           label: const Text('Add teacher'),
                         ),
@@ -506,6 +511,20 @@ class _TeachersContentState extends State<TeachersContent> {
                             );
 
                             final actionButtons = <Widget>[
+                              ContactActionButton(
+                                title: teacher.name,
+                                subtitle: teacher.name,
+                                groups: [
+                                  ContactActionGroup(
+                                    title: 'Teacher',
+                                    phone: teacher.phone,
+                                    whatsapp: teacher.whatsapp,
+                                  ),
+                                ],
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                              ),
                               PermissionGuard(
                                 permission: PermissionCodes.teacherEdit,
                                 departmentId: teacher.departmentId,
@@ -576,10 +595,10 @@ class _TeachersContentState extends State<TeachersContent> {
                                               teacher.initials,
                                               style: theme.textTheme.titleMedium
                                                   ?.copyWith(
-                                                color: colorScheme
-                                                    .onPrimaryContainer,
-                                                fontWeight: FontWeight.bold,
-                                              ),
+                                                    color: colorScheme
+                                                        .onPrimaryContainer,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
                                             ),
                                           ),
                                           const SizedBox(width: 12),
@@ -600,9 +619,9 @@ class _TeachersContentState extends State<TeachersContent> {
                                                           .textTheme
                                                           .titleMedium
                                                           ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
+                                                            fontWeight:
+                                                                FontWeight.bold,
+                                                          ),
                                                       overflow:
                                                           TextOverflow.ellipsis,
                                                     ),
@@ -610,7 +629,7 @@ class _TeachersContentState extends State<TeachersContent> {
                                                       Container(
                                                         padding:
                                                             const EdgeInsets.symmetric(
-                                                                horizontal: 6,
+                                                              horizontal: 6,
                                                               vertical: 1,
                                                             ),
                                                         decoration: BoxDecoration(
@@ -653,15 +672,15 @@ class _TeachersContentState extends State<TeachersContent> {
                                                               (s) =>
                                                                   '${s.name} (${store.classLabel(s.classId)})',
                                                             )
-                                                          .join(', '),
+                                                            .join(', '),
                                                   style: theme
                                                       .textTheme
                                                       .bodySmall
                                                       ?.copyWith(
                                                         color:
                                                             colorScheme.primary,
-                                                    fontSize: 11,
-                                                  ),
+                                                        fontSize: 11,
+                                                      ),
                                                   maxLines: 2,
                                                   overflow:
                                                       TextOverflow.ellipsis,

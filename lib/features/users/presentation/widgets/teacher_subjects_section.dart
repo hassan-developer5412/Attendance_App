@@ -124,7 +124,7 @@ class _TeacherSubjectsSectionState extends State<TeacherSubjectsSection> {
             ],
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         if (widget.helperText != null && widget.helperText!.isNotEmpty) ...[
           Text(
             widget.helperText!,
@@ -147,7 +147,7 @@ class _TeacherSubjectsSectionState extends State<TeacherSubjectsSection> {
         ],
         if (visible.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 6),
             child: Text(
               widget.selectedClassId != null
                   ? 'No subjects found for the selected class.'
@@ -159,7 +159,7 @@ class _TeacherSubjectsSectionState extends State<TeacherSubjectsSection> {
           )
         else
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 200),
+            constraints: const BoxConstraints(maxHeight: 176),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border.all(color: colorScheme.outlineVariant),
@@ -184,7 +184,7 @@ class _TeacherSubjectsSectionState extends State<TeacherSubjectsSection> {
 
                   return CheckboxListTile(
                     dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                     value: isSelected,
                     onChanged: (checked) => _toggle(subject.id, checked),
                     title: Text(

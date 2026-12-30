@@ -6,18 +6,14 @@ class ContactLauncher {
   ContactLauncher._();
 
   static String normalizePhoneNumber(String phone) {
-    final trimmed = phone.trim();
-    final keepLeadingPlus = trimmed.startsWith('+');
-    final digits = trimmed.replaceAll(RegExp(r'\D'), '');
-    return digits.isEmpty ? '' : '${keepLeadingPlus ? '+' : ''}$digits';
+    return phone.replaceAll(RegExp(r'\D'), '');
   }
 
   static String normalizeWhatsAppNumber(String phone) {
     var digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('00')) {
+    if (digits.startsWith('0092')) {
       digits = digits.substring(2);
-    }
-    if (digits.startsWith('0')) {
+    } else if (digits.startsWith('0')) {
       digits = '92${digits.substring(1)}';
     }
     return digits;
@@ -69,6 +65,8 @@ class ContactLauncher {
     } on PlatformException {
       _showLaunchFailureOnMessenger(messenger, failureMessage);
     } on MissingPluginException {
+      _showLaunchFailureOnMessenger(messenger, failureMessage);
+    } on Exception {
       _showLaunchFailureOnMessenger(messenger, failureMessage);
     }
   }

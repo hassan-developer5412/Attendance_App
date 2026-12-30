@@ -340,23 +340,85 @@ class UserRepository {
     required String id,
     required String displayName,
     required String email,
+    String? phone,
+    String? whatsapp,
+    bool updateContacts = false,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserEdit();
     final db = await _dbHelper.database;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.update(
-      'users',
-      {
-        'display_name': displayName.trim(),
-        'email': email.trim(),
-        'updated_at': now,
-        'sync_status': 'PENDING',
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+    final updates = <String, dynamic>{
+      'display_name': displayName.trim(),
+      'email': email.trim(),
+      'updated_at': now,
+      'sync_status': 'PENDING',
+    };
+    if (updateContacts) {
+      updates['phone'] = phone;
+      updates['whatsapp'] = whatsapp;
+    }
+    final teacherIds = <Object?>[];
+    final studentIds = <Object?>[];
+    await db.transaction((txn) async {
+      await txn.update('users', updates, where: 'id = ?', whereArgs: [id]);
+      if (!updateContacts) return;
+      final teachers = await txn.query(
+        'teachers',
+        columns: ['id'],
+        where: 'user_id = ? AND is_deleted = 0',
+        whereArgs: [id],
+      );
+      for (final teacher in teachers) {
+        teacherIds.add(teacher['id']);
+        await txn.update(
+          'teachers',
+          {
+            'phone': phone,
+            'whatsapp': whatsapp,
+            'updated_at': now,
+            'sync_status': 'PENDING',
+          },
+          where: 'id = ?',
+          whereArgs: [teacher['id']],
+        );
+      }
+      final students = await txn.query(
+        'students',
+        columns: ['id'],
+        where: 'user_id = ? AND is_deleted = 0',
+        whereArgs: [id],
+      );
+      for (final student in students) {
+        studentIds.add(student['id']);
+        await txn.update(
+          'students',
+          {
+            'student_phone': phone,
+            'student_whatsapp': whatsapp,
+            'updated_at': now,
+            'sync_status': 'PENDING',
+          },
+          where: 'id = ?',
+          whereArgs: [student['id']],
+        );
+      }
+    });
     SyncService.instance.schedulePush('users', idColumn: 'id', idValue: id);
+    for (final teacherId in teacherIds) {
+      SyncService.instance.schedulePush(
+        'teachers',
+        idColumn: 'id',
+        idValue: teacherId,
+      );
+    }
+    for (final studentId in studentIds) {
+      SyncService.instance.schedulePush(
+        'students',
+        idColumn: 'id',
+        idValue: studentId,
+      );
+    }
   }
 
   Future<void> softDelete(String id) async {
@@ -400,6 +462,10 @@ class UserRepository {
     bool createTeacherProfile = false,
     bool createStudentRecord = false,
     String? linkedTeacherId,
+    String? phone,
+    String? whatsapp,
+    String? parentPhone,
+    String? parentWhatsapp,
   }) async {
     if (!SyncService.instance.isOnline) throw const OfflineWriteException();
     _requireUserCreate();
@@ -410,6 +476,24 @@ class UserRepository {
     final cleanEmail = (email != null && email.trim().isNotEmpty)
         ? email.trim()
         : '${username.trim().toLowerCase()}@institute.edu';
+    final existingTeacher = !createTeacherProfile || linkedTeacherId == null
+        ? <Map<String, Object?>>[]
+        : await db.query(
+            'teachers',
+            where: 'id = ? AND user_id IS NULL AND is_deleted = 0',
+            whereArgs: [linkedTeacherId],
+            limit: 1,
+          );
+    if (createTeacherProfile &&
+        linkedTeacherId != null &&
+        existingTeacher.isEmpty) {
+      throw ArgumentError('Teacher cannot be linked: $linkedTeacherId');
+    }
+    final linkedTeacher = existingTeacher.isEmpty
+        ? null
+        : existingTeacher.first;
+    final resolvedPhone = phone ?? linkedTeacher?['phone'] as String?;
+    final resolvedWhatsapp = whatsapp ?? linkedTeacher?['whatsapp'] as String?;
 
     final userMap = <String, dynamic>{
       'id': id,
@@ -431,6 +515,8 @@ class UserRepository {
       'is_default_password': isDefaultPassword ? 1 : 0,
       'is_suspended': 0,
       'failed_login_attempts': 0,
+      'phone': resolvedPhone,
+      'whatsapp': resolvedWhatsapp,
     };
 
     await db.insert('users', userMap);
@@ -483,17 +569,6 @@ class UserRepository {
     // Profile creation is explicit; never infer it from a parser that can map
     // unknown/custom role codes to `teacher`.
     if (createTeacherProfile) {
-      final existingTeacher = linkedTeacherId == null
-          ? <Map<String, Object?>>[]
-          : await db.query(
-              'teachers',
-              where: 'id = ? AND user_id IS NULL AND is_deleted = 0',
-              whereArgs: [linkedTeacherId],
-              limit: 1,
-            );
-      if (linkedTeacherId != null && existingTeacher.isEmpty) {
-        throw ArgumentError('Teacher cannot be linked: $linkedTeacherId');
-      }
       if (existingTeacher.isNotEmpty) {
         await db.update(
           'teachers',
@@ -502,11 +577,18 @@ class UserRepository {
             'department_id':
                 departmentId ?? existingTeacher.first['department_id'],
             'class_id': classId ?? existingTeacher.first['class_id'],
+            'phone': resolvedPhone,
+            'whatsapp': resolvedWhatsapp,
             'updated_at': now,
             'sync_status': 'PENDING',
           },
           where: 'id = ?',
           whereArgs: [existingTeacher.first['id']],
+        );
+        SyncService.instance.schedulePush(
+          'teachers',
+          idColumn: 'id',
+          idValue: existingTeacher.first['id'],
         );
       } else {
         final teacherId = UuidUtils.generate();
@@ -527,6 +609,8 @@ class UserRepository {
           'designation': role == UserRole.hod
               ? 'Head of Department'
               : 'Instructor',
+          'phone': resolvedPhone,
+          'whatsapp': resolvedWhatsapp,
           'created_at': now,
           'updated_at': now,
           'sync_status': 'PENDING',
@@ -559,6 +643,11 @@ class UserRepository {
           'current_year': '1st Year',
           'is_active': 1,
           'status': 'ACTIVE',
+          'student_phone': resolvedPhone,
+          'student_whatsapp': resolvedWhatsapp,
+          'parent_phone': parentPhone,
+          'parent_whatsapp': parentWhatsapp,
+          'user_id': id,
           'created_at': now,
           'updated_at': now,
           'sync_status': 'PENDING',

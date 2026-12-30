@@ -10,7 +10,9 @@ import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/repositories/parent_link_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/services/user_provisioning_service.dart';
 
 void main() {
@@ -31,6 +33,9 @@ void main() {
     await SchemaMigrationV9.execute(db);
     await SchemaMigrationV15.execute(db);
     DatabaseHelper.setTestDatabase(db);
+    SyncService.instance.setConnectivityServiceForTesting(
+      ConnectivityService.forTesting(initialOnline: true),
+    );
     dbHelper = DatabaseHelper.forTesting(db);
     remoteRequests = <RemoteAuthProvisionRequest>[];
     remoteIdCounter = 0;
@@ -52,12 +57,19 @@ void main() {
     PermissionService.instance
       ..reset()
       ..loadRoles([adminRole])
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.userCreate)
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.userManageRoles)
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.teacherCreate)
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.studentCreate)
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.studentEdit)
+      ..grantPermissionToRole(adminRole.id, PermissionCodes.classManage)
       ..assignRoleToUser('test_admin', adminRole.id)
       ..currentUserId = 'test_admin';
   });
 
   tearDown(() async {
     PermissionService.instance.reset();
+    SyncService.instance.resetStatusForTesting();
     DatabaseHelper.setTestDatabase(null);
     await db.close();
   });
@@ -153,6 +165,10 @@ void main() {
         primaryClassId: 'class-student',
         rollNumber: '09A-99',
         fatherName: 'Hussain Ali',
+        phone: '03001234567',
+        whatsapp: '923001234567',
+        parentPhone: '03007654321',
+        parentWhatsapp: '923007654321',
       ),
     );
 
@@ -165,6 +181,50 @@ void main() {
     expect(student['department_id'], 'dept-1');
     expect(student['academic_session_id'], 'session-1');
     expect(student['current_year'], '1st Year');
+    expect(student['student_phone'], '03001234567');
+    expect(student['student_whatsapp'], '923001234567');
+    expect(student['parent_phone'], '03007654321');
+    expect(student['parent_whatsapp'], '923007654321');
+  });
+
+  test('mirrors linked student contacts to user and profile rows', () async {
+    await createClass('class-linked-student');
+
+    final result = await service.provision(
+      UnifiedUserRequest(
+        createLoginAccount: true,
+        displayName: 'Ayesha Noor',
+        username: 'ayesha',
+        password: 'Welcome@123',
+        roleIds: [await roleId('student')],
+        roleCodes: const ['student'],
+        createStudentRecord: true,
+        primaryClassId: 'class-linked-student',
+        rollNumber: 'ST-10',
+        phone: '03001234567',
+        whatsapp: '923001234567',
+        parentPhone: '03007654321',
+        parentWhatsapp: '923007654321',
+      ),
+    );
+
+    final user = (await db.query(
+      'users',
+      where: 'id = ?',
+      whereArgs: [result.userId],
+    )).single;
+    final student = (await db.query(
+      'students',
+      where: 'id = ?',
+      whereArgs: [result.studentId],
+    )).single;
+
+    expect(user['phone'], '03001234567');
+    expect(user['whatsapp'], '923001234567');
+    expect(student['student_phone'], user['phone']);
+    expect(student['student_whatsapp'], user['whatsapp']);
+    expect(student['parent_phone'], '03007654321');
+    expect(student['parent_whatsapp'], '923007654321');
   });
 
   test(
@@ -202,6 +262,8 @@ void main() {
           createTeacherProfile: true,
           primaryClassId: 'class-teacher',
           subjectIds: const ['subject-1'],
+          phone: '03001234567',
+          whatsapp: '923001234567',
         ),
       );
 
@@ -224,6 +286,10 @@ void main() {
       expect(user['email'], 'nadia@institute.edu');
       expect(teacher['user_id'], user['id']);
       expect(teacher['password'], '');
+      expect(user['phone'], '03001234567');
+      expect(user['whatsapp'], '923001234567');
+      expect(teacher['phone'], user['phone']);
+      expect(teacher['whatsapp'], user['whatsapp']);
       expect(subject['teacher_id'], teacher['id']);
       expect(subject['teacher_name'], 'Nadia Ali');
       expect(

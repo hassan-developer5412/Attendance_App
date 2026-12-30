@@ -14,6 +14,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v15.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v16.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v17.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v18.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v19.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -41,7 +42,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 18,
+      version: 19,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -65,8 +66,18 @@ class DatabaseHelper {
     final info = await db.rawQuery("PRAGMA table_info('users')");
     final columns = info.map((row) => row['name'] as String).toSet();
     await MigrationHelpers.addColumnIfNotExists(db, 'users', 'roll_no', 'TEXT');
-    await MigrationHelpers.addColumnIfNotExists(db, 'users', 'photo_path', 'TEXT NULL');
-    await MigrationHelpers.addColumnIfNotExists(db, 'students', 'photo_path', 'TEXT NULL');
+    await MigrationHelpers.addColumnIfNotExists(
+      db,
+      'users',
+      'photo_path',
+      'TEXT NULL',
+    );
+    await MigrationHelpers.addColumnIfNotExists(
+      db,
+      'students',
+      'photo_path',
+      'TEXT NULL',
+    );
     await MigrationHelpers.addColumnIfNotExists(
       db,
       'users',
@@ -91,6 +102,7 @@ class DatabaseHelper {
     await SchemaMigrationV16.execute(db);
     await SchemaMigrationV17.execute(db);
     await SchemaMigrationV18.execute(db);
+    await SchemaMigrationV19.execute(db);
   }
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -102,56 +114,106 @@ class DatabaseHelper {
     }
     if (oldVersion < 8) {
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'roll_no', 'TEXT',
+        db,
+        'users',
+        'roll_no',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'employee_id', 'TEXT UNIQUE',
+        db,
+        'users',
+        'employee_id',
+        'TEXT UNIQUE',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'display_name', "TEXT NOT NULL DEFAULT ''",
+        db,
+        'users',
+        'display_name',
+        "TEXT NOT NULL DEFAULT ''",
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'role', "TEXT NOT NULL DEFAULT 'admin'",
+        db,
+        'users',
+        'role',
+        "TEXT NOT NULL DEFAULT 'admin'",
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0',
+        db,
+        'users',
+        'is_deleted',
+        'INTEGER NOT NULL DEFAULT 0',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'is_default_password', 'INTEGER NOT NULL DEFAULT 0',
+        db,
+        'users',
+        'is_default_password',
+        'INTEGER NOT NULL DEFAULT 0',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'suspended_reason', 'TEXT',
+        db,
+        'users',
+        'suspended_reason',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0',
+        db,
+        'users',
+        'failed_login_attempts',
+        'INTEGER NOT NULL DEFAULT 0',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'locked_until', 'TEXT',
+        db,
+        'users',
+        'locked_until',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'password_changed_at', 'TEXT',
+        db,
+        'users',
+        'password_changed_at',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'last_login_at', 'TEXT',
+        db,
+        'users',
+        'last_login_at',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'session_expires_at', 'TEXT',
+        db,
+        'users',
+        'session_expires_at',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'auth_user_id', 'TEXT',
+        db,
+        'users',
+        'auth_user_id',
+        'TEXT',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'institute_id',
+        db,
+        'users',
+        'institute_id',
         "TEXT NOT NULL DEFAULT '${AppConstants.defaultInstituteId}'",
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'is_synced', 'INTEGER NOT NULL DEFAULT 0',
+        db,
+        'users',
+        'is_synced',
+        'INTEGER NOT NULL DEFAULT 0',
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'sync_status', "TEXT NOT NULL DEFAULT 'PENDING'",
+        db,
+        'users',
+        'sync_status',
+        "TEXT NOT NULL DEFAULT 'PENDING'",
       );
       await MigrationHelpers.addColumnIfNotExists(
-        db, 'users', 'updated_at', "TEXT NOT NULL DEFAULT (datetime('now'))",
+        db,
+        'users',
+        'updated_at',
+        "TEXT NOT NULL DEFAULT (datetime('now'))",
       );
       await db.execute('''CREATE TABLE IF NOT EXISTS password_reset_codes (
         email TEXT PRIMARY KEY,
@@ -211,6 +273,9 @@ class DatabaseHelper {
     if (oldVersion < 18) {
       await SchemaMigrationV18.execute(db);
     }
+    if (oldVersion < 19) {
+      await SchemaMigrationV19.execute(db);
+    }
     await db.execute('PRAGMA foreign_keys = ON;');
   }
 
@@ -230,7 +295,12 @@ class DatabaseHelper {
     String? orderBy,
   }) async {
     final db = await database;
-    return await db.query(table, where: where, whereArgs: whereArgs, orderBy: orderBy);
+    return await db.query(
+      table,
+      where: where,
+      whereArgs: whereArgs,
+      orderBy: orderBy,
+    );
   }
 
   Future<int> update(

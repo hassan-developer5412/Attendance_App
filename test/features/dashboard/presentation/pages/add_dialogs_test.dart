@@ -21,9 +21,12 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/services/connectivity_service.dart';
+import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/services/user_provisioning_service.dart';
 import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/utils/uuid_utils.dart';
+import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/classes_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/students_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
@@ -274,6 +277,9 @@ void main() {
     await SchemaMigrationV9.execute(testDb);
     await SchemaMigrationV15.execute(testDb);
     DatabaseHelper.setTestDatabase(testDb);
+    SyncService.instance.setConnectivityServiceForTesting(
+      ConnectivityService.forTesting(initialOnline: true),
+    );
     // Reset the global permission service so each test starts from a clean,
     // unauthenticated state, then populate the RBACStore with the permissions
     // required by the PermissionGuard-wrapped "Add ..." buttons.
@@ -317,6 +323,7 @@ void main() {
 
   tearDown(() async {
     PermissionService.instance.reset();
+    SyncService.instance.resetStatusForTesting();
     DatabaseHelper.setTestDatabase(null);
     await testDb.close();
   });
@@ -367,6 +374,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Add role'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(studentRole.name));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, 'Student Login');
@@ -413,26 +422,33 @@ void main() {
 
       await openStudentLoginDialog(tester, username: 'custom.student');
       expect(find.byType(StudentAccountLinkSection), findsOneWidget);
-      expect(find.text('Create login account'), findsOneWidget);
+      expect(find.text('Create login account'), findsNothing);
 
       final rollField = find.widgetWithText(TextFormField, 'Roll Number *');
       await tester.ensureVisible(rollField);
       await tester.enterText(rollField, 'S-100');
       await tester.pump();
 
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
       final loginToggle = find.text('Create login account');
       await tester.ensureVisible(loginToggle);
       await tester.tap(loginToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
       expect(find.byType(StudentAccountLinkSection), findsNothing);
       expect(find.byType(StudentEnrollmentSection), findsOneWidget);
       expect(tester.widget<TextFormField>(rollField).controller!.text, 'S-100');
 
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(loginToggle);
       await tester.tap(loginToggle);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
       expect(find.byType(StudentAccountLinkSection), findsOneWidget);
-      expect(find.text('Create login account'), findsOneWidget);
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
       expect(
@@ -683,6 +699,7 @@ void main() {
       await tester.ensureVisible(existingTeacherOption);
       await tester.tap(existingTeacherOption);
       await tester.pumpAndSettle();
+      expect(find.text('Selected: Existing Teacher'), findsOneWidget);
       final createButton = find.text('Create').last;
       await tester.ensureVisible(createButton);
       await tester.tap(createButton);
@@ -723,6 +740,8 @@ void main() {
           store: store,
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add role'));
       await tester.pumpAndSettle();
 
       for (final removedCode in const <String>[
@@ -786,6 +805,7 @@ void main() {
       final teacherRole = PermissionService.instance.roles.firstWhere(
         (role) => role.code == 'teacher',
       );
+      final provisioningService = _CapturingProvisioningService();
       await tester.pumpWidget(
         wrap(
           Builder(
@@ -802,10 +822,13 @@ void main() {
           departments: store.activeDepartments,
           subjects: store.subjectsSortedByAssignment,
           store: store,
+          provisioningService: provisioningService,
         ),
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('Add role'));
+      await tester.pumpAndSettle();
       final studentRoleChip = find.text(studentRole.name);
       await tester.ensureVisible(studentRoleChip);
       await tester.tap(studentRoleChip);
@@ -852,28 +875,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Existing Student'), findsOneWidget);
       await tester.tap(find.text('Create'));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(seconds: 2)),
-      );
       await tester.pumpAndSettle();
       expect(find.byType(UnifiedUserDialog), findsNothing);
       expect(await dialogResult, isTrue);
-
-      final userId = await tester.runAsync(() async {
-        final users = await testDb.query(
-          'users',
-          where: 'username = ?',
-          whereArgs: ['E-10'],
-        );
-        expect(users, hasLength(1));
-        return users.single['id']! as String;
-      });
-      expect(userId, isNotNull);
-      final linkedStudent = await tester.runAsync(
-        () =>
-            testDb.query('students', where: 'id = ?', whereArgs: [student.id]),
+      expect(
+        provisioningService.lastRequest?.linkExistingStudentId,
+        student.id,
       );
-      expect(linkedStudent?.single['user_id'], userId);
     },
   );
 
@@ -925,7 +933,7 @@ void main() {
   });
 
   for (final mode in UnifiedUserEntryMode.values) {
-    for (final width in <double>[360, 1280]) {
+    for (final width in <double>[360, 375, 390, 412, 1280]) {
       testWidgets(
         '${mode.name} preset renders at ${width.toInt()} dp without overflow',
         (tester) async {
@@ -969,5 +977,83 @@ void main() {
         },
       );
     }
+  }
+
+  for (final width in <double>[360, 412, 1280]) {
+    testWidgets('standalone student enrollment fits at ${width.toInt()} dp', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => UnifiedUserDialog(
+                  mode: UnifiedUserEntryMode.addStudent,
+                  classes: store.classes,
+                  departments: store.activeDepartments,
+                  subjects: store.subjectsSortedByAssignment,
+                  store: store,
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).first, 'Sam Student');
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StudentEnrollmentSection), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final width in <double>[360, 412, 1280]) {
+    testWidgets('edit student contacts fit at ${width.toInt()} dp', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final student = Student(
+        name: 'Sam Student',
+        rollNumber: 'S-102',
+        classId: store.classes.first.id,
+        studentPhone: '0300-1000000',
+        studentWhatsapp: '0300-1000001',
+        parentPhone: '0300-2000000',
+      );
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) =>
+                    EditStudentDialog(student: student, classes: store.classes),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PhoneWhatsAppFields), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
   }
 }

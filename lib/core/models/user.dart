@@ -31,14 +31,18 @@ class User {
     this.sessionExpiresAt,
     this.authUserId,
     this.photoPath,
-  })  : id = id ?? UuidUtils.generate(),
-        createdAt = createdAt ?? DateTime.now().toUtc(),
-        updatedAt = updatedAt ?? DateTime.now().toUtc();
+    this.phone,
+    this.whatsapp,
+  }) : id = id ?? UuidUtils.generate(),
+       createdAt = createdAt ?? DateTime.now().toUtc(),
+       updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String id;
   final String username;
+
   /// Roll number — alternate login identifier (students / staff).
   final String? rollNo;
+
   /// Employee ID — alternate login identifier (staff).
   final String? employeeId;
   final String displayName;
@@ -48,27 +52,38 @@ class User {
   final DateTime updatedAt;
   final SyncStatus syncStatus;
   final bool isDeleted;
+
   /// Whether the account is still using its default password and must be
   /// changed before the dashboard becomes accessible.
   final bool isDefaultPassword;
+
   /// Whether the account is suspended and must not be allowed to log in.
   final bool isSuspended;
   final String? suspendedAt;
   final String? suspendedReason;
+
   /// Consecutive failed password attempts since the last successful login.
   final int failedLoginAttempts;
+
   /// Account is locked until this instant (`null` when not locked).
   final String? lockedUntil;
+
   /// When the password was last changed (ISO-8601 UTC).
   final String? passwordChangedAt;
+
   /// When the user last logged in (ISO-8601 UTC).
   final String? lastLoginAt;
+
   /// Absolute session expiry (ISO-8601 UTC).
   final String? sessionExpiresAt;
+
   /// Linked Supabase Auth user id (nullable).
   final String? authUserId;
+
   /// Storage path in private `profile-photos` bucket (nullable).
   final String? photoPath;
+  final String? phone;
+  final String? whatsapp;
 
   /// True when [lockedUntil] is set and the lockout window has not elapsed.
   bool get isLocked {
@@ -86,7 +101,8 @@ class User {
     final rawUuid = map['uuid']?.toString();
     final rawId = map['id']?.toString();
     // Prefer uuid column when present (v5 rows), fall back to id column (v6).
-    final canonicalId = (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
+    final canonicalId =
+        (rawUuid != null && rawUuid.isNotEmpty && !_looksLikeInteger(rawUuid))
         ? rawUuid
         : (rawId ?? UuidUtils.generate());
 
@@ -117,6 +133,8 @@ class User {
       sessionExpiresAt: map['session_expires_at'] as String?,
       authUserId: map['auth_user_id'] as String?,
       photoPath: map['photo_path'] as String?,
+      phone: map['phone'] as String?,
+      whatsapp: map['whatsapp'] as String?,
     );
   }
 
@@ -146,6 +164,8 @@ class User {
       'session_expires_at': sessionExpiresAt,
       'auth_user_id': authUserId,
       'photo_path': photoPath,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -162,6 +182,8 @@ class User {
       'sync_status': syncStatus.value,
       'is_deleted': isDeleted,
       'photo_path': photoPath,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -188,6 +210,8 @@ class User {
       'locked_until': lockedUntil,
       'password_changed_at': passwordChangedAt,
       'photo_path': photoPath,
+      'phone': phone,
+      'whatsapp': whatsapp,
     };
   }
 
@@ -212,6 +236,8 @@ class User {
     String? sessionExpiresAt,
     String? authUserId,
     Object? photoPath = _unset,
+    Object? phone = _unset,
+    Object? whatsapp = _unset,
   }) {
     return User(
       id: id ?? this.id,
@@ -229,8 +255,7 @@ class User {
       isSuspended: isSuspended ?? this.isSuspended,
       suspendedAt: suspendedAt ?? this.suspendedAt,
       suspendedReason: suspendedReason ?? this.suspendedReason,
-      failedLoginAttempts:
-          failedLoginAttempts ?? this.failedLoginAttempts,
+      failedLoginAttempts: failedLoginAttempts ?? this.failedLoginAttempts,
       lockedUntil: lockedUntil ?? this.lockedUntil,
       passwordChangedAt: passwordChangedAt ?? this.passwordChangedAt,
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,
@@ -239,6 +264,10 @@ class User {
       photoPath: identical(photoPath, _unset)
           ? this.photoPath
           : photoPath as String?,
+      phone: identical(phone, _unset) ? this.phone : phone as String?,
+      whatsapp: identical(whatsapp, _unset)
+          ? this.whatsapp
+          : whatsapp as String?,
     );
   }
 

@@ -14,7 +14,6 @@ class FreshDatabaseCreator {
   FreshDatabaseCreator._();
 
   static Future<void> createAndSeed(Database db) async {
-
     final batch = db.batch();
 
     // ── departments ──────────────────────────────────────────────────────────
@@ -79,7 +78,9 @@ class FreshDatabaseCreator {
         password_changed_at TEXT,
         last_login_at TEXT,
         session_expires_at TEXT,
-        photo_path TEXT
+        photo_path TEXT,
+        phone TEXT,
+        whatsapp TEXT
       )
     ''');
 
@@ -124,6 +125,8 @@ class FreshDatabaseCreator {
         institute_id TEXT NOT NULL DEFAULT '${AppConstants.defaultInstituteId}',
         is_synced INTEGER NOT NULL DEFAULT 0,
         user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        phone TEXT,
+        whatsapp TEXT,
         FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE SET NULL
       )
     ''');
@@ -151,6 +154,10 @@ class FreshDatabaseCreator {
         institute_id TEXT NOT NULL DEFAULT '${AppConstants.defaultInstituteId}',
         is_synced INTEGER NOT NULL DEFAULT 0,
         photo_path TEXT,
+        student_phone TEXT,
+        student_whatsapp TEXT,
+        parent_phone TEXT,
+        parent_whatsapp TEXT,
         FOREIGN KEY (class_id) REFERENCES classes (id) ON DELETE CASCADE
       )
     ''');

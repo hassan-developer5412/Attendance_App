@@ -35,6 +35,7 @@ class ProfilePhotoPicker extends StatelessWidget {
     required this.onPick,
     required this.onRemove,
     this.label = 'Profile photo',
+    this.compact = false,
   });
 
   final String displayName;
@@ -45,6 +46,7 @@ class ProfilePhotoPicker extends StatelessWidget {
   final VoidCallback onPick;
   final VoidCallback onRemove;
   final String label;
+  final bool compact;
 
   bool get _hasEffectivePhoto =>
       pendingBytes != null ||
@@ -57,6 +59,76 @@ class ProfilePhotoPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final effectivePhotoPath = markedForRemoval ? null : existingPhotoPath;
+
+    if (compact) {
+      return OnlineActionGuard.builder(
+        builder: (context, isOnline) => SizedBox(
+          width: 52,
+          height: 52,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fill(
+                child: InkWell(
+                  onTap: (isBusy || !isOnline) ? null : onPick,
+                  customBorder: const CircleBorder(),
+                  child: ProfileAvatar(
+                    displayName: displayName,
+                    photoPath: effectivePhotoPath,
+                    previewBytes: pendingBytes,
+                    radius: 22,
+                    backgroundColor: colorScheme.primaryContainer,
+                    foregroundColor: colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              Positioned(
+                right: -2,
+                bottom: -2,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colorScheme.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colorScheme.surface, width: 2),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(
+                        Icons.camera_alt_outlined,
+                        size: 12,
+                        color: colorScheme.onPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_hasEffectivePhoto)
+                Positioned(
+                  right: -3,
+                  top: -3,
+                  child: Material(
+                    color: colorScheme.errorContainer,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: (isBusy || !isOnline) ? null : onRemove,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 12,
+                          color: colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -94,10 +166,10 @@ class ProfilePhotoPicker extends StatelessWidget {
                   pendingBytes != null
                       ? 'New photo ready (resized to 400×500 JPEG on save)'
                       : markedForRemoval
-                          ? 'Photo will be removed when saved'
-                          : _hasEffectivePhoto
-                              ? 'Uploaded • Admin only'
-                              : 'Optional • JPG, PNG, or WEBP',
+                      ? 'Photo will be removed when saved'
+                      : _hasEffectivePhoto
+                      ? 'Uploaded • Admin only'
+                      : 'Optional • JPG, PNG, or WEBP',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                   ),

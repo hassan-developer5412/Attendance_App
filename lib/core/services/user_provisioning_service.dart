@@ -111,6 +111,8 @@ class UnifiedUserRequest {
     this.createStudentRecord = false,
     this.rollNumber,
     this.fatherName = '',
+    this.phone,
+    this.whatsapp,
     this.studentPhone,
     this.studentWhatsapp,
     this.parentPhone,
@@ -172,7 +174,8 @@ class UnifiedUserRequest {
 
   /// Optional father name for the student record.
   final String fatherName;
-
+  final String? phone;
+  final String? whatsapp;
   final String? studentPhone;
   final String? studentWhatsapp;
   final String? parentPhone;
@@ -282,6 +285,10 @@ class UserProvisioningService {
     final createTeacherProfile =
         request.createTeacherProfile ??
         resolvedRoleCodes.contains(UserRole.teacher.code);
+    String? resolvedPhone = request.phone;
+    String? resolvedWhatsapp = request.whatsapp;
+    String? resolvedParentPhone = request.parentPhone;
+    String? resolvedParentWhatsapp = request.parentWhatsapp;
 
     String? teacherClassDepartmentId;
     if (createTeacherProfile && request.primaryClassId != null) {
@@ -321,7 +328,7 @@ class UserProvisioningService {
     if (createTeacherProfile && request.linkedTeacherId != null) {
       final existingTeacher = await db.query(
         'teachers',
-        columns: ['id'],
+        columns: ['id', 'phone', 'whatsapp'],
         where: 'id = ? AND user_id IS NULL AND is_deleted = 0',
         whereArgs: [request.linkedTeacherId],
         limit: 1,
@@ -331,6 +338,34 @@ class UserProvisioningService {
           'Teacher cannot be linked: ${request.linkedTeacherId}',
         );
       }
+      resolvedPhone ??= existingTeacher.single['phone'] as String?;
+      resolvedWhatsapp ??= existingTeacher.single['whatsapp'] as String?;
+    }
+
+    if (!request.createStudentRecord && request.linkExistingStudentId != null) {
+      final existingStudent = await db.query(
+        'students',
+        columns: [
+          'student_phone',
+          'student_whatsapp',
+          'parent_phone',
+          'parent_whatsapp',
+        ],
+        where: 'id = ? AND is_deleted = 0',
+        whereArgs: [request.linkExistingStudentId],
+        limit: 1,
+      );
+      if (existingStudent.isEmpty) {
+        throw ArgumentError(
+          'Student cannot be linked: ${request.linkExistingStudentId}',
+        );
+      }
+      resolvedPhone ??= existingStudent.single['student_phone'] as String?;
+      resolvedWhatsapp ??=
+          existingStudent.single['student_whatsapp'] as String?;
+      resolvedParentPhone ??= existingStudent.single['parent_phone'] as String?;
+      resolvedParentWhatsapp ??=
+          existingStudent.single['parent_whatsapp'] as String?;
     }
 
     if (createTeacherProfile) {
@@ -466,6 +501,8 @@ class UserProvisioningService {
             'is_default_password': request.isDefaultPassword ? 1 : 0,
             'is_suspended': 0,
             'failed_login_attempts': 0,
+            'phone': resolvedPhone,
+            'whatsapp': resolvedWhatsapp,
           });
         }
 
@@ -526,6 +563,8 @@ class UserProvisioningService {
                 'department_id':
                     resolvedTeacherDepartmentId ?? teacherRow['department_id'],
                 'class_id': request.primaryClassId ?? teacherRow['class_id'],
+                'phone': resolvedPhone,
+                'whatsapp': resolvedWhatsapp,
                 'updated_at': now,
                 'sync_status': 'PENDING',
               },
@@ -551,6 +590,8 @@ class UserProvisioningService {
               'is_active': 1,
               'employee_code': 'FAC-${teacherId.substring(0, 8)}',
               'designation': 'Instructor',
+              'phone': resolvedPhone,
+              'whatsapp': resolvedWhatsapp,
               'created_at': now,
               'updated_at': now,
               'sync_status': 'PENDING',
@@ -616,10 +657,10 @@ class UserProvisioningService {
                 : AcademicYears.defaultValue,
             'registration_no': 'REG-$rollNumber',
             'father_name': request.fatherName.trim(),
-            'student_phone': request.studentPhone,
-            'student_whatsapp': request.studentWhatsapp,
-            'parent_phone': request.parentPhone,
-            'parent_whatsapp': request.parentWhatsapp,
+            'student_phone': request.studentPhone ?? resolvedPhone,
+            'student_whatsapp': request.studentWhatsapp ?? resolvedWhatsapp,
+            'parent_phone': resolvedParentPhone,
+            'parent_whatsapp': resolvedParentWhatsapp,
             'status': 'ACTIVE',
             'is_active': 1,
             'created_at': now,
@@ -636,6 +677,19 @@ class UserProvisioningService {
             request.linkExistingStudentId != null &&
             request.createLoginAccount &&
             createdUserId != null) {
+          await txn.update(
+            'students',
+            {
+              'student_phone': resolvedPhone,
+              'student_whatsapp': resolvedWhatsapp,
+              'parent_phone': resolvedParentPhone,
+              'parent_whatsapp': resolvedParentWhatsapp,
+              'updated_at': now,
+              'sync_status': 'PENDING',
+            },
+            where: 'id = ?',
+            whereArgs: [request.linkExistingStudentId],
+          );
           await _studentRepository.linkToUser(
             studentId: request.linkExistingStudentId!,
             userId: createdUserId,

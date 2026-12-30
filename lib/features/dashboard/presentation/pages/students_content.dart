@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter/services.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/user.dart';
@@ -15,7 +14,7 @@ import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
-import 'package:attendance_app/core/utils/contact_launcher.dart';
+import 'package:attendance_app/core/widgets/contact_action_sheet.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 
@@ -173,173 +172,6 @@ class _StudentsContentState extends State<StudentsContent> {
         ),
       );
     }
-  }
-
-  bool _hasContactNumbers(Student student) => [
-    student.parentPhone,
-    student.parentWhatsapp,
-    student.studentPhone,
-    student.studentWhatsapp,
-  ].any((number) => number?.trim().isNotEmpty == true);
-
-  Future<void> _showContactActions(Student student, String classLabel) async {
-    final isMobile = AppResponsive.isMobileWidth(
-      MediaQuery.sizeOf(context).width,
-    );
-    final greeting =
-        'Assalam-o-Alaikum, regarding student ${student.name} '
-        '(Roll No. ${student.rollNumber}, $classLabel)...';
-
-    if (isMobile) {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (context) =>
-            SafeArea(child: _contactActionsContent(context, student, greeting)),
-      );
-    } else {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Contact student / parent'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: _contactActionsContent(context, student, greeting),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Close'),
-            ),
-          ],
-        ),
-      );
-    }
-  }
-
-  Widget _contactActionsContent(
-    BuildContext context,
-    Student student,
-    String greeting,
-  ) {
-    final groups = <Widget>[];
-    if (_hasNumber(student.parentPhone) || _hasNumber(student.parentWhatsapp)) {
-      groups.add(
-        _contactGroup(
-          context,
-          title: 'Parent',
-          phone: student.parentPhone,
-          whatsapp: student.parentWhatsapp,
-          greeting: greeting,
-        ),
-      );
-    }
-    if (_hasNumber(student.studentPhone) ||
-        _hasNumber(student.studentWhatsapp)) {
-      if (groups.isNotEmpty) groups.add(const Divider(height: 24));
-      groups.add(
-        _contactGroup(
-          context,
-          title: 'Student',
-          phone: student.studentPhone,
-          whatsapp: student.studentWhatsapp,
-          greeting: greeting,
-        ),
-      );
-    }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: groups,
-      ),
-    );
-  }
-
-  bool _hasNumber(String? value) => value?.trim().isNotEmpty == true;
-
-  Widget _contactGroup(
-    BuildContext context, {
-    required String title,
-    required String? phone,
-    required String? whatsapp,
-    required String greeting,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        if (_hasNumber(phone))
-          _contactNumberRow(
-            context,
-            label: 'Phone',
-            number: phone!,
-            actionLabel: 'Call',
-            actionIcon: Icons.call_outlined,
-            onAction: () => ContactLauncher.launchPhoneCall(context, phone),
-          ),
-        if (_hasNumber(whatsapp))
-          _contactNumberRow(
-            context,
-            label: 'WhatsApp',
-            number: whatsapp!,
-            actionLabel: 'WhatsApp',
-            actionIcon: Icons.chat_outlined,
-            onAction: () => ContactLauncher.launchWhatsApp(
-              context,
-              whatsapp,
-              message: greeting,
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _contactNumberRow(
-    BuildContext context, {
-    required String label,
-    required String number,
-    required String actionLabel,
-    required IconData actionIcon,
-    required VoidCallback onAction,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$label: $number', maxLines: 2, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton.icon(
-                onPressed: onAction,
-                icon: Icon(actionIcon, size: 18),
-                label: Text(actionLabel),
-              ),
-              TextButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: number));
-                  if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Phone number copied'),
-                      behavior: SnackBarBehavior.floating,
-                      duration: Duration(seconds: 2),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.copy_outlined, size: 18),
-                label: const Text('Copy'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
   }
 
   Future<void> _showPromoteDialog(InstituteStore store, Student student) async {
@@ -642,35 +474,38 @@ class _StudentsContentState extends State<StudentsContent> {
                                         (user) => user.id == student.userId,
                                       )
                                       .firstOrNull;
-                            final hasContactNumbers = _hasContactNumbers(
-                              student,
-                            );
                             final classLabel =
                                 cls?.displayName ??
                                 store.classLabel(student.classId);
 
                             final actionButtons = <Widget>[
-                              IconButton(
-                                tooltip: hasContactNumbers
-                                    ? 'Contact student / parent'
-                                    : 'No contact numbers saved',
+                              ContactActionButton(
+                                title: 'student / parent',
+                                subtitle:
+                                    '${student.name} - Roll No. ${student.rollNumber}, $classLabel',
+                                groups: [
+                                  ContactActionGroup(
+                                    title: 'Parent',
+                                    phone: student.parentPhone,
+                                    whatsapp: student.parentWhatsapp,
+                                    whatsappMessage:
+                                        'Assalam-o-Alaikum, regarding student '
+                                        '${student.name} (Roll No. '
+                                        '${student.rollNumber}, $classLabel)...',
+                                  ),
+                                  ContactActionGroup(
+                                    title: 'Student',
+                                    phone: student.studentPhone,
+                                    whatsapp: student.studentWhatsapp,
+                                    whatsappMessage:
+                                        'Assalam-o-Alaikum, regarding student '
+                                        '${student.name} (Roll No. '
+                                        '${student.rollNumber}, $classLabel)...',
+                                  ),
+                                ],
                                 visualDensity: isMobile
                                     ? VisualDensity.compact
                                     : VisualDensity.standard,
-                                icon: Icon(
-                                  Icons.contact_phone_outlined,
-                                  color: hasContactNumbers
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurface.withValues(
-                                          alpha: 0.38,
-                                        ),
-                                ),
-                                onPressed: hasContactNumbers
-                                    ? () => _showContactActions(
-                                        student,
-                                        classLabel,
-                                      )
-                                    : null,
                               ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,

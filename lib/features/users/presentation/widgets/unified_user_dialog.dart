@@ -15,6 +15,7 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
+import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_account_link_section.dart';
@@ -69,11 +70,13 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   String? _studentWhatsapp;
   String? _parentPhone;
   String? _parentWhatsapp;
+  String? _phone;
+  String? _whatsapp;
   String? _linkExistingStudentId;
   String? _linkExistingTeacherId;
   String _lastAutoFilledUsername = '';
   bool _isStudentMode = false;
-  bool _allowAdditionalRoles = false;
+  bool _showAdditionalRoles = false;
   bool _isSaving = false;
   bool _obscurePassword = true;
   bool _usernameEditedManually = false;
@@ -185,17 +188,6 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     ];
   }
 
-  bool get _roleLocked {
-    switch (widget.mode) {
-      case UnifiedUserEntryMode.addTeacher:
-        return !_allowAdditionalRoles;
-      case UnifiedUserEntryMode.addStudent:
-        return true;
-      case UnifiedUserEntryMode.createUser:
-        return false;
-    }
-  }
-
   bool get _showStep2 {
     final selectedRoles = _allRoles.where(
       (role) => _selectedRoleIds.contains(role.id),
@@ -203,23 +195,14 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     return _createTeacherProfile ||
         _createStudentRecord ||
         (_selectedRoleCodes.contains('student') && _createLoginAccount) ||
-        (selectedRoles.any(
-              (role) =>
-                  !role.isInstituteWide && !Role.isCodeInstituteWide(role.code),
-            ) &&
-            widget.departments.isNotEmpty) ||
-        _departmentIds.isNotEmpty ||
-        _subjectIds.isNotEmpty;
-  }
-
-  bool get _showLoginNote {
-    return !_canCreateUser &&
-        (widget.mode == UnifiedUserEntryMode.addTeacher ||
-            widget.mode == UnifiedUserEntryMode.addStudent);
+        selectedRoles.any(
+          (role) =>
+              !role.isInstituteWide && !Role.isCodeInstituteWide(role.code),
+        );
   }
 
   List<String> get _teachingProfileRoleCodes {
-    return <String>['teacher', 'hod', 'admin'];
+    return <String>['teacher', 'hod', 'principal', 'vice_principal', 'admin'];
   }
 
   bool get _canOfferTeachingProfile => _allRoles.any(
@@ -295,6 +278,8 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
       final request = UnifiedUserRequest(
         createLoginAccount: _createLoginAccount,
         displayName: _displayNameController.text.trim(),
+        phone: _phone,
+        whatsapp: _whatsapp,
         email: _emailController.text.trim().isNotEmpty
             ? _emailController.text.trim()
             : null,
@@ -394,7 +379,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
       insetPadding: AppResponsive.dialogInsetPadding,
       title: Text(step1Title),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: const BoxConstraints(maxWidth: 760),
         child: SizedBox(
           width: double.maxFinite,
           child: Form(
@@ -441,214 +426,241 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   }
 
   List<Widget> _buildStep1(ThemeData theme, ColorScheme colorScheme) {
+    final selectedRoles = _allRoles
+        .where((role) => _selectedRoleIds.contains(role.id))
+        .toList();
     return [
-      TextFormField(
-        controller: _displayNameController,
-        decoration: const InputDecoration(
-          labelText: 'Full Name *',
-          hintText: 'e.g. Ahmad Khan',
-          prefixIcon: Icon(Icons.person_outline_rounded),
-        ),
-        validator: (v) =>
-            (v == null || v.trim().isEmpty) &&
-                !(_createLoginAccount && _selectedRoleCodes.contains('student'))
-            ? 'Full name is required'
-            : null,
+      Row(
+        children: [
+          if (_isAdmin) ...[
+            ProfilePhotoPicker(
+              compact: true,
+              displayName: _displayNameController.text.trim().isNotEmpty
+                  ? _displayNameController.text.trim()
+                  : 'User',
+              pendingBytes: _pendingPhotoBytes,
+              isBusy: _isSaving,
+              label: 'Profile photo',
+              onPick: () async {
+                final bytes = await pickProfilePhotoWithFeedback(context);
+                if (bytes == null || !mounted) return;
+                setState(() => _pendingPhotoBytes = bytes);
+              },
+              onRemove: () => setState(() => _pendingPhotoBytes = null),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: TextFormField(
+              controller: _displayNameController,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Full Name *',
+                hintText: 'e.g. Ahmad Khan',
+                prefixIcon: Icon(Icons.person_outline_rounded),
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) &&
+                      !(_createLoginAccount &&
+                          _selectedRoleCodes.contains('student'))
+                  ? 'Full name is required'
+                  : null,
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 12),
-
-      TextFormField(
-        controller: _emailController,
-        keyboardType: TextInputType.emailAddress,
-        decoration: const InputDecoration(
-          labelText: 'Email (Optional)',
-          hintText: 'Used for cloud login / password recovery. Leave blank to auto-generate.',
-          prefixIcon: Icon(Icons.email_outlined),
-        ),
+      const SizedBox(height: 8),
+      ResponsiveFormRow(
+        minRowWidth: 600,
+        children: [
+          PhoneWhatsAppFields(
+            onChanged: (value) {
+              _phone = value.phone;
+              _whatsapp = value.whatsapp;
+            },
+          ),
+          TextFormField(
+            controller: _emailController,
+            keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(
+              labelText: 'Email (Optional)',
+              hintText: 'Optional',
+              prefixIcon: Icon(Icons.email_outlined),
+            ),
+          ),
+        ],
       ),
-      const SizedBox(height: 12),
-
-      Text(
-        'Account Roles',
-        style: theme.textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.bold,
-        ),
+      const SizedBox(height: 8),
+      Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(
+            'Account Roles',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (_canManageRoles)
+            ActionChip(
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(
+                _showAdditionalRoles ? Icons.remove_rounded : Icons.add_rounded,
+                size: 16,
+              ),
+              label: Text(_showAdditionalRoles ? 'Done' : 'Add role'),
+              onPressed: () {
+                setState(() {
+                  _showAdditionalRoles = !_showAdditionalRoles;
+                });
+              },
+            ),
+        ],
+      ),
+      const SizedBox(height: 2),
+      Wrap(
+        spacing: 6,
+        runSpacing: 2,
+        children: [
+          ...selectedRoles.map(
+            (role) => FilterChip(
+              visualDensity: VisualDensity.compact,
+              label: Text(role.name),
+              selected: true,
+              onSelected:
+                  _canManageRoles &&
+                      !(widget.mode == UnifiedUserEntryMode.addTeacher &&
+                          role.code == UserRole.teacher.code) &&
+                      !(widget.mode == UnifiedUserEntryMode.addStudent &&
+                          role.code == UserRole.student.code)
+                  ? (value) => _toggleRole(role, value)
+                  : null,
+            ),
+          ),
+          if (_showAdditionalRoles)
+            ..._allRoles
+                .where(
+                  (role) =>
+                      !_selectedRoleIds.contains(role.id) && _canManageRoles,
+                )
+                .map(
+                  (role) => FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      role.isCustom ? '${role.name} (Custom)' : role.name,
+                    ),
+                    selected: false,
+                    onSelected: (value) {
+                      if (value) _toggleRole(role, true);
+                    },
+                  ),
+                ),
+        ],
       ),
       const SizedBox(height: 6),
-      if (widget.mode == UnifiedUserEntryMode.addTeacher && _canManageRoles)
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Add additional roles'),
-          value: _allowAdditionalRoles,
-          onChanged: (value) => setState(() => _allowAdditionalRoles = value),
-        ),
-      Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        children: _allRoles
-            .where(
-              (role) =>
-                  _roleLocked ||
-                  _canManageRoles ||
-                  !_isRestrictedRole(role.code),
-            )
-            .map((role) {
-              final selected = _selectedRoleIds.contains(role.id);
-              return FilterChip(
-                label: Text(
-                  role.isCustom ? '${role.name} (Custom)' : role.name,
-                ),
-                selected: selected,
-                onSelected: _roleLocked
-                    ? null
-                    : (value) => _toggleRole(role, value),
-              );
-            })
-            .toList(),
-      ),
-      if (_isAdmin) ...[
-        const SizedBox(height: 12),
-        ProfilePhotoPicker(
-          displayName: _displayNameController.text.trim().isNotEmpty
-              ? _displayNameController.text.trim()
-              : 'User',
-          pendingBytes: _pendingPhotoBytes,
-          isBusy: _isSaving,
-          label: widget.mode == UnifiedUserEntryMode.addStudent
-              ? 'Student photo'
-              : 'Profile photo',
-          onPick: () async {
-            final bytes = await pickProfilePhotoWithFeedback(context);
-            if (bytes == null || !mounted) return;
-            setState(() => _pendingPhotoBytes = bytes);
-          },
-          onRemove: () => setState(() => _pendingPhotoBytes = null),
-        ),
-      ],
-      const SizedBox(height: 12),
-
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Checkbox(
-          value: _createLoginAccount,
-          onChanged: _canCreateUser
-              ? (val) => setState(() => _createLoginAccount = val ?? false)
-              : null,
-        ),
-        title: const Text('Create login account'),
-        subtitle: const Text(
-          'Creates credentials so the user can sign in.',
-          style: TextStyle(fontSize: 12),
-        ),
+      InkWell(
+        borderRadius: BorderRadius.circular(8),
         onTap: _canCreateUser
             ? () => setState(() => _createLoginAccount = !_createLoginAccount)
             : null,
-      ),
-      if (_showLoginNote) ...[
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Colors.amber.shade50,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.amber.shade200),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, size: 18, color: Colors.amber.shade800),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'You can create a profile but need `user.create` to generate login credentials.',
-                  style: TextStyle(fontSize: 12, color: Colors.amber.shade800),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      if (_createLoginAccount) ...[
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _usernameController,
-          onChanged: (_) => _usernameEditedManually = true,
-          decoration: const InputDecoration(
-            labelText: 'Username *',
-            hintText: 'e.g. ahmad_khan',
-            prefixIcon: Icon(Icons.alternate_email_rounded),
-          ),
-          validator: (v) =>
-              _createLoginAccount &&
-                  (v == null || v.trim().isEmpty) &&
-                  !_selectedRoleCodes.contains('student')
-              ? 'Username is required'
-              : null,
-        ),
-        const SizedBox(height: 12),
-        TextFormField(
-          controller: _passwordController,
-          obscureText: _obscurePassword,
-          decoration: InputDecoration(
-            labelText: 'Initial Password *',
-            prefixIcon: const Icon(Icons.lock_outline_rounded),
-            suffixIcon: IconButton(
-              icon: Icon(
-                _obscurePassword
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
-              onPressed: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+        child: Row(
+          children: [
+            Switch.adaptive(
+              value: _createLoginAccount,
+              onChanged: _canCreateUser
+                  ? (value) => setState(() => _createLoginAccount = value)
+                  : null,
             ),
-          ),
-          validator: (v) => _createLoginAccount && (v == null || v.length < 6)
-              ? 'Password must be at least 6 characters'
-              : null,
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.blue.shade200),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                Icons.info_outline_rounded,
-                size: 18,
-                color: Colors.blue.shade800,
+            const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Create login account',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  if (!_canCreateUser)
+                    Text(
+                      'Requires user.create permission.',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'This account will be flagged with a default password. The user must change it on first login.',
-                  style: TextStyle(fontSize: 12, color: Colors.blue.shade900),
+            ),
+          ],
+        ),
+      ),
+      if (_createLoginAccount) ...[
+        const SizedBox(height: 6),
+        ResponsiveFormRow(
+          minRowWidth: 600,
+          children: [
+            TextFormField(
+              controller: _usernameController,
+              onChanged: (_) => _usernameEditedManually = true,
+              decoration: const InputDecoration(
+                labelText: 'Username *',
+                hintText: 'e.g. ahmad_khan',
+                prefixIcon: Icon(Icons.alternate_email_rounded),
+              ),
+              validator: (v) =>
+                  _createLoginAccount &&
+                      (v == null || v.trim().isEmpty) &&
+                      !_selectedRoleCodes.contains('student')
+                  ? 'Username is required'
+                  : null,
+            ),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: 'Initial Password *',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
-            ],
+              validator: (v) =>
+                  _createLoginAccount && (v == null || v.length < 6)
+                  ? 'Password must be at least 6 characters'
+                  : null,
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 4, top: 2),
+          child: Text(
+            'Default password — user must change on first login.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
       ],
       if (!_isStudentMode &&
           _canOfferTeachingProfile &&
-          _selectedRoleCodes.every((code) => code != 'teacher')) ...[
-        const SizedBox(height: 12),
-        ListTile(
+          !_selectedRoleCodes.contains('teacher') &&
+          !_selectedRoleCodes.contains('student')) ...[
+        const SizedBox(height: 4),
+        SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Checkbox(
-            value: _createTeacherProfile,
-            onChanged: (val) =>
-                setState(() => _createTeacherProfile = val ?? false),
-          ),
-          title: const Text('Also create teaching profile & assign subjects'),
-          subtitle: const Text(
-            'Optional for non-teacher roles.',
-            style: TextStyle(fontSize: 12),
-          ),
-          onTap: () =>
-              setState(() => _createTeacherProfile = !_createTeacherProfile),
+          dense: true,
+          visualDensity: VisualDensity.compact,
+          value: _createTeacherProfile,
+          onChanged: (value) => setState(() => _createTeacherProfile = value),
+          title: const Text('Also create teaching profile'),
         ),
       ],
     ];
@@ -672,28 +684,8 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
               !role.isInstituteWide && !Role.isCodeInstituteWide(role.code),
         );
     final hasStudentRole = _selectedRoleCodes.contains('student');
-    if (hasStudentRole && _canCreateUser) {
-      sections.add(
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Checkbox(
-            value: _createLoginAccount,
-            onChanged: (value) =>
-                setState(() => _createLoginAccount = value ?? false),
-          ),
-          title: const Text('Create login account'),
-          subtitle: const Text(
-            'Create or link a login account for this student.',
-            style: TextStyle(fontSize: 12),
-          ),
-          onTap: () =>
-              setState(() => _createLoginAccount = !_createLoginAccount),
-        ),
-      );
-      sections.add(const SizedBox(height: 8));
-    }
 
-    if (hasDepartmentScopedRole && widget.departments.isNotEmpty) {
+    if (hasDepartmentScopedRole) {
       sections.add(
         DepartmentScopeSection(
           departments: widget.departments,
@@ -703,19 +695,10 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           onChanged: (ids) => setState(() => _departmentIds = ids.toList()),
         ),
       );
-      sections.add(const SizedBox(height: 16));
+      sections.add(const SizedBox(height: 12));
     }
 
     if (_createTeacherProfile && classes.isNotEmpty) {
-      sections.add(
-        Text(
-          'Primary Class',
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-      sections.add(const SizedBox(height: 6));
       sections.add(
         AppDropdownButtonFormField<String?>(
           key: ValueKey('primary-class-${safePrimaryClassId ?? 'none'}'),
@@ -752,7 +735,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           },
         ),
       );
-      sections.add(const SizedBox(height: 16));
+      sections.add(const SizedBox(height: 12));
 
       sections.add(
         TeacherSubjectsSection(
@@ -763,7 +746,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
           onChanged: (ids) => setState(() => _subjectIds = ids.toList()),
         ),
       );
-      sections.add(const SizedBox(height: 16));
+      sections.add(const SizedBox(height: 12));
     }
 
     if (_createTeacherProfile && _createLoginAccount) {
@@ -801,6 +784,10 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
               if (selection.enrollment != null) {
                 _rollNumber = selection.enrollment!.rollNumber;
                 _fatherName = selection.enrollment!.fatherName;
+                _studentPhone = selection.enrollment!.studentPhone;
+                _studentWhatsapp = selection.enrollment!.studentWhatsapp;
+                _parentPhone = selection.enrollment!.parentPhone;
+                _parentWhatsapp = selection.enrollment!.parentWhatsapp;
                 _primaryClassId = selection.enrollment!.classId;
                 final classId = selection.enrollment!.classId;
                 if (classId != null) {
@@ -998,6 +985,7 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
   }
 
   void _toggleRole(Role role, bool selected) {
+    if (!_canManageRoles) return;
     setState(() {
       if (selected) {
         _selectedRoleIds.add(role.id);
@@ -1020,12 +1008,5 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
         if (selected) _createLoginAccount = false;
       }
     });
-  }
-
-  bool _isRestrictedRole(String code) {
-    if (!_canManageRoles) {
-      return code != 'teacher' && code != 'student';
-    }
-    return false;
   }
 }

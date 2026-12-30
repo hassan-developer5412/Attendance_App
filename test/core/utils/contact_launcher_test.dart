@@ -3,14 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:attendance_app/core/utils/contact_launcher.dart';
 
 void main() {
-  test('normalizes phone dialer numbers while preserving a leading plus', () {
+  test('cleans phone dialer numbers to digits only', () {
     expect(
       ContactLauncher.normalizePhoneNumber('(0300) 123-4567'),
       '03001234567',
     );
     expect(
       ContactLauncher.normalizePhoneNumber('+92 300 1234567'),
-      '+923001234567',
+      '923001234567',
     );
   });
 

@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 class StudentEnrollmentData {
@@ -62,14 +64,12 @@ class StudentEnrollmentSection extends StatefulWidget {
 class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
   late final TextEditingController _rollController;
   late final TextEditingController _fatherNameController;
-  late final TextEditingController _studentPhoneController;
-  late final TextEditingController _studentWhatsappController;
-  late final TextEditingController _parentPhoneController;
-  late final TextEditingController _parentWhatsappController;
   String? _selectedClassId;
   bool _createLogin = false;
-  bool _studentWhatsappSameAsPhone = true;
-  bool _parentWhatsappSameAsPhone = true;
+  String? _studentPhone;
+  String? _studentWhatsapp;
+  String? _parentPhone;
+  String? _parentWhatsapp;
 
   List<SchoolClass> get _availableClasses => widget.classes
       .where((schoolClass) => schoolClass.id.isNotEmpty)
@@ -94,10 +94,6 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
     super.initState();
     _rollController = TextEditingController(text: widget.initialRollNumber);
     _fatherNameController = TextEditingController();
-    _studentPhoneController = TextEditingController();
-    _studentWhatsappController = TextEditingController();
-    _parentPhoneController = TextEditingController();
-    _parentWhatsappController = TextEditingController();
     _selectedClassId = widget.initialClassId;
     _createLogin = widget.createLogin;
   }
@@ -106,10 +102,6 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
   void dispose() {
     _rollController.dispose();
     _fatherNameController.dispose();
-    _studentPhoneController.dispose();
-    _studentWhatsappController.dispose();
-    _parentPhoneController.dispose();
-    _parentWhatsappController.dispose();
     super.dispose();
   }
 
@@ -127,33 +119,12 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
         classId: _selectedClassId,
         createLogin: _createLogin,
         fatherName: _fatherNameController.text.trim(),
-        studentPhone: _nullableValue(_studentPhoneController.text),
-        studentWhatsapp: _nullableValue(_studentWhatsappController.text),
-        parentPhone: _nullableValue(_parentPhoneController.text),
-        parentWhatsapp: _nullableValue(_parentWhatsappController.text),
+        studentPhone: _studentPhone,
+        studentWhatsapp: _studentWhatsapp,
+        parentPhone: _parentPhone,
+        parentWhatsapp: _parentWhatsapp,
         username: _createLogin ? _rollController.text.trim() : null,
       ),
-    );
-  }
-
-  String? _nullableValue(String value) {
-    final trimmed = value.trim();
-    return trimmed.isEmpty ? null : trimmed;
-  }
-
-  Widget _sameAsPhoneToggle({
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return CheckboxListTile(
-      value: value,
-      onChanged: (enabled) => onChanged(enabled ?? false),
-      title: Text(label, style: const TextStyle(fontSize: 13)),
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      controlAffinity: ListTileControlAffinity.leading,
-      visualDensity: VisualDensity.compact,
     );
   }
 
@@ -195,132 +166,76 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
         ),
         const SizedBox(height: 4),
 
-        TextFormField(
-          controller: _rollController,
-          decoration: const InputDecoration(
-            labelText: 'Roll Number *',
-            hintText: 'e.g. 09A-21',
-            prefixIcon: Icon(Icons.badge_outlined),
-          ),
-          onChanged: (_) => _emit(),
-          validator: (v) => (v == null || v.trim().isEmpty)
-              ? 'Roll number is required'
-              : null,
+        ResponsiveFormRow(
+          minRowWidth: 600,
+          children: [
+            TextFormField(
+              controller: _rollController,
+              decoration: const InputDecoration(
+                labelText: 'Roll Number *',
+                hintText: 'e.g. 09A-21',
+                prefixIcon: Icon(Icons.badge_outlined),
+              ),
+              onChanged: (_) => _emit(),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Roll number is required'
+                  : null,
+            ),
+            TextFormField(
+              controller: _fatherNameController,
+              decoration: const InputDecoration(
+                labelText: "Father's Name",
+                hintText: 'Optional',
+                prefixIcon: Icon(Icons.person_outline_rounded),
+              ),
+              onChanged: (_) => _emit(),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
-        TextFormField(
-          controller: _fatherNameController,
-          decoration: const InputDecoration(
-            labelText: "Father's Name",
-            hintText: 'Optional',
-            prefixIcon: Icon(Icons.person_outline_rounded),
-          ),
-          onChanged: (_) => _emit(),
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _studentPhoneController,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Student Phone Number',
-            hintText: 'Optional',
-            prefixIcon: Icon(Icons.phone_outlined),
-          ),
-          onChanged: (value) {
-            if (_studentWhatsappSameAsPhone) {
-              _studentWhatsappController.text = value;
-            }
-            _emit();
-          },
-        ),
-        _sameAsPhoneToggle(
-          label: 'Student WhatsApp — Same as Phone',
-          value: _studentWhatsappSameAsPhone,
-          onChanged: (same) {
-            setState(() {
-              _studentWhatsappSameAsPhone = same;
-              if (same) {
-                _studentWhatsappController.text = _studentPhoneController.text;
-              }
-            });
-            _emit();
-          },
-        ),
-        TextFormField(
-          controller: _studentWhatsappController,
-          enabled: !_studentWhatsappSameAsPhone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Student WhatsApp Number',
-            hintText: 'Optional',
-            prefixIcon: Icon(Icons.chat_outlined),
-          ),
-          onChanged: (_) => _emit(),
-        ),
-        const SizedBox(height: 8),
-        TextFormField(
-          controller: _parentPhoneController,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Parent Phone Number',
-            hintText: 'Optional',
-            prefixIcon: Icon(Icons.phone_outlined),
-          ),
-          onChanged: (value) {
-            if (_parentWhatsappSameAsPhone) {
-              _parentWhatsappController.text = value;
-            }
-            _emit();
-          },
-        ),
-        _sameAsPhoneToggle(
-          label: 'Parent WhatsApp — Same as Phone',
-          value: _parentWhatsappSameAsPhone,
-          onChanged: (same) {
-            setState(() {
-              _parentWhatsappSameAsPhone = same;
-              if (same) {
-                _parentWhatsappController.text = _parentPhoneController.text;
-              }
-            });
-            _emit();
-          },
-        ),
-        TextFormField(
-          controller: _parentWhatsappController,
-          enabled: !_parentWhatsappSameAsPhone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Parent WhatsApp Number',
-            hintText: 'Optional',
-            prefixIcon: Icon(Icons.chat_outlined),
-          ),
-          onChanged: (_) => _emit(),
-        ),
-        const SizedBox(height: 8),
-        if (widget.canCreateLogin) ...[
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Checkbox(
-              value: _createLogin,
-              onChanged: (val) {
-                setState(() => _createLogin = val ?? false);
+        ResponsiveFormRow(
+          minRowWidth: 600,
+          children: [
+            PhoneWhatsAppFields(
+              phoneLabel: 'Student Phone',
+              whatsappLabel: 'Student WhatsApp',
+              sameAsPhoneLabel: 'Student WhatsApp same as phone',
+              onChanged: (value) {
+                _studentPhone = value.phone;
+                _studentWhatsapp = value.whatsapp;
                 _emit();
               },
             ),
+            PhoneWhatsAppFields(
+              phoneLabel: 'Parent Phone',
+              whatsappLabel: 'Parent WhatsApp',
+              sameAsPhoneLabel: 'Parent WhatsApp same as phone',
+              onChanged: (value) {
+                _parentPhone = value.phone;
+                _parentWhatsapp = value.whatsapp;
+                _emit();
+              },
+            ),
+          ],
+        ),
+        if (widget.canCreateLogin) ...[
+          const SizedBox(height: 4),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
             title: const Text('Create login account'),
             subtitle: const Text(
               'Auto-fills username from Roll Number.',
               style: TextStyle(fontSize: 12),
             ),
-            onTap: () {
-              setState(() => _createLogin = !_createLogin);
+            value: _createLogin,
+            onChanged: (value) {
+              setState(() => _createLogin = value);
               _emit();
             },
           ),
-          const SizedBox(height: 8),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
 
         AppDropdownButtonFormField<String>(
           key: ValueKey('enrollment-class-${safeClassId ?? 'none'}'),
@@ -351,76 +266,20 @@ class _StudentEnrollmentSectionState extends State<StudentEnrollmentSection> {
           validator: (v) =>
               (v == null || v.isEmpty) ? 'Class is required' : null,
         ),
-        const SizedBox(height: 12),
-
         if (cls != null) ...[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: colorScheme.outlineVariant),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Derived Academic Context',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _summaryRow(
-                  'Department',
-                  store != null ? store.departmentName(cls.departmentId) : '—',
-                ),
-                _summaryRow(
-                  'Academic Session',
-                  store != null
-                      ? (store
-                                .academicSessionById(cls.academicSessionId)
-                                ?.name ??
-                            '—')
-                      : '—',
-                ),
-                _summaryRow(
-                  'Current Year',
-                  cls.currentYear.isNotEmpty ? cls.currentYear : '—',
-                ),
-              ],
+          const SizedBox(height: 4),
+          Text(
+            'Dept: ${store != null ? store.departmentName(cls.departmentId) : '—'}'
+            '  •  Session: ${store != null ? (store.academicSessionById(cls.academicSessionId)?.name ?? '—') : '—'}'
+            '  •  Year: ${cls.currentYear.isNotEmpty ? cls.currentYear : '—'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
             ),
           ),
         ],
       ],
-    );
-  }
-
-  Widget _summaryRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

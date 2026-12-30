@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/features/users/presentation/widgets/student_enrollment_section.dart';
 
 class StudentAccountLinkSelection {
@@ -146,9 +147,9 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
     }).toList();
 
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(10),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -158,8 +159,11 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 10),
-            Column(
+            const SizedBox(height: 6),
+            ResponsiveFormRow(
+              minRowWidth: 600,
+              spacing: 8,
+              runSpacing: 6,
               children: [
                 _choiceTile(
                   key: const ValueKey('create-student-record-choice'),
@@ -174,7 +178,6 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
                     _emit();
                   },
                 ),
-                const SizedBox(height: 8),
                 _choiceTile(
                   key: const ValueKey('link-existing-student-choice'),
                   title: 'Link existing student',
@@ -187,7 +190,7 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             if (_createStudentRecord)
               StudentEnrollmentSection(
                 classes: widget.classes,
@@ -332,7 +335,7 @@ class _StudentAccountLinkSectionState extends State<StudentAccountLinkSection> {
         onTap: onTap,
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(10),
             border: Border.all(

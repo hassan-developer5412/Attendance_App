@@ -21,6 +21,7 @@ import 'package:attendance_app/core/services/sync_service.dart';
 ///
 /// All primary and foreign key identifiers are UUID strings (v6 schema).
 class InstituteStore extends ChangeNotifier {
+  static const Object _unchangedContact = Object();
   InstituteStore({
     ClassRepository? classRepository,
     FacultyRepository? facultyRepository,
@@ -647,6 +648,8 @@ class InstituteStore extends ChangeNotifier {
     String? employeeCode,
     String designation = 'Instructor',
     String? classId,
+    Object? phone = _unchangedContact,
+    Object? whatsapp = _unchangedContact,
   }) async {
     final teacher = _teachers.where((t) => t.id == id).firstOrNull;
     if (teacher == null) {
@@ -704,6 +707,12 @@ class InstituteStore extends ChangeNotifier {
       employeeCode: employeeCode ?? teacher.employeeCode,
       designation: designation,
       classId: classId,
+      phone: identical(phone, _unchangedContact)
+          ? teacher.phone
+          : phone as String?,
+      whatsapp: identical(whatsapp, _unchangedContact)
+          ? teacher.whatsapp
+          : whatsapp as String?,
     );
     final scopedDepartmentIds =
         departmentIds ??
@@ -735,6 +744,8 @@ class InstituteStore extends ChangeNotifier {
     teacher.employeeCode = updatedTeacher.employeeCode;
     teacher.designation = updatedTeacher.designation;
     teacher.classId = updatedTeacher.classId;
+    teacher.phone = updatedTeacher.phone;
+    teacher.whatsapp = updatedTeacher.whatsapp;
     SyncService.instance.schedulePush('teachers', idColumn: 'id', idValue: id);
     for (final updatedSubject in changedSubjects) {
       final current = _subjects.firstWhere(

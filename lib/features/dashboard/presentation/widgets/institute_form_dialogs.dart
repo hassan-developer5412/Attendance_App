@@ -15,6 +15,7 @@ import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
+import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/department_scope_section.dart';
 import 'package:attendance_app/features/users/presentation/widgets/teacher_subjects_section.dart';
@@ -75,6 +76,8 @@ class EditTeacherResult {
     this.employeeCode,
     this.designation = 'Instructor',
     this.classId,
+    this.phone,
+    this.whatsapp,
   });
 
   final String name;
@@ -87,6 +90,8 @@ class EditTeacherResult {
   final String? employeeCode;
   final String designation;
   final String? classId;
+  final String? phone;
+  final String? whatsapp;
 }
 
 class AddStudentResult {
@@ -510,6 +515,8 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   Uint8List? _pendingPhotoBytes;
   bool _removePhoto = false;
   bool _isSavingPhoto = false;
+  String? _phone;
+  String? _whatsapp;
 
   bool get _isAdmin {
     final authStore = context.read<AuthStore?>();
@@ -525,6 +532,8 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
     _emailController = TextEditingController(text: widget.teacher.email);
     _usernameController = TextEditingController(text: widget.teacher.username);
     _passwordController = TextEditingController(text: widget.teacher.password);
+    _phone = widget.teacher.phone;
+    _whatsapp = widget.teacher.whatsapp;
     _selectedDepartmentId = widget.teacher.departmentId;
     _selectedDepartmentIds = {
       if (widget.teacher.departmentId != null) widget.teacher.departmentId!,
@@ -596,6 +605,8 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
         employeeCode: widget.teacher.employeeCode,
         designation: widget.teacher.designation,
         classId: _selectedClassId,
+        phone: _phone,
+        whatsapp: _whatsapp,
       ),
     );
   }
@@ -614,7 +625,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
       insetPadding: AppResponsive.dialogInsetPadding,
       title: const Text('Edit teacher'),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: 760),
         child: SizedBox(
           width: double.maxFinite,
           child: Form(
@@ -624,43 +635,75 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_isAdmin && linkedUser != null) ...[
-                    ProfilePhotoPicker(
-                      displayName: _nameController.text.trim().isNotEmpty
-                          ? _nameController.text.trim()
-                          : widget.teacher.name,
-                      existingPhotoPath: linkedUser.photoPath,
-                      pendingBytes: _pendingPhotoBytes,
-                      markedForRemoval: _removePhoto,
-                      isBusy: _isSavingPhoto,
-                      label: 'Teacher photo',
-                      onPick: () async {
-                        final bytes = await pickProfilePhotoWithFeedback(
-                          context,
-                        );
-                        if (bytes == null || !mounted) return;
-                        setState(() {
-                          _pendingPhotoBytes = bytes;
-                          _removePhoto = false;
-                        });
-                      },
-                      onRemove: () => setState(() {
-                        _pendingPhotoBytes = null;
-                        _removePhoto = true;
-                      }),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextFormField(
-                    controller: _nameController,
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: 'Full name',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
-                    validator: _required,
+                  Row(
+                    children: [
+                      if (_isAdmin && linkedUser != null) ...[
+                        ProfilePhotoPicker(
+                          compact: true,
+                          displayName: _nameController.text.trim().isNotEmpty
+                              ? _nameController.text.trim()
+                              : widget.teacher.name,
+                          existingPhotoPath: linkedUser.photoPath,
+                          pendingBytes: _pendingPhotoBytes,
+                          markedForRemoval: _removePhoto,
+                          isBusy: _isSavingPhoto,
+                          label: 'Teacher photo',
+                          onPick: () async {
+                            final bytes = await pickProfilePhotoWithFeedback(
+                              context,
+                            );
+                            if (bytes == null || !mounted) return;
+                            setState(() {
+                              _pendingPhotoBytes = bytes;
+                              _removePhoto = false;
+                            });
+                          },
+                          onRemove: () => setState(() {
+                            _pendingPhotoBytes = null;
+                            _removePhoto = true;
+                          }),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: TextFormField(
+                          controller: _nameController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Full name',
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          ),
+                          validator: _required,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  ResponsiveFormRow(
+                    minRowWidth: 600,
+                    children: [
+                      PhoneWhatsAppFields(
+                        initialPhone: widget.teacher.phone,
+                        initialWhatsapp: widget.teacher.whatsapp,
+                        onChanged: (value) {
+                          _phone = value.phone;
+                          _whatsapp = value.whatsapp;
+                        },
+                      ),
+                      TextFormField(
+                        controller: _emailController,
+                        textInputAction: TextInputAction.next,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          hintText: 'Optional',
+                          prefixIcon: Icon(Icons.email_outlined),
+                        ),
+                        validator: _required,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   if (widget.teacher.userId != null)
                     Card(
                       child: ListTile(
@@ -690,7 +733,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                         });
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                   ],
                   if (widget.classes.isNotEmpty) ...[
                     AppDropdownButtonFormField<String?>(
@@ -734,21 +777,10 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                         });
                       },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                   ],
-                  TextFormField(
-                    controller: _emailController,
-                    textInputAction: TextInputAction.next,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      labelText: 'Email',
-                      hintText: 'e.g. teacher@institute.edu',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                    validator: _required,
-                  ),
-                  const SizedBox(height: 12),
                   ResponsiveFormRow(
+                    minRowWidth: 600,
                     children: [
                       TextFormField(
                         controller: _usernameController,
@@ -782,7 +814,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
                   TeacherSubjectsSection(
                     subjects:
                         widget.store?.subjectsSortedByAssignment ??
@@ -838,13 +870,11 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _rollController;
   late final TextEditingController _fatherNameController;
-  late final TextEditingController _studentPhoneController;
-  late final TextEditingController _studentWhatsappController;
-  late final TextEditingController _parentPhoneController;
-  late final TextEditingController _parentWhatsappController;
   late String _classId;
-  late bool _studentWhatsappSameAsPhone;
-  late bool _parentWhatsappSameAsPhone;
+  String? _studentPhone;
+  String? _studentWhatsapp;
+  String? _parentPhone;
+  String? _parentWhatsapp;
   Uint8List? _pendingPhotoBytes;
   bool _removePhoto = false;
   bool _isSavingPhoto = false;
@@ -864,28 +894,10 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
     _fatherNameController = TextEditingController(
       text: widget.student.fatherName,
     );
-    _studentPhoneController = TextEditingController(
-      text: widget.student.studentPhone ?? '',
-    );
-    _parentPhoneController = TextEditingController(
-      text: widget.student.parentPhone ?? '',
-    );
-    _studentWhatsappSameAsPhone =
-        (widget.student.studentWhatsapp ?? '').trim().isEmpty ||
-        widget.student.studentWhatsapp == widget.student.studentPhone;
-    _parentWhatsappSameAsPhone =
-        (widget.student.parentWhatsapp ?? '').trim().isEmpty ||
-        widget.student.parentWhatsapp == widget.student.parentPhone;
-    _studentWhatsappController = TextEditingController(
-      text: _studentWhatsappSameAsPhone
-          ? widget.student.studentPhone ?? ''
-          : widget.student.studentWhatsapp ?? '',
-    );
-    _parentWhatsappController = TextEditingController(
-      text: _parentWhatsappSameAsPhone
-          ? widget.student.parentPhone ?? ''
-          : widget.student.parentWhatsapp ?? '',
-    );
+    _studentPhone = widget.student.studentPhone;
+    _studentWhatsapp = widget.student.studentWhatsapp;
+    _parentPhone = widget.student.parentPhone;
+    _parentWhatsapp = widget.student.parentWhatsapp;
     _classId = widget.student.classId;
   }
 
@@ -894,16 +906,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
     _nameController.dispose();
     _rollController.dispose();
     _fatherNameController.dispose();
-    _studentPhoneController.dispose();
-    _studentWhatsappController.dispose();
-    _parentPhoneController.dispose();
-    _parentWhatsappController.dispose();
     super.dispose();
-  }
-
-  String? _optionalContact(String value) {
-    final trimmed = value.trim();
-    return trimmed.isEmpty ? null : trimmed;
   }
 
   Future<void> _submit() async {
@@ -972,10 +975,10 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
         fatherName: _fatherNameController.text.trim(),
         classId: _classId,
         photoPath: updatedPhotoPath,
-        studentPhone: _optionalContact(_studentPhoneController.text),
-        studentWhatsapp: _optionalContact(_studentWhatsappController.text),
-        parentPhone: _optionalContact(_parentPhoneController.text),
-        parentWhatsapp: _optionalContact(_parentWhatsappController.text),
+        studentPhone: _studentPhone,
+        studentWhatsapp: _studentWhatsapp,
+        parentPhone: _parentPhone,
+        parentWhatsapp: _parentWhatsapp,
       ),
     );
   }
@@ -1002,7 +1005,7 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
       insetPadding: AppResponsive.dialogInsetPadding,
       title: Text('Edit ${widget.student.name}'),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
+        constraints: const BoxConstraints(maxWidth: 760),
         child: SizedBox(
           width: double.maxFinite,
           child: Form(
@@ -1012,150 +1015,99 @@ class _EditStudentDialogState extends State<EditStudentDialog> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_isAdmin) ...[
-                    ProfilePhotoPicker(
-                      displayName: _nameController.text.trim().isNotEmpty
-                          ? _nameController.text.trim()
-                          : widget.student.name,
-                      existingPhotoPath: existingPhotoPath,
-                      pendingBytes: _pendingPhotoBytes,
-                      markedForRemoval: _removePhoto,
-                      isBusy: _isSavingPhoto,
-                      label: 'Student photo',
-                      onPick: () async {
-                        final bytes = await pickProfilePhotoWithFeedback(
-                          context,
-                        );
-                        if (bytes == null || !mounted) return;
-                        setState(() {
-                          _pendingPhotoBytes = bytes;
-                          _removePhoto = false;
-                        });
-                      },
-                      onRemove: () => setState(() {
-                        _pendingPhotoBytes = null;
-                        _removePhoto = true;
-                      }),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextFormField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Full name *',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
-                    validator: _required,
+                  Row(
+                    children: [
+                      if (_isAdmin) ...[
+                        ProfilePhotoPicker(
+                          compact: true,
+                          displayName: _nameController.text.trim().isNotEmpty
+                              ? _nameController.text.trim()
+                              : widget.student.name,
+                          existingPhotoPath: existingPhotoPath,
+                          pendingBytes: _pendingPhotoBytes,
+                          markedForRemoval: _removePhoto,
+                          isBusy: _isSavingPhoto,
+                          label: 'Student photo',
+                          onPick: () async {
+                            final bytes = await pickProfilePhotoWithFeedback(
+                              context,
+                            );
+                            if (bytes == null || !mounted) return;
+                            setState(() {
+                              _pendingPhotoBytes = bytes;
+                              _removePhoto = false;
+                            });
+                          },
+                          onRemove: () => setState(() {
+                            _pendingPhotoBytes = null;
+                            _removePhoto = true;
+                          }),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: TextFormField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Full name *',
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          ),
+                          validator: _required,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _rollController,
-                    decoration: const InputDecoration(
-                      labelText: 'Roll number *',
-                      prefixIcon: Icon(Icons.badge_outlined),
-                    ),
-                    validator: _required,
+                  const SizedBox(height: 8),
+                  ResponsiveFormRow(
+                    minRowWidth: 600,
+                    children: [
+                      TextFormField(
+                        controller: _rollController,
+                        decoration: const InputDecoration(
+                          labelText: 'Roll number *',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
+                        validator: _required,
+                      ),
+                      TextFormField(
+                        controller: _fatherNameController,
+                        decoration: const InputDecoration(
+                          labelText: "Father's Name",
+                          hintText: 'Optional',
+                          prefixIcon: Icon(Icons.person_outline_rounded),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _fatherNameController,
-                    decoration: const InputDecoration(
-                      labelText: "Father's Name",
-                      hintText: 'Optional',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
+                  const SizedBox(height: 8),
+                  ResponsiveFormRow(
+                    minRowWidth: 600,
+                    children: [
+                      PhoneWhatsAppFields(
+                        initialPhone: widget.student.studentPhone,
+                        initialWhatsapp: widget.student.studentWhatsapp,
+                        phoneLabel: 'Student Phone',
+                        whatsappLabel: 'Student WhatsApp',
+                        sameAsPhoneLabel: 'Student WhatsApp same as phone',
+                        onChanged: (value) {
+                          _studentPhone = value.phone;
+                          _studentWhatsapp = value.whatsapp;
+                        },
+                      ),
+                      PhoneWhatsAppFields(
+                        initialPhone: widget.student.parentPhone,
+                        initialWhatsapp: widget.student.parentWhatsapp,
+                        phoneLabel: 'Parent Phone',
+                        whatsappLabel: 'Parent WhatsApp',
+                        sameAsPhoneLabel: 'Parent WhatsApp same as phone',
+                        onChanged: (value) {
+                          _parentPhone = value.phone;
+                          _parentWhatsapp = value.whatsapp;
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _studentPhoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Student Phone Number',
-                      hintText: 'Optional',
-                      prefixIcon: Icon(Icons.phone_outlined),
-                    ),
-                    onChanged: (value) {
-                      if (_studentWhatsappSameAsPhone) {
-                        _studentWhatsappController.text = value;
-                      }
-                    },
-                  ),
-                  CheckboxListTile(
-                    value: _studentWhatsappSameAsPhone,
-                    onChanged: (same) {
-                      setState(() {
-                        _studentWhatsappSameAsPhone = same ?? false;
-                        if (_studentWhatsappSameAsPhone) {
-                          _studentWhatsappController.text =
-                              _studentPhoneController.text;
-                        }
-                      });
-                    },
-                    title: const Text(
-                      'Student WhatsApp — Same as Phone',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  TextFormField(
-                    controller: _studentWhatsappController,
-                    enabled: !_studentWhatsappSameAsPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Student WhatsApp Number',
-                      hintText: 'Optional',
-                      prefixIcon: Icon(Icons.chat_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _parentPhoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Parent Phone Number',
-                      hintText: 'Optional',
-                      prefixIcon: Icon(Icons.phone_outlined),
-                    ),
-                    onChanged: (value) {
-                      if (_parentWhatsappSameAsPhone) {
-                        _parentWhatsappController.text = value;
-                      }
-                    },
-                  ),
-                  CheckboxListTile(
-                    value: _parentWhatsappSameAsPhone,
-                    onChanged: (same) {
-                      setState(() {
-                        _parentWhatsappSameAsPhone = same ?? false;
-                        if (_parentWhatsappSameAsPhone) {
-                          _parentWhatsappController.text =
-                              _parentPhoneController.text;
-                        }
-                      });
-                    },
-                    title: const Text(
-                      'Parent WhatsApp — Same as Phone',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  TextFormField(
-                    controller: _parentWhatsappController,
-                    enabled: !_parentWhatsappSameAsPhone,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Parent WhatsApp Number',
-                      hintText: 'Optional',
-                      prefixIcon: Icon(Icons.chat_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
                   AppDropdownButtonFormField<String>(
                     key: ValueKey('edit-student-class-$safeClassId'),
                     initialValue: safeClassId,

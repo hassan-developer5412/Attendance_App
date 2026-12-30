@@ -11,6 +11,7 @@ import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
+import 'package:attendance_app/core/repositories/user_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -22,6 +23,8 @@ import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
+import 'package:attendance_app/core/widgets/contact_action_sheet.dart';
+import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/users/presentation/widgets/unified_user_dialog.dart';
 
@@ -109,7 +112,8 @@ class _UserManagementContentState extends State<UserManagementContent> {
           .toSet();
       return _superAdminUserIds.contains(user.id) ||
           superAdminRoleIds.any(
-            (id) => PermissionService.instance.roleIdsForUser(user.id).contains(id),
+            (id) =>
+                PermissionService.instance.roleIdsForUser(user.id).contains(id),
           );
     }
   }
@@ -161,14 +165,15 @@ class _UserManagementContentState extends State<UserManagementContent> {
     final isSuperAdmin = rbacStore.currentUserRoles.any(
       (r) => r.code == UserRole.superAdmin.code,
     );
-    final activeRoles = roles
-        .where(
-          (r) =>
-              !r.isDeleted &&
-              (isSuperAdmin || r.code != UserRole.superAdmin.code),
-        )
-        .toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
+    final activeRoles =
+        roles
+            .where(
+              (r) =>
+                  !r.isDeleted &&
+                  (isSuperAdmin || r.code != UserRole.superAdmin.code),
+            )
+            .toList()
+          ..sort((a, b) => a.name.compareTo(b.name));
     return activeRoles;
   }
 
@@ -198,7 +203,6 @@ class _UserManagementContentState extends State<UserManagementContent> {
       );
     }
   }
-
 
   Future<void> _showAssignRoleDialog(BuildContext context, User user) async {
     final userRoleRepo = UserRoleRepository();
@@ -267,6 +271,11 @@ class _UserManagementContentState extends State<UserManagementContent> {
     bool isSaving = false;
     Uint8List? pendingPhotoBytes;
     bool removePhoto = false;
+    final canEditContacts = PermissionService.instance.hasPermission(
+      PermissionCodes.userEdit,
+    );
+    String? editedPhone = user.phone;
+    String? editedWhatsapp = user.whatsapp;
 
     final updated = await showDialog<bool>(
       context: context,
@@ -302,18 +311,40 @@ class _UserManagementContentState extends State<UserManagementContent> {
             return AlertDialog(
               title: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(8),
+                  if (isAdmin)
+                    ProfilePhotoPicker(
+                      compact: true,
+                      displayName: user.displayName,
+                      existingPhotoPath: user.photoPath,
+                      pendingBytes: pendingPhotoBytes,
+                      markedForRemoval: removePhoto,
+                      isBusy: isSaving,
+                      onPick: () async {
+                        final bytes = await pickProfilePhotoWithFeedback(ctx);
+                        if (bytes == null || !ctx.mounted) return;
+                        setDialogState(() {
+                          pendingPhotoBytes = bytes;
+                          removePhoto = false;
+                        });
+                      },
+                      onRemove: () => setDialogState(() {
+                        pendingPhotoBytes = null;
+                        removePhoto = true;
+                      }),
                     ),
-                    child: Icon(
-                      Icons.manage_accounts_rounded,
-                      color: colorScheme.onPrimaryContainer,
-                      size: 20,
+                  if (!isAdmin)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.manage_accounts_rounded,
+                        color: colorScheme.onPrimaryContainer,
+                        size: 20,
+                      ),
                     ),
-                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -337,7 +368,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
                 ],
               ),
               content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 500),
+                constraints: const BoxConstraints(maxWidth: 760),
                 child: SizedBox(
                   width: double.maxFinite,
                   child: SingleChildScrollView(
@@ -345,28 +376,16 @@ class _UserManagementContentState extends State<UserManagementContent> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (isAdmin) ...[
-                          ProfilePhotoPicker(
-                            displayName: user.displayName,
-                            existingPhotoPath: user.photoPath,
-                            pendingBytes: pendingPhotoBytes,
-                            markedForRemoval: removePhoto,
-                            isBusy: isSaving,
-                            onPick: () async {
-                              final bytes = await pickProfilePhotoWithFeedback(ctx);
-                              if (bytes == null || !ctx.mounted) return;
-                              setDialogState(() {
-                                pendingPhotoBytes = bytes;
-                                removePhoto = false;
-                              });
-                            },
-                            onRemove: () => setDialogState(() {
-                              pendingPhotoBytes = null;
-                              removePhoto = true;
-                            }),
-                          ),
-                          const SizedBox(height: 16),
-                        ],
+                        PhoneWhatsAppFields(
+                          initialPhone: user.phone,
+                          initialWhatsapp: user.whatsapp,
+                          enabled: canEditContacts,
+                          onChanged: (value) {
+                            editedPhone = value.phone;
+                            editedWhatsapp = value.whatsapp;
+                          },
+                        ),
+                        const SizedBox(height: 8),
                         // Role Multi-Selector Chips backed by RBACStore.roles & UserRoleRepository
                         Row(
                           children: [
@@ -608,6 +627,18 @@ class _UserManagementContentState extends State<UserManagementContent> {
                           setDialogState(() => isSaving = true);
 
                           try {
+                            if (canEditContacts &&
+                                (editedPhone != user.phone ||
+                                    editedWhatsapp != user.whatsapp)) {
+                              await UserRepository().updateProfile(
+                                id: user.id,
+                                displayName: user.displayName,
+                                email: user.email,
+                                phone: editedPhone,
+                                whatsapp: editedWhatsapp,
+                                updateContacts: true,
+                              );
+                            }
                             // 1. Synchronize roles in user_roles via UserRoleRepository.
                             // Never drop currently assigned roles that were hidden
                             // from [availableRoleIds] (e.g. role filters).
@@ -706,20 +737,21 @@ class _UserManagementContentState extends State<UserManagementContent> {
 
                             // Admin-only photo upload / replacement / removal
                             String? photoWarning;
-                            if (isAdmin && (pendingPhotoBytes != null || removePhoto)) {
+                            if (isAdmin &&
+                                (pendingPhotoBytes != null || removePhoto)) {
                               final PhotoUploadResult photoResult;
                               if (pendingPhotoBytes != null) {
                                 photoResult = await ProfilePhotoService.instance
                                     .uploadUserPhoto(
-                                  userId: user.id,
-                                  rawBytes: pendingPhotoBytes!,
-                                );
+                                      userId: user.id,
+                                      rawBytes: pendingPhotoBytes!,
+                                    );
                               } else {
                                 photoResult = await ProfilePhotoService.instance
                                     .removeUserPhoto(
-                                  userId: user.id,
-                                  photoPath: user.photoPath,
-                                );
+                                      userId: user.id,
+                                      photoPath: user.photoPath,
+                                    );
                               }
                               if (photoResult.success &&
                                   authStore.currentUser?.id == user.id) {
@@ -1286,9 +1318,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
                         builder: (context, isOnline) => FilledButton.icon(
                           onPressed: isOnline
                               ? () => _showCreateUserDialog(
-                                    context,
-                                    canManageRoles: canManageRoles,
-                                  )
+                                  context,
+                                  canManageRoles: canManageRoles,
+                                )
                               : null,
                           icon: const Icon(Icons.person_add_rounded),
                           label: const Text('Create User'),
@@ -1386,57 +1418,68 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 _isSuperAdminRow(user) &&
                                 !_isCallerSuperAdmin(rbacStore);
 
-                            final actionButtons = !canManageRoles
-                                ? const <Widget>[]
-                                : isProtectedSuperAdmin
-                                ? const <Widget>[
-                                    Tooltip(
-                                      message: 'Protected Super Admin account',
-                                      child: Padding(
-                                        padding: EdgeInsets.all(8),
-                                        child: Icon(
-                                          Icons.lock_outline_rounded,
-                                          size: 20,
-                                        ),
-                                      ),
+                            final actionButtons = <Widget>[
+                              ContactActionButton(
+                                title: user.displayName.isNotEmpty
+                                    ? user.displayName
+                                    : user.username,
+                                subtitle: user.displayName,
+                                groups: [
+                                  ContactActionGroup(
+                                    title: 'User',
+                                    phone: user.phone,
+                                    whatsapp: user.whatsapp,
+                                  ),
+                                ],
+                                visualDensity: isMobile
+                                    ? VisualDensity.compact
+                                    : VisualDensity.standard,
+                              ),
+                              if (!canManageRoles)
+                                ...const <Widget>[]
+                              else if (isProtectedSuperAdmin)
+                                const Tooltip(
+                                  message: 'Protected Super Admin account',
+                                  child: Padding(
+                                    padding: EdgeInsets.all(8),
+                                    child: Icon(
+                                      Icons.lock_outline_rounded,
+                                      size: 20,
                                     ),
-                                  ]
-                                : <Widget>[
-                                    IconButton(
-                                      icon: const Icon(Icons.security_rounded),
-                                      tooltip: 'Edit Roles & Departments',
-                                      onPressed: () =>
-                                          _showAssignRoleDialog(context, user),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.assignment_ind_rounded,
-                                      ),
-                                      tooltip:
-                                          'Assign Department & Primary Class',
-                                      onPressed: () => _showAssignTeacherDialog(
-                                        context,
-                                        user,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: Icon(
-                                        user.isSuspended
-                                            ? Icons.lock_open_rounded
-                                            : Icons.block_rounded,
-                                        color: user.isSuspended
-                                            ? Colors.green
-                                            : Colors.red,
-                                      ),
-                                      tooltip: user.isSuspended
-                                          ? 'Reactivate Account'
-                                          : 'Suspend Account',
-                                      onPressed: () => _confirmToggleSuspension(
-                                        context,
-                                        user,
-                                      ),
-                                    ),
-                                  ];
+                                  ),
+                                )
+                              else ...<Widget>[
+                                IconButton(
+                                  icon: const Icon(Icons.security_rounded),
+                                  tooltip: 'Edit Roles & Departments',
+                                  onPressed: () =>
+                                      _showAssignRoleDialog(context, user),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.assignment_ind_rounded,
+                                  ),
+                                  tooltip: 'Assign Department & Primary Class',
+                                  onPressed: () =>
+                                      _showAssignTeacherDialog(context, user),
+                                ),
+                                IconButton(
+                                  icon: Icon(
+                                    user.isSuspended
+                                        ? Icons.lock_open_rounded
+                                        : Icons.block_rounded,
+                                    color: user.isSuspended
+                                        ? Colors.green
+                                        : Colors.red,
+                                  ),
+                                  tooltip: user.isSuspended
+                                      ? 'Reactivate Account'
+                                      : 'Suspend Account',
+                                  onPressed: () =>
+                                      _confirmToggleSuspension(context, user),
+                                ),
+                              ],
+                            ];
 
                             final detailsColumn = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
