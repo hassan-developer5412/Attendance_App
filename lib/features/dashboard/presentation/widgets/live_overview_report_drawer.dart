@@ -12,6 +12,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/utils/pdf_report_service.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/test_results_entry_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/live_overview_data.dart';
 
@@ -796,7 +797,7 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                 ),
               );
 
-              final deptFilter = DropdownButtonFormField<String?>(
+              final deptFilter = AppDropdownButtonFormField<String?>(
                 key: const ValueKey('report-drawer-dept-filter'),
                 initialValue: validDeptSelection,
                 isExpanded: true,
@@ -811,11 +812,9 @@ class _LiveOverviewReportDrawerState extends State<LiveOverviewReportDrawer> {
                     vertical: 10,
                   ),
                 ),
-                hint: Text(
-                  _scope.isInstituteWide
-                      ? 'All Departments'
-                      : 'Assigned Department',
-                ),
+                hintText: _scope.isInstituteWide
+                    ? 'All Departments'
+                    : 'Assigned Department',
                 items: [
                   if (_scope.isInstituteWide)
                     const DropdownMenuItem<String?>(

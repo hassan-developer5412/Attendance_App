@@ -2854,7 +2854,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                 ],
 
                 // 1. Subject Dropdown (Required)
-                DropdownButtonFormField<String>(
+                AppDropdownButtonFormField<String>(
                   key: ValueKey(
                     'test_subject_${effectiveSubjectId ?? 'none'}_${effectiveAdminClassFilter ?? 'all'}',
                   ),
@@ -2895,7 +2895,7 @@ class _ScheduledTestFormDialogState extends State<_ScheduledTestFormDialog> {
                 const SizedBox(height: 12),
 
                 // 2. Target Class / Section Dropdown (Required)
-                DropdownButtonFormField<String>(
+                AppDropdownButtonFormField<String>(
                   key: ValueKey(
                     'test_class_${effectiveClassId ?? 'none'}_${effectiveSubjectId ?? 'none'}',
                   ),

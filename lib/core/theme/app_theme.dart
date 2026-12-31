@@ -158,7 +158,7 @@ class AppTheme {
       dropdownMenuTheme: DropdownMenuThemeData(
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+          fillColor: colorScheme.surfaceContainerHigh,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
             borderSide: BorderSide.none,
@@ -182,7 +182,9 @@ class AppTheme {
           ),
         ),
         menuStyle: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          backgroundColor: WidgetStatePropertyAll(
+            colorScheme.surfaceContainerHigh,
+          ),
           elevation: const WidgetStatePropertyAll(4),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
@@ -194,7 +196,9 @@ class AppTheme {
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(colorScheme.surfaceContainer),
+          backgroundColor: WidgetStatePropertyAll(
+            colorScheme.surfaceContainerHigh,
+          ),
           elevation: const WidgetStatePropertyAll(4),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
@@ -202,6 +206,14 @@ class AppTheme {
               side: BorderSide(color: colorScheme.outlineVariant),
             ),
           ),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: colorScheme.surfaceContainerHigh,
+        elevation: 4,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),
       extensions: <ThemeExtension<dynamic>>[statusColors],

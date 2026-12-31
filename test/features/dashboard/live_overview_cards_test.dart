@@ -21,6 +21,7 @@ import 'package:attendance_app/core/repositories/scheduled_test_repository.dart'
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/subject_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
+import 'package:attendance_app/core/theme/app_theme.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
@@ -181,6 +182,7 @@ void main() {
     required TimetableStore timetableStore,
     required ScheduledTestStore testStore,
     AuthStore? authStore,
+    ThemeData? theme,
   }) {
     final resolvedAuth =
         authStore ??
@@ -205,8 +207,34 @@ void main() {
         ChangeNotifierProvider<ScheduledTestStore>.value(value: testStore),
         ChangeNotifierProvider<NoticeStore>(create: (_) => NoticeStore()),
       ],
-      child: const MaterialApp(home: Scaffold(body: DashboardContent())),
+      child: MaterialApp(
+        theme: theme ?? AppTheme.light,
+        home: const Scaffold(body: DashboardContent()),
+      ),
     );
+  }
+
+  void expectDepartmentDropdownTheme(WidgetTester tester, ThemeData theme) {
+    final menu = tester.widget<DropdownMenu<String?>>(
+      find.descendant(
+        of: find.byKey(const ValueKey('report-drawer-dept-filter')),
+        matching: find.byType(DropdownMenu<String?>),
+      ),
+    );
+    final inputTheme = menu.inputDecorationTheme!;
+    final inputBorder = inputTheme.enabledBorder! as OutlineInputBorder;
+    final menuShape = menu.menuStyle!.shape!.resolve({})!
+        as RoundedRectangleBorder;
+
+    expect(menu.hintText, 'All Departments');
+    expect(inputTheme.fillColor, theme.colorScheme.surfaceContainerHigh);
+    expect(inputBorder.borderRadius, BorderRadius.circular(12));
+    expect(
+      menu.menuStyle!.backgroundColor!.resolve({}),
+      theme.colorScheme.surfaceContainerHigh,
+    );
+    expect(menuShape.borderRadius, BorderRadius.circular(12));
+    expect(theme.popupMenuTheme.color, theme.colorScheme.surfaceContainerHigh);
   }
 
   group('Live Overview 10 Action Cards & Report Drawers', () {
@@ -245,6 +273,54 @@ void main() {
       expect(find.text('Total Students'), findsNothing);
       expect(find.text('Faculty Members'), findsNothing);
     });
+
+    testWidgets(
+      'Late Today drawer uses rounded dropdown surfaces in light and dark themes',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        Widget dashboardWithTheme(ThemeData theme) => buildDashboard(
+          attendanceStore: _TestAttendanceStore(),
+          leaveStore: _TestLeaveStore(const []),
+          timetableStore: _TestTimetableStore(const []),
+          testStore: _TestScheduledTestStore(const []),
+          theme: theme,
+        );
+
+        void openLateToday(WidgetTester tester) {
+          tester
+              .widget<InkWell>(
+                find.byKey(const ValueKey('kpi-card-lateToday')),
+              )
+              .onTap!
+              .call();
+        }
+
+        await tester.pumpWidget(dashboardWithTheme(AppTheme.light));
+        await tester.pumpAndSettle();
+        openLateToday(tester);
+        await tester.pumpAndSettle();
+        expectDepartmentDropdownTheme(tester, AppTheme.light);
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey('report-drawer-close')),
+            )
+            .onPressed!
+            .call();
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(dashboardWithTheme(AppTheme.dark));
+        await tester.pumpAndSettle();
+        openLateToday(tester);
+        await tester.pumpAndSettle();
+        expectDepartmentDropdownTheme(tester, AppTheme.dark);
+      },
+    );
 
     testWidgets(
       'clicking Late Today, Unmarked Slots, Pending Leave Requests, and Pending Test Results opens report drawers with search and department filter',
