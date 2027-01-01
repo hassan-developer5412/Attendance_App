@@ -47,7 +47,6 @@ class _ReportsContentState extends State<ReportsContent>
   // View 2: Subject Report
   String? _subjectReportDeptId;
   String? _subjectReportClassId;
-  String _subjectReportYear = AcademicYears.firstYear;
   String? _subjectReportSubjectId;
   List<Map<String, dynamic>> _subjectSessionHistory = [];
   bool _isLoadingSubjectReport = false;
@@ -234,16 +233,22 @@ class _ReportsContentState extends State<ReportsContent>
       if (deptClasses.isNotEmpty) {
         _subjectReportClassId = deptClasses.first.id;
         _classReportClassId = deptClasses.first.id;
-        final classSubjects = store
-            .subjectsForClassAndYear(_subjectReportClassId!, _subjectReportYear)
-            .where(
-              (s) => scope.allowsSubject(
-                s.id,
-                classId: s.classId,
-                departmentId: s.departmentId,
-              ),
-            )
-            .toList();
+        final selectedClass = store.classById(_subjectReportClassId);
+        final classSubjects = selectedClass == null
+            ? <Subject>[]
+            : store
+                  .subjectsForClassAndYear(
+                    selectedClass.id,
+                    selectedClass.currentYear,
+                  )
+                  .where(
+                    (s) => scope.allowsSubject(
+                      s.id,
+                      classId: s.classId,
+                      departmentId: s.departmentId,
+                    ),
+                  )
+                  .toList();
         if (classSubjects.isNotEmpty) {
           _subjectReportSubjectId = classSubjects.first.id;
           _loadSubjectReport(_subjectReportSubjectId!);
@@ -953,11 +958,12 @@ class _ReportsContentState extends State<ReportsContent>
         .classesForDepartment(_subjectReportDeptId)
         .where((c) => scope.allowsClass(c.id, departmentId: c.departmentId))
         .toList();
-    final subjects = _subjectReportClassId != null
+    final selectedClass = instituteStore.classById(_subjectReportClassId);
+    final subjects = selectedClass != null
         ? instituteStore
               .subjectsForClassAndYear(
-                _subjectReportClassId!,
-                _subjectReportYear,
+                selectedClass.id,
+                selectedClass.currentYear,
               )
               .where(
                 (s) => scope.allowsSubject(
@@ -1015,43 +1021,20 @@ class _ReportsContentState extends State<ReportsContent>
     );
     final safeClassId = _safeValue<String>(classItems, _subjectReportClassId);
 
-    // --- Year & Subject dropdowns (deduped + safe values) ---
-    final yearItems = _dedupeItems<String>(
-      AcademicYears.labels
-          .map(
-            (y) => DropdownMenuItem<String>(
-              value: y,
-              child: Text(y, overflow: TextOverflow.ellipsis),
-            ),
-          )
-          .toList(),
-    );
-    final safeYear = _safeValue<String>(yearItems, _subjectReportYear);
-    final subjectSource = subjects.isNotEmpty
+    // --- Subject dropdown (deduped + safe value) ---
+    final subjectSource = selectedClass != null
         ? subjects
-        : (_subjectReportClassId != null
-              ? instituteStore
-                    .subjectsForClassAndYear(
-                      _subjectReportClassId!,
-                      _subjectReportYear,
-                    )
-                    .where(
-                      (s) => scope.allowsSubject(
-                        s.id,
-                        classId: s.classId,
-                        departmentId: s.departmentId,
-                      ),
-                    )
-                    .toList()
-              : instituteStore.subjects
-                    .where(
-                      (s) => scope.allowsSubject(
-                        s.id,
-                        classId: s.classId,
-                        departmentId: s.departmentId,
-                      ),
-                    )
-                    .toList());
+        : _subjectReportClassId == null
+        ? instituteStore.subjects
+              .where(
+                (s) => scope.allowsSubject(
+                  s.id,
+                  classId: s.classId,
+                  departmentId: s.departmentId,
+                ),
+              )
+              .toList()
+        : <Subject>[];
     final subjectItems = _dedupeItems<String>(
       subjectSource
           .map(
@@ -1090,6 +1073,7 @@ class _ReportsContentState extends State<ReportsContent>
               child: Column(
                 children: [
                   ResponsiveFormRow(
+                    flexes: const [2, 2, 3],
                     children: [
                       // --- Department dropdown (deduped + safe value) ---
                       AppDropdownButtonFormField<String>(
@@ -1107,9 +1091,14 @@ class _ReportsContentState extends State<ReportsContent>
                           setState(() {
                             _subjectReportDeptId = val;
                             // Reset all downstream selections when department changes.
-                            final deptCls = instituteStore.classesForDepartment(
-                              val,
-                            );
+                            final deptCls = instituteStore
+                                .classesForDepartment(val)
+                                .where(
+                                  (c) => scope.allowsClass(
+                                    c.id,
+                                    departmentId: c.departmentId,
+                                  ),
+                                );
                             _subjectReportClassId = deptCls.isNotEmpty
                                 ? deptCls.first.id
                                 : null;
@@ -1132,57 +1121,28 @@ class _ReportsContentState extends State<ReportsContent>
                         onChanged: (val) {
                           if (val == null) return;
                           setState(() {
+                            final selectedClass = instituteStore.classById(val);
                             _subjectReportClassId = val;
-                            // Reset subject when class changes; subjects are
-                            // filtered by both class and year.
                             _subjectReportSubjectId = null;
                             _classReportClassId = val;
-                            final clsSubs = instituteStore
-                                .subjectsForClassAndYear(
-                                  val,
-                                  _subjectReportYear,
-                                );
+                            final clsSubs = selectedClass == null
+                                ? <Subject>[]
+                                : instituteStore
+                                      .subjectsForClassAndYear(
+                                        selectedClass.id,
+                                        selectedClass.currentYear,
+                                      )
+                                      .where(
+                                        (subject) => scope.allowsSubject(
+                                          subject.id,
+                                          classId: subject.classId,
+                                          departmentId: subject.departmentId,
+                                        ),
+                                      )
+                                      .toList();
                             if (clsSubs.isNotEmpty) {
                               _subjectReportSubjectId = clsSubs.first.id;
                               _loadSubjectReport(clsSubs.first.id);
-                            }
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ResponsiveFormRow(
-                    flexes: const [2, 3],
-                    children: [
-                      // --- Year dropdown (deduped + safe value) ---
-                      AppDropdownButtonFormField<String>(
-                        key: ValueKey('rep_yr_$safeYear'),
-                        initialValue: safeYear,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Year',
-                          prefixIcon: Icon(Icons.timeline_rounded),
-                          isDense: true,
-                        ),
-                        items: yearItems,
-                        onChanged: (val) {
-                          if (val == null) return;
-                          setState(() {
-                            _subjectReportYear = val;
-                            // Subjects are filtered by year; reset subject so it
-                            // is re-derived for the new year.
-                            _subjectReportSubjectId = null;
-                            if (_subjectReportClassId != null) {
-                              final clsSubs = instituteStore
-                                  .subjectsForClassAndYear(
-                                    _subjectReportClassId!,
-                                    val,
-                                  );
-                              if (clsSubs.isNotEmpty) {
-                                _subjectReportSubjectId = clsSubs.first.id;
-                                _loadSubjectReport(clsSubs.first.id);
-                              }
                             }
                           });
                         },
@@ -1202,7 +1162,7 @@ class _ReportsContentState extends State<ReportsContent>
                           if (val == null) return;
                           setState(() {
                             _subjectReportSubjectId = val;
-                            // Auto-inherit class/department/year from the selected subject.
+                            // Auto-inherit the selected subject's class and department.
                             final subject = instituteStore.subjectById(val);
                             if (subject != null && subject.classId.isNotEmpty) {
                               final cls = instituteStore.classById(
@@ -1211,9 +1171,6 @@ class _ReportsContentState extends State<ReportsContent>
                               if (cls != null) {
                                 _subjectReportClassId = cls.id;
                                 _subjectReportDeptId = cls.departmentId;
-                                if (cls.currentYear.isNotEmpty) {
-                                  _subjectReportYear = cls.currentYear;
-                                }
                               }
                             }
                           });

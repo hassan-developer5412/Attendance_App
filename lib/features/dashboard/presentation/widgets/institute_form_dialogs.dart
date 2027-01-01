@@ -13,6 +13,7 @@ import 'package:attendance_app/core/state/institute_store.dart';
 import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
+import 'package:attendance_app/core/utils/validators.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/phone_whatsapp_fields.dart';
@@ -512,6 +513,7 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
   String? _selectedClassId;
   late final Set<String> _selectedSubjectIds;
   bool _obscurePassword = true;
+  bool _createLoginAccount = false;
   Uint8List? _pendingPhotoBytes;
   bool _removePhoto = false;
   bool _isSavingPhoto = false;
@@ -530,8 +532,19 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
     super.initState();
     _nameController = TextEditingController(text: widget.teacher.name);
     _emailController = TextEditingController(text: widget.teacher.email);
-    _usernameController = TextEditingController(text: widget.teacher.username);
-    _passwordController = TextEditingController(text: widget.teacher.password);
+    final linkedUser = widget.teacher.userId == null
+        ? null
+        : context
+              .read<UserStore?>()
+              ?.users
+              .where((user) => user.id == widget.teacher.userId)
+              .firstOrNull;
+    _usernameController = TextEditingController(
+      text: widget.teacher.userId == null
+          ? ''
+          : linkedUser?.username ?? widget.teacher.username,
+    );
+    _passwordController = TextEditingController();
     _phone = widget.teacher.phone;
     _whatsapp = widget.teacher.whatsapp;
     _selectedDepartmentId = widget.teacher.departmentId;
@@ -596,8 +609,12 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
       EditTeacherResult(
         name: _nameController.text,
         email: _emailController.text,
-        username: _usernameController.text,
-        password: _passwordController.text,
+        username: _hasLoginCredentials
+            ? _usernameController.text
+            : widget.teacher.username,
+        password: _passwordController.text.trim().isEmpty
+            ? widget.teacher.password
+            : _passwordController.text,
         subjectIds: _selectedSubjectIds.toList(),
         departmentIds: _selectedDepartmentIds.toList(),
         departmentId: _selectedDepartmentId,
@@ -609,6 +626,9 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
       ),
     );
   }
+
+  bool get _hasLoginCredentials =>
+      widget.teacher.userId != null || _createLoginAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -698,7 +718,12 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                           hintText: 'Optional',
                           prefixIcon: Icon(Icons.email_outlined),
                         ),
-                        validator: _required,
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return null;
+                          }
+                          return Validators.email(value);
+                        },
                       ),
                     ],
                   ),
@@ -778,41 +803,88 @@ class _EditTeacherDialogState extends State<EditTeacherDialog> {
                     ),
                     const SizedBox(height: 8),
                   ],
-                  ResponsiveFormRow(
-                    minRowWidth: 600,
-                    children: [
-                      TextFormField(
-                        controller: _usernameController,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: 'Username',
-                          hintText: 'e.g. teacher01',
-                          prefixIcon: Icon(Icons.alternate_email_rounded),
-                        ),
-                        validator: _required,
+                  if (widget.teacher.userId == null)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(
+                        () => _createLoginAccount = !_createLoginAccount,
                       ),
-                      TextFormField(
-                        controller: _passwordController,
-                        textInputAction: TextInputAction.next,
-                        obscureText: _obscurePassword,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
+                      child: Row(
+                        children: [
+                          Switch.adaptive(
+                            value: _createLoginAccount,
+                            onChanged: (value) =>
+                                setState(() => _createLoginAccount = value),
+                          ),
+                          const SizedBox(width: 4),
+                          const Expanded(child: Text('Create login account')),
+                        ],
+                      ),
+                    ),
+                  if (widget.teacher.userId != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Login Credentials',
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_hasLoginCredentials)
+                    ResponsiveFormRow(
+                      minRowWidth: 600,
+                      children: [
+                        TextFormField(
+                          controller: _usernameController,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Username *',
+                            hintText: 'e.g. teacher01',
+                            prefixIcon: Icon(Icons.alternate_email_rounded),
+                          ),
+                          validator: (value) =>
+                              value == null || value.trim().isEmpty
+                              ? 'Username is required'
+                              : null,
+                        ),
+                        TextFormField(
+                          controller: _passwordController,
+                          textInputAction: TextInputAction.next,
+                          obscureText: _obscurePassword,
+                          decoration: InputDecoration(
+                            labelText: widget.teacher.userId == null
+                                ? 'Initial Password *'
+                                : 'Password',
+                            hintText: widget.teacher.userId == null
+                                ? null
+                                : 'Leave blank to keep current password',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
                             ),
                           ),
+                          validator: (value) {
+                            final password = value?.trim() ?? '';
+                            if (widget.teacher.userId == null &&
+                                _createLoginAccount &&
+                                password.isEmpty) {
+                              return 'Password is required';
+                            }
+                            if (password.isNotEmpty && password.length < 6) {
+                              return 'Password must be at least 6 characters';
+                            }
+                            return null;
+                          },
                         ),
-                        validator: _required,
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
                   TeacherSubjectsSection(
                     subjects:

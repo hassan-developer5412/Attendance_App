@@ -42,15 +42,18 @@ class ContactActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final populated = _populatedGroups;
+    final colorScheme = Theme.of(context).colorScheme;
     return IconButton(
       tooltip: populated.isEmpty
           ? 'No contact numbers saved'
           : 'Contact $title',
       visualDensity: visualDensity,
-     icon: Icon(
-                Icons.call_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
+      icon: Icon(
+        Icons.call_outlined,
+        color: populated.isNotEmpty
+            ? colorScheme.primary
+            : colorScheme.onSurface.withValues(alpha: 0.38),
+      ),
       onPressed: populated.isEmpty
           ? null
           : () => _showSheet(context, populated),

@@ -591,6 +591,134 @@ void main() {
     },
   );
 
+  testWidgets('edit teacher with login keeps email and password optional', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final teacher = Teacher(
+      id: 'teacher-linked-credentials',
+      name: 'Hassan Ali',
+      subject: '',
+      username: 'hassan.teacher',
+      password: 'saved-password',
+      userId: 'user-linked-credentials',
+    );
+    final linkedUser = User(
+      id: 'user-linked-credentials',
+      username: 'hassan.teacher',
+      displayName: 'Hassan Ali',
+      email: '',
+      role: UserRole.teacher,
+    );
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          key: const Key('launch-edit-linked-teacher'),
+          builder: (_) => const SizedBox(),
+        ),
+        users: [linkedUser],
+      ),
+    );
+    final resultFuture = showDialog<EditTeacherResult>(
+      context: tester.element(
+        find.byKey(const Key('launch-edit-linked-teacher')),
+      ),
+      builder: (_) => EditTeacherDialog(
+        teacher: teacher,
+        subjects: const [],
+        assignedSubjectIds: const {},
+        store: store,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Create login account'), findsNothing);
+    expect(find.text('Login Credentials'), findsOneWidget);
+    expect(find.text('Username *'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).last)
+          .controller!
+          .text,
+      isEmpty,
+    );
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    final result = await resultFuture;
+    expect(find.textContaining('Required'), findsNothing);
+    expect(result?.email, isEmpty);
+    expect(result?.password, 'saved-password');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'edit teacher without login requires credentials only when enabled',
+    (tester) async {
+      final teacher = Teacher(
+        id: 'teacher-unlinked-credentials',
+        name: 'Avery Teacher',
+        subject: '',
+        username: 'legacy.teacher',
+        password: 'legacy-password',
+      );
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            key: const Key('launch-edit-unlinked-teacher'),
+            builder: (_) => const SizedBox(),
+          ),
+        ),
+      );
+      final resultFuture = showDialog<EditTeacherResult>(
+        context: tester.element(
+          find.byKey(const Key('launch-edit-unlinked-teacher')),
+        ),
+        builder: (_) => EditTeacherDialog(
+          teacher: teacher,
+          subjects: const [],
+          assignedSubjectIds: const {},
+          store: store,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Create login account'), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.text('Username *'), findsNothing);
+      expect(find.text('Initial Password *'), findsNothing);
+
+      await tester.tap(find.text('Create login account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Username *'), findsOneWidget);
+      expect(find.text('Initial Password *'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Username is required'), findsOneWidget);
+      expect(find.text('Password is required'), findsOneWidget);
+
+      await tester.tap(find.text('Create login account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Username *'), findsNothing);
+      await tester.ensureVisible(find.text('Save'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      final result = await resultFuture;
+      expect(result?.username, 'legacy.teacher');
+      expect(result?.password, 'legacy-password');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('student save flow shows only its contextual SnackBar', (
     tester,
   ) async {
