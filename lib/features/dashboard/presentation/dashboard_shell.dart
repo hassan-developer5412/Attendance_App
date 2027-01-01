@@ -833,7 +833,7 @@ class _DashboardShellState extends State<DashboardShell> {
                   child: Image.asset(
                     theme.brightness == Brightness.dark
                         ? 'assets/images/TEVTA_Logo_Dark.png'
-                        : 'assets/images/TEVTA_Logo_Light.png',
+                        : 'assets/images/TEVTA_Logo.png',
                     height: logoHeight,
                     fit: BoxFit.contain,
                   ),
