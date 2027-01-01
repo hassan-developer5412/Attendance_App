@@ -6,10 +6,12 @@ import 'package:attendance_app/core/config/supabase_config.dart';
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/models/user_permission_override.dart';
 import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
+import 'package:attendance_app/core/repositories/user_permission_override_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 
 /// Cached RBAC grants for the signed-in user.
@@ -28,15 +30,19 @@ class RBACStore extends ChangeNotifier {
     UserRoleRepository? userRoleRepository,
     PermissionRepository? permissionRepository,
     UserRepository? userRepository,
-  })  : _roleRepository = roleRepository ?? RoleRepository(),
-        _userRoleRepository = userRoleRepository ?? UserRoleRepository(),
-        _permissionRepository = permissionRepository ?? PermissionRepository(),
-        _userRepository = userRepository ?? UserRepository();
+    UserPermissionOverrideRepository? overrideRepository,
+  }) : _roleRepository = roleRepository ?? RoleRepository(),
+       _userRoleRepository = userRoleRepository ?? UserRoleRepository(),
+       _permissionRepository = permissionRepository ?? PermissionRepository(),
+       _userRepository = userRepository ?? UserRepository(),
+       _overrideRepository =
+           overrideRepository ?? UserPermissionOverrideRepository();
 
   final RoleRepository _roleRepository;
   final UserRoleRepository _userRoleRepository;
   final PermissionRepository _permissionRepository;
   final UserRepository _userRepository;
+  final UserPermissionOverrideRepository _overrideRepository;
 
   String? _currentUserId;
   bool _isLoaded = false;
@@ -44,6 +50,7 @@ class RBACStore extends ChangeNotifier {
   bool _isSuspended = false;
   List<Role> _currentUserRoles = const [];
   List<String> _currentUserDepartmentIds = const [];
+  String? _activeRoleCode;
 
   /// Id of the signed-in user whose grants are cached, or `null`.
   String? get currentUserId =>
@@ -53,10 +60,7 @@ class RBACStore extends ChangeNotifier {
   /// — suitable for UI show/hide. Use [hasPermission] for department-accurate
   /// enforcement.
   Set<String> get currentUserPermissions {
-    if (currentUserId == null ||
-        !isAuthenticated ||
-        !isLoaded ||
-        isSuspended) {
+    if (currentUserId == null || !isAuthenticated || !isLoaded || isSuspended) {
       return const <String>{};
     }
     return PermissionService.instance.permissionsForUser(currentUserId);
@@ -69,6 +73,21 @@ class RBACStore extends ChangeNotifier {
   /// as HOD).
   List<String> get currentUserDepartmentIds =>
       List.unmodifiable(_currentUserDepartmentIds);
+
+  String? get activeRoleCode => _activeRoleCode;
+
+  /// Switches the active staff role. Owner/student remains Owner unless the
+  /// user explicitly uses the Student Portal.
+  void setActiveRoleCode(String? roleCode) {
+    if (roleCode != null &&
+        !_currentUserRoles.any((role) => role.code == roleCode) &&
+        roleCode != 'super_admin') {
+      return;
+    }
+    _activeRoleCode = roleCode;
+    PermissionService.instance.setActiveRoleCode(roleCode);
+    notifyListeners();
+  }
 
   /// All non-deleted roles in the catalogue.
   List<Role> get roles => PermissionService.instance.roles.toList();
@@ -110,13 +129,16 @@ class RBACStore extends ChangeNotifier {
 
   String _grantSnapshotFor(String userId) {
     final roleSignature = _currentUserRoles
-        .map((r) => '${r.id}|${r.code}|${r.name}|${r.isInstituteWide}|${r.isDeleted}')
+        .map(
+          (r) =>
+              '${r.id}|${r.code}|${r.name}|${r.isInstituteWide}|${r.isDeleted}',
+        )
         .join(',');
     final deptSignature = _currentUserDepartmentIds.join(',');
-    final permList = PermissionService.instance.permissionsForUser(userId).toList()
-      ..sort();
+    final permList =
+        PermissionService.instance.permissionsForUser(userId).toList()..sort();
     final permSignature = permList.join(',');
-    return '$userId|$_isSuspended|$_isLoaded|$_overrideIsLoaded|$roleSignature|$deptSignature|$permSignature';
+    return '$userId|$_isSuspended|$_isLoaded|$_overrideIsLoaded|$_activeRoleCode|$roleSignature|$deptSignature|$permSignature';
   }
 
   /// Loads the roles, department scopes and permission grants for [userId]
@@ -138,6 +160,10 @@ class RBACStore extends ChangeNotifier {
     bool silent = false,
   }) async {
     final previousSnapshot = silent ? _grantSnapshotFor(userId) : null;
+    if (_currentUserId != null && _currentUserId != userId) {
+      _activeRoleCode = null;
+      PermissionService.instance.setActiveRoleCode(null);
+    }
     _currentUserId = userId;
     PermissionService.instance.currentUserId = userId;
     if (!silent) {
@@ -152,6 +178,11 @@ class RBACStore extends ChangeNotifier {
         final dbUser = await _userRepository.getById(userId);
         if (dbUser != null && dbUser.isSuspended) {
           userSuspended = true;
+        }
+        if (dbUser != null && dbUser.isDeleted) {
+          PermissionService.instance.setUserDeleted(userId, true);
+        } else {
+          PermissionService.instance.setUserDeleted(userId, false);
         }
       } catch (_) {
         userSuspended = PermissionService.instance.isUserSuspended(userId);
@@ -178,7 +209,8 @@ class RBACStore extends ChangeNotifier {
     if (!kIsWeb) {
       try {
         await _loadFromSqlite(userId);
-        loaded = PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
+        loaded =
+            PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
             PermissionService.instance.permissions.isNotEmpty;
       } catch (e) {
         debugPrint('RBACStore SQLite load failed, falling back to cloud: $e');
@@ -188,7 +220,8 @@ class RBACStore extends ChangeNotifier {
     if (!loaded && SupabaseConfig.isReady) {
       try {
         await _loadFromSupabase(userId);
-        loaded = PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
+        loaded =
+            PermissionService.instance.roleIdsForUser(userId).isNotEmpty &&
             PermissionService.instance.permissions.isNotEmpty;
       } catch (e) {
         debugPrint('RBACStore Supabase load failed: $e');
@@ -219,8 +252,9 @@ class RBACStore extends ChangeNotifier {
     // Role → permission grants.
     final roleGrants = <String, Set<String>>{};
     for (final role in roles) {
-      roleGrants[role.id] =
-          await _roleRepository.getPermissionCodesForRole(role.id);
+      roleGrants[role.id] = await _roleRepository.getPermissionCodesForRole(
+        role.id,
+      );
     }
     PermissionService.instance.loadRolePermissions(roleGrants);
 
@@ -238,6 +272,10 @@ class RBACStore extends ChangeNotifier {
     final depts = await _userRoleRepository.getDepartmentsForUser(userId);
     PermissionService.instance.setUserDepartments(userId, depts);
     _currentUserDepartmentIds = depts.toList()..sort();
+
+    final overrides = await _overrideRepository.getForUser(userId);
+    PermissionService.instance.setUserPermissionOverrides(userId, overrides);
+    _setDefaultActiveRole();
   }
 
   /// Hydrates RBAC grants from Supabase (`roles`, `permissions`,
@@ -289,7 +327,8 @@ class RBACStore extends ChangeNotifier {
       if (isDeleted == true || isDeleted == 1) continue;
       final roleId = row['role_id'] as String?;
       final permId = row['permission_id'] as String?;
-      final code = (row['permission_code'] as String?) ??
+      final code =
+          (row['permission_code'] as String?) ??
           (permId != null ? permCodeById[permId] : null);
       if (roleId == null || code == null) continue;
       roleGrants.putIfAbsent(roleId, () => <String>{}).add(code);
@@ -330,6 +369,50 @@ class RBACStore extends ChangeNotifier {
         .toSet();
     PermissionService.instance.setUserDepartments(userId, depts);
     _currentUserDepartmentIds = depts.toList()..sort();
+
+    try {
+      final overrideRows = await client
+          .from('user_permission_overrides')
+          .select()
+          .eq('user_id', userId)
+          .timeout(const Duration(seconds: 10));
+      final overrides = (overrideRows as List)
+          .map(
+            (row) =>
+                UserPermissionOverride.fromMap(Map<String, dynamic>.from(row)),
+          )
+          .where((override) => !override.isDeleted)
+          .toList();
+      PermissionService.instance.setUserPermissionOverrides(userId, overrides);
+    } catch (e) {
+      debugPrint('RBACStore override hydration failed: $e');
+      PermissionService.instance.setUserPermissionOverrides(
+        userId,
+        const <UserPermissionOverride>[],
+      );
+    }
+    _setDefaultActiveRole();
+  }
+
+  void _setDefaultActiveRole() {
+    const priority = <String>[
+      'super_admin',
+      'admin',
+      'hod',
+      'teacher',
+      'student',
+    ];
+    final codes = _currentUserRoles.map((role) => role.code).toSet();
+    if (_activeRoleCode != null && codes.contains(_activeRoleCode)) {
+      PermissionService.instance.setActiveRoleCode(_activeRoleCode);
+      return;
+    }
+    final selected = priority.firstWhere(
+      (code) => codes.contains(code),
+      orElse: () => '',
+    );
+    _activeRoleCode = selected.isEmpty ? null : selected;
+    PermissionService.instance.setActiveRoleCode(_activeRoleCode);
   }
 
   /// Fails closed when neither SQLite nor Supabase can supply RBAC rows:
@@ -346,6 +429,12 @@ class RBACStore extends ChangeNotifier {
 
     _currentUserRoles = const [];
     _currentUserDepartmentIds = const [];
+    _activeRoleCode = null;
+    PermissionService.instance.setActiveRoleCode(null);
+    PermissionService.instance.setUserPermissionOverrides(
+      userId,
+      const <UserPermissionOverride>[],
+    );
   }
 
   /// Re-loads grants for the current user silently, skipping
@@ -366,6 +455,8 @@ class RBACStore extends ChangeNotifier {
     _isLoaded = false;
     _overrideIsLoaded = null;
     _isSuspended = false;
+    _activeRoleCode = null;
+    PermissionService.instance.setActiveRoleCode(null);
     PermissionService.instance.reset();
     notifyListeners();
   }
@@ -391,10 +482,7 @@ class RBACStore extends ChangeNotifier {
     String? classId,
     String? ownerUserId,
   }) {
-    if (currentUserId == null ||
-        !isAuthenticated ||
-        !isLoaded ||
-        isSuspended) {
+    if (currentUserId == null || !isAuthenticated || !isLoaded || isSuspended) {
       return false;
     }
     return PermissionService.instance.hasPermission(
@@ -437,8 +525,6 @@ class RBACStore extends ChangeNotifier {
         permissions.isEmpty) {
       return false;
     }
-    return permissions.any(
-      (p) => hasPermission(p, departmentId: departmentId),
-    );
+    return permissions.any((p) => hasPermission(p, departmentId: departmentId));
   }
 }

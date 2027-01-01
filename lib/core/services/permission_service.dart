@@ -2,6 +2,7 @@ library;
 
 import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
+import 'package:attendance_app/core/models/user_permission_override.dart';
 
 /// Thrown by repositories when a data call is attempted without the required
 /// permission. Repositories must check `PermissionService.hasPermission` before
@@ -69,6 +70,12 @@ class PermissionService {
   final Map<String, Set<String>> _userDepartments = <String, Set<String>>{};
   // Set of suspended user ids
   final Set<String> _suspendedUserIds = <String>{};
+  final Set<String> _deletedUserIds = <String>{};
+  // userId -> List of active permission overrides (grant/revoke)
+  final Map<String, List<UserPermissionOverride>> _userOverrides =
+      <String, List<UserPermissionOverride>>{};
+  // Active role code for the current user (active staff role / portal mode).
+  String? _activeRoleCode;
 
   /// Id of the signed-in user, used when permission checks are called without an
   /// explicit [userId]. Set by [RBACStore] after login; cleared on logout.
@@ -118,6 +125,24 @@ class PermissionService {
     _userDepartments[userId] = Set<String>.from(departmentIds);
   }
 
+  /// Replaces active permission overrides for [userId].
+  void setUserPermissionOverrides(
+    String userId,
+    Iterable<UserPermissionOverride> overrides,
+  ) {
+    _userOverrides[userId] = overrides
+        .where((override) => !override.isDeleted)
+        .toList(growable: false);
+  }
+
+  /// Sets the active staff role used to scope role-based permissions.
+  /// `super_admin` remains an unconditional bypass.
+  void setActiveRoleCode(String? roleCode) {
+    _activeRoleCode = roleCode;
+  }
+
+  String? get activeRoleCode => _activeRoleCode;
+
   /// Sets whether [userId] is suspended.
   void setUserSuspended(String userId, bool isSuspended) {
     if (isSuspended) {
@@ -134,6 +159,20 @@ class PermissionService {
     return _suspendedUserIds.contains(uid);
   }
 
+  void setUserDeleted(String userId, bool isDeleted) {
+    if (isDeleted) {
+      _deletedUserIds.add(userId);
+    } else {
+      _deletedUserIds.remove(userId);
+    }
+  }
+
+  bool isUserDeleted([String? userId]) {
+    final uid = userId ?? currentUserId;
+    if (uid == null) return false;
+    return _deletedUserIds.contains(uid);
+  }
+
   /// Clears all cached grants and the current user. Call on logout.
   void reset() {
     _permissions.clear();
@@ -144,6 +183,9 @@ class PermissionService {
     _userRoles.clear();
     _userDepartments.clear();
     _suspendedUserIds.clear();
+    _deletedUserIds.clear();
+    _userOverrides.clear();
+    _activeRoleCode = null;
     currentUserId = null;
     _syncBypassDepth = 0;
   }
@@ -242,56 +284,69 @@ class PermissionService {
   }) {
     // Resolve the effective user id. Fail-closed when no user is known.
     final uid = userId ?? currentUserId;
-    if (uid == null || isUserSuspended(uid)) return false;
+    if (uid == null || isUserSuspended(uid) || isUserDeleted(uid)) return false;
 
     final roleIds = _userRoles[uid];
     if (roleIds == null || roleIds.isEmpty) return false;
 
+    final rolesForUser = <Role>[
+      for (final roleId in roleIds)
+        if (_roles[roleId] != null && !_roles[roleId]!.isDeleted)
+          _roles[roleId]!
+        else if (_rolesByCode[roleId] != null &&
+            !_rolesByCode[roleId]!.isDeleted)
+          _rolesByCode[roleId]!,
+    ];
+
+    // The Owner always allows every permission and every department.
+    if (rolesForUser.any((role) => role.code == 'super_admin')) return true;
+
+    // Per-user overrides take precedence over active-role role grants.
+    for (final override
+        in _userOverrides[uid] ?? const <UserPermissionOverride>[]) {
+      if (override.permissionCode != permissionCode) continue;
+      if (override.effect == OverrideEffect.revoke) return false;
+      if (override.effect == OverrideEffect.grant) {
+        if (departmentId == null) return true;
+        final userDepartments = _userDepartments[uid] ?? const <String>{};
+        if (userDepartments.contains(departmentId)) return true;
+        // Extra grants never add institute-wide department authority.
+        return false;
+      }
+    }
+
     final userDepartments = _userDepartments[uid] ?? <String>{};
 
-    // Whether any active (non-deleted) assigned role is institute-wide.
-    final hasInstituteWideAuthority = roleIds.any((roleId) {
-      final role = _roles[roleId] ?? _rolesByCode[roleId];
-      return role != null &&
-          !role.isDeleted &&
-          (role.isInstituteWide || Role.isCodeInstituteWide(role.code));
-    });
+    // Multi-role staff can be evaluated in exactly one active staff mode.
+    final activeRoleCode = uid == currentUserId ? _activeRoleCode : null;
+    final effectiveRoles = activeRoleCode == null
+        ? rolesForUser
+        : rolesForUser.where((role) => role.code == activeRoleCode).toList();
+
+    final hasInstituteWideAuthority = effectiveRoles.any(
+      (role) => role.isInstituteWide || Role.isCodeInstituteWide(role.code),
+    );
 
     // A user acting on their own record bypasses department scoping.
     final isRecordOwner = ownerUserId != null && ownerUserId == uid;
 
-    for (final roleId in roleIds) {
-      final role = _roles[roleId] ?? _rolesByCode[roleId];
-      if (role == null || role.isDeleted) continue;
+    for (final role in effectiveRoles) {
+      final roleId = role.id;
 
-      // 1. Only super_admin holds an unconditional bypass across all
-      //    permissions and departments. Other institute-wide roles (e.g. admin)
-      //    must explicitly hold the permission in `_rolePermissions` so revoked
-      //    grants take effect cleanly.
-      if (role.code == 'super_admin') {
-        return true;
-      }
-
-      // 2. Check if this role grants the requested permission code.
+      // Check if this active role grants the requested permission code.
       final codes = _rolePermissions[roleId] ?? _rolePermissions[role.id];
       if (codes == null || !codes.contains(permissionCode)) continue;
 
-      // 3. Department scoping for non-institute-wide staff roles
-      //    (HOD, Lab In-Charge, Assistant and custom department roles).
-      //    Enforced only when a department constraint is supplied, the user has
-      //    no institute-wide authority, and the caller is not the record owner.
+      // Department scoping for HOD and custom department roles.
       if (departmentId != null &&
           !hasInstituteWideAuthority &&
           !isRecordOwner &&
           _isDepartmentScopedStaffRole(role)) {
         if (!userDepartments.contains(departmentId)) {
-          // Wrong department for this role; check other roles if any.
           continue;
         }
         return true;
       }
-
-      // 4. Other non-institute-wide roles (Teacher, Student, Parent, etc.)
       return true;
     }
 
@@ -441,6 +496,10 @@ class PermissionService {
     final roleIds = _userRoles[uid];
     if (roleIds == null || roleIds.isEmpty) return false;
 
+    if (uid == currentUserId && _activeRoleCode != null) {
+      return hasPermission(PermissionCodes.userManageRoles, userId: uid);
+    }
+
     for (final roleId in roleIds) {
       final role = _roles[roleId] ?? _rolesByCode[roleId];
       if (role == null || role.isDeleted) continue;
@@ -472,11 +531,26 @@ class PermissionService {
     }
 
     final codes = <String>{};
-    for (final roleId in roleIds) {
+    final effectiveRoleIds = uid == currentUserId && _activeRoleCode != null
+        ? roleIds.where((roleId) {
+            final role = _roles[roleId] ?? _rolesByCode[roleId];
+            return role != null && role.code == _activeRoleCode;
+          })
+        : roleIds;
+    for (final roleId in effectiveRoleIds) {
       final role = _roles[roleId] ?? _rolesByCode[roleId];
       if (role == null || role.isDeleted) continue;
       final roleCodes = _rolePermissions[roleId] ?? _rolePermissions[role.id];
       if (roleCodes != null) codes.addAll(roleCodes);
+    }
+    for (final override
+        in _userOverrides[uid] ?? const <UserPermissionOverride>[]) {
+      if (override.isDeleted) continue;
+      if (override.effect == OverrideEffect.grant) {
+        codes.add(override.permissionCode);
+      } else if (override.effect == OverrideEffect.revoke) {
+        codes.remove(override.permissionCode);
+      }
     }
     return codes;
   }

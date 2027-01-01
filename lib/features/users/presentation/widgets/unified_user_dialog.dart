@@ -172,8 +172,14 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
     final rbac = context.read<RBACStore>();
     final roles = rbac.roles;
     if (roles.isNotEmpty) {
-      if (_isSuperAdmin) return roles;
-      return roles.where((r) => r.code != UserRole.superAdmin.code).toList();
+      final coreCodes = {'admin', 'hod', 'teacher', 'student', 'super_admin'};
+      final coreRoles = roles
+          .where((r) => !r.isCustom && coreCodes.contains(r.code))
+          .toList();
+      if (_isSuperAdmin) return coreRoles;
+      return coreRoles
+          .where((r) => r.code != UserRole.superAdmin.code)
+          .toList();
     }
     return [
       Role(
@@ -988,6 +994,27 @@ class _UnifiedUserDialogState extends State<UnifiedUserDialog> {
 
   void _toggleRole(Role role, bool selected) {
     if (!_canManageRoles) return;
+    final wouldHaveStudent = selected
+        ? (_selectedRoleCodes.contains('student') || role.code == 'student')
+        : (_selectedRoleCodes.contains('student') && role.code != 'student');
+    final staffCodes = const {'admin', 'hod', 'teacher'};
+    final wouldHaveStaff = selected
+        ? (_selectedRoleCodes.any(staffCodes.contains) ||
+              staffCodes.contains(role.code))
+        : _selectedRoleCodes
+              .where((code) => code != role.code)
+              .any(staffCodes.contains);
+    if (wouldHaveStudent && wouldHaveStaff && !(role.code == 'super_admin')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Student accounts cannot be combined with staff roles.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     setState(() {
       if (selected) {
         _selectedRoleIds.add(role.id);

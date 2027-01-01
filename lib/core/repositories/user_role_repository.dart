@@ -86,6 +86,51 @@ class UserRoleRepository {
     }
   }
 
+  Future<void> _enforceStudentExclusivity(
+    DatabaseExecutor db,
+    String userId,
+    String roleId,
+  ) async {
+    final targetRole = await db.query(
+      'roles',
+      columns: ['code'],
+      where: 'id = ?',
+      whereArgs: [roleId],
+      limit: 1,
+    );
+    final targetCode = targetRole.isEmpty
+        ? null
+        : targetRole.first['code'] as String?;
+    if (targetCode == null) return;
+
+    final assigned = await db.rawQuery(
+      '''
+      SELECT r.code
+      FROM user_roles ur
+      INNER JOIN roles r ON r.id = ur.role_id
+      WHERE ur.user_id = ? AND ur.is_deleted = 0 AND r.is_deleted = 0
+      ''',
+      [userId],
+    );
+    final codes = assigned
+        .map((row) => row['code'] as String?)
+        .whereType<String>()
+        .toSet();
+
+    final selectingStudent = targetCode == 'student';
+    final selectingStaff =
+        targetCode == 'admin' || targetCode == 'hod' || targetCode == 'teacher';
+    if (selectingStudent &&
+        codes.any(
+          (code) => code == 'admin' || code == 'hod' || code == 'teacher',
+        )) {
+      throw StateError('Student accounts cannot be combined with staff roles.');
+    }
+    if (selectingStaff && codes.contains('student')) {
+      throw StateError('Student accounts cannot be combined with staff roles.');
+    }
+  }
+
   /// Roles currently assigned to [userId] (as full [Role] objects).
   Future<List<Role>> getRolesForUser(
     String userId, {
@@ -152,6 +197,7 @@ class UserRoleRepository {
     _requireRoleManage();
     final db = executor ?? await _dbHelper.database;
     await _requireSuperAdminForAssignment(db, userId, roleId);
+    await _enforceStudentExclusivity(db, userId, roleId);
     final now = DateTime.now().toUtc().toIso8601String();
     final institute = instituteId ?? 'default_institute';
 

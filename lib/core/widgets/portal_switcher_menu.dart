@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:attendance_app/core/models/role.dart';
 
 /// Represents the active portal view for multi-role users.
 enum ActivePortal { staff, student }
@@ -13,6 +14,9 @@ class PortalSwitcherMenu extends StatelessWidget {
     required this.eligiblePortals,
     required this.activePortal,
     required this.onSelected,
+    this.staffRoles = const [],
+    this.activeStaffRoleCode,
+    this.onStaffRoleSelected,
     this.alignmentOffset = const Offset(0, 6),
   });
 
@@ -22,6 +26,9 @@ class PortalSwitcherMenu extends StatelessWidget {
   final ActivePortal activePortal;
   final ValueChanged<ActivePortal> onSelected;
   final Offset alignmentOffset;
+  final List<Role> staffRoles;
+  final String? activeStaffRoleCode;
+  final ValueChanged<String>? onStaffRoleSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -49,6 +56,41 @@ class PortalSwitcherMenu extends StatelessWidget {
         ),
       ),
       menuChildren: [
+        for (final role in staffRoles)
+          MenuItemButton(
+            onPressed: () => onStaffRoleSelected?.call(role.code),
+            style: MenuItemButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              backgroundColor: activeStaffRoleCode == role.code
+                  ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+                  : Colors.transparent,
+            ),
+            leadingIcon: Icon(
+              Icons.admin_panel_settings_rounded,
+              size: 18,
+              color: activeStaffRoleCode == role.code
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
+            ),
+            trailingIcon: activeStaffRoleCode == role.code
+                ? Icon(
+                    Icons.check_rounded,
+                    size: 18,
+                    color: colorScheme.primary,
+                  )
+                : null,
+            child: Text(
+              role.code == 'super_admin' ? 'Owner' : role.name.toUpperCase(),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: activeStaffRoleCode == role.code
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+                color: activeStaffRoleCode == role.code
+                    ? colorScheme.primary
+                    : colorScheme.onSurface,
+              ),
+            ),
+          ),
         for (final portal in eligiblePortals)
           MenuItemButton(
             onPressed: () => onSelected(portal),

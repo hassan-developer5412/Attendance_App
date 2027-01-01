@@ -19,7 +19,6 @@ import 'package:attendance_app/core/widgets/permission_guard.dart';
 import 'package:attendance_app/core/widgets/profile_avatar.dart';
 import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 import 'package:attendance_app/core/widgets/themed_dropdown.dart';
-import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 
 /// Settings page with profile editing, academic session management, and department directory.
 class SettingsContent extends StatefulWidget {
@@ -81,7 +80,10 @@ class _SettingsContentState extends State<SettingsContent> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.warning ?? (result.success ? 'Photo removed.' : 'Failed to remove photo.')),
+          content: Text(
+            result.warning ??
+                (result.success ? 'Photo removed.' : 'Failed to remove photo.'),
+          ),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -99,7 +101,12 @@ class _SettingsContentState extends State<SettingsContent> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(result.warning ?? (result.success ? 'Profile photo updated.' : 'Photo upload failed.')),
+        content: Text(
+          result.warning ??
+              (result.success
+                  ? 'Profile photo updated.'
+                  : 'Photo upload failed.'),
+        ),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -239,7 +246,10 @@ class _SettingsContentState extends State<SettingsContent> {
     );
   }
 
-  Future<void> _showEditDepartmentDialog(InstituteStore store, Department department) async {
+  Future<void> _showEditDepartmentDialog(
+    InstituteStore store,
+    Department department,
+  ) async {
     final result = await showDialog<EditDepartmentResult>(
       context: context,
       builder: (ctx) => EditDepartmentDialog(department: department),
@@ -279,14 +289,20 @@ class _SettingsContentState extends State<SettingsContent> {
     );
   }
 
-  Future<void> _confirmDeleteDepartment(InstituteStore store, Department department) async {
+  Future<void> _confirmDeleteDepartment(
+    InstituteStore store,
+    Department department,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete department'),
         content: Text('Delete "${department.name}"? This cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),
@@ -319,7 +335,10 @@ class _SettingsContentState extends State<SettingsContent> {
     }
   }
 
-  Future<void> _showEditAcademicSessionDialog(InstituteStore store, AcademicSession session) async {
+  Future<void> _showEditAcademicSessionDialog(
+    InstituteStore store,
+    AcademicSession session,
+  ) async {
     final result = await showDialog<EditAcademicSessionResult>(
       context: context,
       builder: (ctx) => EditAcademicSessionDialog(session: session),
@@ -359,14 +378,20 @@ class _SettingsContentState extends State<SettingsContent> {
     );
   }
 
-  Future<void> _confirmDeleteAcademicSession(InstituteStore store, AcademicSession session) async {
+  Future<void> _confirmDeleteAcademicSession(
+    InstituteStore store,
+    AcademicSession session,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete academic session'),
         content: Text('Delete "${session.name}"? This cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),
@@ -466,10 +491,11 @@ class _SettingsContentState extends State<SettingsContent> {
                               radius: 28,
                               backgroundColor: colorScheme.primaryContainer,
                               foregroundColor: colorScheme.onPrimaryContainer,
-                              initialsStyle: theme.textTheme.headlineSmall?.copyWith(
-                                color: colorScheme.onPrimaryContainer,
-                                fontWeight: FontWeight.bold,
-                              ),
+                              initialsStyle: theme.textTheme.headlineSmall
+                                  ?.copyWith(
+                                    color: colorScheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.bold,
+                                  ),
                             ),
                             if (isAdmin)
                               Positioned(
@@ -480,7 +506,9 @@ class _SettingsContentState extends State<SettingsContent> {
                                   shape: const CircleBorder(),
                                   elevation: 1,
                                   child: InkWell(
-                                    key: const ValueKey('settings_photo_edit_button'),
+                                    key: const ValueKey(
+                                      'settings_photo_edit_button',
+                                    ),
                                     customBorder: const CircleBorder(),
                                     onTap: _handleUpdateOwnPhoto,
                                     child: Padding(
@@ -557,7 +585,8 @@ class _SettingsContentState extends State<SettingsContent> {
                             builder: (context, isOnline) => TextButton.icon(
                               onPressed: isOnline
                                   ? () => _showAddAcademicSessionDialog(
-                                      instituteStore)
+                                      instituteStore,
+                                    )
                                   : null,
                               icon: const Icon(Icons.add_rounded, size: 18),
                               label: const Text('Add Session'),
@@ -576,7 +605,8 @@ class _SettingsContentState extends State<SettingsContent> {
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: sessions.length,
-                          separatorBuilder: (context, index) => const Divider(height: 1),
+                          separatorBuilder: (context, index) =>
+                              const Divider(height: 1),
                           itemBuilder: (context, index) {
                             final s = sessions[index];
                             final titleWidget = Wrap(
@@ -586,14 +616,20 @@ class _SettingsContentState extends State<SettingsContent> {
                               children: [
                                 Text(
                                   s.name,
-                                  style: const TextStyle(fontWeight: FontWeight.w600),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 if (s.isCurrent)
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: Colors.green.withValues(alpha: 0.15),
+                                      color: Colors.green.withValues(
+                                        alpha: 0.15,
+                                      ),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: const Text(
@@ -618,21 +654,33 @@ class _SettingsContentState extends State<SettingsContent> {
                               children: [
                                 if (!s.isCurrent)
                                   TextButton(
-                                    onPressed: () =>
-                                        instituteStore.setActiveAcademicSession(s.id),
+                                    onPressed: () => instituteStore
+                                        .setActiveAcademicSession(s.id),
                                     child: const Text('Set as Active'),
                                   ),
                                 IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                  ),
                                   onPressed: () =>
-                                      _showEditAcademicSessionDialog(instituteStore, s),
+                                      _showEditAcademicSessionDialog(
+                                        instituteStore,
+                                        s,
+                                      ),
                                   tooltip: 'Edit session',
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 20,
+                                  ),
                                   color: colorScheme.error,
                                   onPressed: () =>
-                                      _confirmDeleteAcademicSession(instituteStore, s),
+                                      _confirmDeleteAcademicSession(
+                                        instituteStore,
+                                        s,
+                                      ),
                                   tooltip: 'Delete session',
                                 ),
                               ],
@@ -640,16 +688,23 @@ class _SettingsContentState extends State<SettingsContent> {
 
                             if (isMobile) {
                               return Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  12,
+                                  8,
+                                  8,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Icon(
                                           s.isCurrent
-                                              ? Icons.radio_button_checked_rounded
+                                              ? Icons
+                                                    .radio_button_checked_rounded
                                               : Icons.radio_button_off_rounded,
                                           color: s.isCurrent
                                               ? colorScheme.primary
@@ -658,7 +713,8 @@ class _SettingsContentState extends State<SettingsContent> {
                                         const SizedBox(width: 12),
                                         Expanded(
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               titleWidget,
                                               const SizedBox(height: 2),
@@ -694,21 +750,33 @@ class _SettingsContentState extends State<SettingsContent> {
                                 children: [
                                   if (!s.isCurrent)
                                     TextButton(
-                                      onPressed: () =>
-                                          instituteStore.setActiveAcademicSession(s.id),
+                                      onPressed: () => instituteStore
+                                          .setActiveAcademicSession(s.id),
                                       child: const Text('Set as Active'),
                                     ),
                                   IconButton(
-                                    icon: const Icon(Icons.edit_outlined, size: 20),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 20,
+                                    ),
                                     onPressed: () =>
-                                        _showEditAcademicSessionDialog(instituteStore, s),
+                                        _showEditAcademicSessionDialog(
+                                          instituteStore,
+                                          s,
+                                        ),
                                     tooltip: 'Edit session',
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                    ),
                                     color: colorScheme.error,
                                     onPressed: () =>
-                                        _confirmDeleteAcademicSession(instituteStore, s),
+                                        _confirmDeleteAcademicSession(
+                                          instituteStore,
+                                          s,
+                                        ),
                                     tooltip: 'Delete session',
                                   ),
                                 ],
@@ -741,7 +809,7 @@ class _SettingsContentState extends State<SettingsContent> {
                             builder: (context, isOnline) => TextButton.icon(
                               onPressed: isOnline
                                   ? () =>
-                                      _showAddDepartmentDialog(instituteStore)
+                                        _showAddDepartmentDialog(instituteStore)
                                   : null,
                               icon: const Icon(Icons.add_rounded, size: 18),
                               label: const Text('Add Department'),
@@ -760,13 +828,18 @@ class _SettingsContentState extends State<SettingsContent> {
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: departments.length,
-                          separatorBuilder: (context, index) => const Divider(height: 1),
+                          separatorBuilder: (context, index) =>
+                              const Divider(height: 1),
                           itemBuilder: (context, index) {
                             final dept = departments[index];
-                            final deptEnum = AcademicDepartment.fromCode(dept.code);
+                            final deptEnum = AcademicDepartment.fromCode(
+                              dept.code,
+                            );
                             final statusBadge = Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 2),
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: dept.isActive
                                     ? Colors.green.withValues(alpha: 0.15)
@@ -778,51 +851,67 @@ class _SettingsContentState extends State<SettingsContent> {
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: dept.isActive ? Colors.green : Colors.grey,
+                                  color: dept.isActive
+                                      ? Colors.green
+                                      : Colors.grey,
                                 ),
                               ),
                             );
-                            final subtitleText = deptEnum != null && deptEnum.classPrograms.isNotEmpty
+                            final subtitleText =
+                                deptEnum != null &&
+                                    deptEnum.classPrograms.isNotEmpty
                                 ? 'Programs: ${deptEnum.classPrograms.join(', ')}'
                                 : (dept.description.isNotEmpty
-                                    ? dept.description
-                                    : 'Academic Department');
+                                      ? dept.description
+                                      : 'Academic Department');
 
                             if (isMobile) {
                               return Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  12,
+                                  8,
+                                  8,
+                                ),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         CircleAvatar(
                                           radius: 18,
-                                          backgroundColor: colorScheme.secondaryContainer,
+                                          backgroundColor:
+                                              colorScheme.secondaryContainer,
                                           child: Text(
                                             dept.code,
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.bold,
-                                              color: colorScheme.onSecondaryContainer,
+                                              color: colorScheme
+                                                  .onSecondaryContainer,
                                             ),
                                           ),
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(
                                           child: Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
                                             children: [
                                               Wrap(
                                                 spacing: 8,
                                                 runSpacing: 4,
-                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
                                                 children: [
                                                   Text(
                                                     dept.name,
                                                     style: const TextStyle(
-                                                        fontWeight: FontWeight.w600),
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
                                                   ),
                                                   statusBadge,
                                                 ],
@@ -830,7 +919,8 @@ class _SettingsContentState extends State<SettingsContent> {
                                               const SizedBox(height: 2),
                                               Text(
                                                 subtitleText,
-                                                style: theme.textTheme.bodySmall,
+                                                style:
+                                                    theme.textTheme.bodySmall,
                                               ),
                                             ],
                                           ),
@@ -841,16 +931,28 @@ class _SettingsContentState extends State<SettingsContent> {
                                       mainAxisAlignment: MainAxisAlignment.end,
                                       children: [
                                         IconButton(
-                                          icon: const Icon(Icons.edit_outlined, size: 20),
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 20,
+                                          ),
                                           onPressed: () =>
-                                              _showEditDepartmentDialog(instituteStore, dept),
+                                              _showEditDepartmentDialog(
+                                                instituteStore,
+                                                dept,
+                                              ),
                                           tooltip: 'Edit department',
                                         ),
                                         IconButton(
-                                          icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 20,
+                                          ),
                                           color: colorScheme.error,
                                           onPressed: () =>
-                                              _confirmDeleteDepartment(instituteStore, dept),
+                                              _confirmDeleteDepartment(
+                                                instituteStore,
+                                                dept,
+                                              ),
                                           tooltip: 'Delete department',
                                         ),
                                       ],
@@ -875,7 +977,9 @@ class _SettingsContentState extends State<SettingsContent> {
                               ),
                               title: Text(
                                 dept.name,
-                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                               subtitle: Text(
                                 subtitleText,
@@ -887,16 +991,26 @@ class _SettingsContentState extends State<SettingsContent> {
                                   statusBadge,
                                   const SizedBox(width: 8),
                                   IconButton(
-                                    icon: const Icon(Icons.edit_outlined, size: 20),
-                                    onPressed: () =>
-                                        _showEditDepartmentDialog(instituteStore, dept),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 20,
+                                    ),
+                                    onPressed: () => _showEditDepartmentDialog(
+                                      instituteStore,
+                                      dept,
+                                    ),
                                     tooltip: 'Edit department',
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 20,
+                                    ),
                                     color: colorScheme.error,
-                                    onPressed: () =>
-                                        _confirmDeleteDepartment(instituteStore, dept),
+                                    onPressed: () => _confirmDeleteDepartment(
+                                      instituteStore,
+                                      dept,
+                                    ),
                                     tooltip: 'Delete department',
                                   ),
                                 ],
@@ -910,69 +1024,112 @@ class _SettingsContentState extends State<SettingsContent> {
                 ),
                 SizedBox(height: sectionSpacing),
 
-            // Preferences
-            Text(
-              'Preferences',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colorScheme.outlineVariant),
-              ),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: const Text('Notifications'),
-                    subtitle: const Text(
-                      'Receive attendance alerts & notifications',
-                    ),
-                    value: _notificationsEnabled,
-                    onChanged: (value) {
-                      setState(() => _notificationsEnabled = value);
-                    },
-                    secondary: const Icon(Icons.notifications_outlined),
+                // Preferences
+                Text(
+                  'Preferences',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
-                  const Divider(height: 1),
-                  if (isMobile)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                  child: Column(
+                    children: [
+                      SwitchListTile(
+                        title: const Text('Notifications'),
+                        subtitle: const Text(
+                          'Receive attendance alerts & notifications',
+                        ),
+                        value: _notificationsEnabled,
+                        onChanged: (value) {
+                          setState(() => _notificationsEnabled = value);
+                        },
+                        secondary: const Icon(Icons.notifications_outlined),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                      const Divider(height: 1),
+                      if (isMobile)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.brightness_6_rounded),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Theme',
-                                      style: theme.textTheme.bodyLarge,
+                              Row(
+                                children: [
+                                  const Icon(Icons.brightness_6_rounded),
+                                  const SizedBox(width: 16),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Theme',
+                                          style: theme.textTheme.bodyLarge,
+                                        ),
+                                        Text(
+                                          'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: AppDropdownButtonFormField<ThemeMode>(
+                                  initialValue: themeNotifier.themeMode,
+                                  isExpanded: false,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Theme',
+                                  ),
+                                  items: const [
+                                    DropdownMenuItem(
+                                      value: ThemeMode.system,
+                                      child: Text('Device Theme'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: ThemeMode.light,
+                                      child: Text('Light'),
+                                    ),
+                                    DropdownMenuItem(
+                                      value: ThemeMode.dark,
+                                      child: Text('Dark'),
                                     ),
                                   ],
+                                  onChanged: (value) {
+                                    if (value != null) {
+                                      themeNotifier.setThemeMode(value);
+                                    }
+                                  },
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
+                        )
+                      else
+                        ListTile(
+                          leading: const Icon(Icons.brightness_6_rounded),
+                          title: const Text('Theme'),
+                          subtitle: Text(
+                            'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
+                          ),
+                          trailing: SizedBox(
+                            width: 180,
                             child: AppDropdownButtonFormField<ThemeMode>(
                               initialValue: themeNotifier.themeMode,
                               isExpanded: false,
@@ -1001,126 +1158,62 @@ class _SettingsContentState extends State<SettingsContent> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                        ],
-                      ),
-                    )
-                  else
-                    ListTile(
-                      leading: const Icon(Icons.brightness_6_rounded),
-                      title: const Text('Theme'),
-                      subtitle: Text(
-                        'Current: ${_themeModeLabel(themeNotifier.themeMode)}',
-                      ),
-                      trailing: SizedBox(
-                        width: 180,
-                        child: AppDropdownButtonFormField<ThemeMode>(
-                          initialValue: themeNotifier.themeMode,
-                          isExpanded: false,
-                          decoration: const InputDecoration(
-                            labelText: 'Theme',
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: ThemeMode.system,
-                              child: Text('Device Theme'),
-                            ),
-                            DropdownMenuItem(
-                              value: ThemeMode.light,
-                              child: Text('Light'),
-                            ),
-                            DropdownMenuItem(
-                              value: ThemeMode.dark,
-                              child: Text('Dark'),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) {
-                              themeNotifier.setThemeMode(value);
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(12),
+                          onTap: null,
                         ),
-                      ),
-                      onTap: null,
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-                        // Role & Permission Management (Admin / Principal / VP)
-            PermissionGuard(
-              permission: PermissionCodes.userManageRoles,
-              fallback: const SizedBox.shrink(),
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 24),
-                child: Card(
-                  elevation: 0,
-                  color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                  ),
-                  child: ListTile(
-                    leading: const Icon(Icons.admin_panel_settings_rounded),
-                    title: const Text('Role & Permission Management'),
-                    subtitle: const Text('Manage predefined/custom roles and permission grants'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const RoleManagementScreen()),
-                      );
-                    },
+                    ],
                   ),
                 ),
-              ),
-            ),
+                const SizedBox(height: 24),
 
-            // About
-            Text(
-              'About System',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+                // About
+                Text(
+                  'About System',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: colorScheme.outlineVariant),
+                  ),
+                  child: Column(
+                    children: [
+                      const ListTile(
+                        leading: Icon(Icons.school_rounded),
+                        title: Text('Institution'),
+                        subtitle: Text(
+                          'Govt. Institute of Leather Technology (GILT)',
+                        ),
+                      ),
+                      const ListTile(
+                        leading: Icon(Icons.info_outline_rounded),
+                        title: Text('Academic Structure'),
+                        subtitle: Text(
+                          'Department → Academic Session → Class → Year → Subject',
+                        ),
+                      ),
+                      const ListTile(
+                        leading: Icon(Icons.app_shortcut_rounded),
+                        title: Text('Application Version'),
+                        subtitle: Text('2.0.0 (Subject-Based Attendance)'),
+                      ),
+                      const ListTile(
+                        leading: Icon(Icons.storage_rounded),
+                        title: Text('Database Engine'),
+                        subtitle: Text('SQLite Local Database (Migration V4)'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Card(
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colorScheme.outlineVariant),
-              ),
-              child: Column(
-                children: [
-                  const ListTile(
-                    leading: Icon(Icons.school_rounded),
-                    title: Text('Institution'),
-                    subtitle: Text('Govt. Institute of Leather Technology (GILT)'),
-                  ),
-                  const ListTile(
-                    leading: Icon(Icons.info_outline_rounded),
-                    title: Text('Academic Structure'),
-                    subtitle: Text('Department → Academic Session → Class → Year → Subject'),
-                  ),
-                  const ListTile(
-                    leading: Icon(Icons.app_shortcut_rounded),
-                    title: Text('Application Version'),
-                    subtitle: Text('2.0.0 (Subject-Based Attendance)'),
-                  ),
-                  const ListTile(
-                    leading: Icon(Icons.storage_rounded),
-                    title: Text('Database Engine'),
-                    subtitle: Text('SQLite Local Database (Migration V4)'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    },
-  ),
-);
+          );
+        },
+      ),
+    );
   }
 
   String _themeModeLabel(ThemeMode mode) {
@@ -1210,7 +1303,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                       prefixIcon: Icon(Icons.person_outline_rounded),
                     ),
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) return 'Required';
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Required';
+                      }
                       return null;
                     },
                   ),
@@ -1222,7 +1317,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                       prefixIcon: Icon(Icons.email_outlined),
                     ),
                     validator: (value) {
-                      if (value == null || value.trim().isEmpty) return 'Required';
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Required';
+                      }
                       if (!value.contains('@')) return 'Invalid email';
                       return null;
                     },
@@ -1238,10 +1335,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Save'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('Save')),
       ],
     );
   }

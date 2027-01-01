@@ -25,7 +25,6 @@ import 'package:attendance_app/features/dashboard/presentation/pages/teachers_co
 import 'package:attendance_app/features/dashboard/presentation/pages/tests_management_page.dart';
 import 'package:attendance_app/features/dashboard/presentation/pages/timetable_content.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/sync_status_pill.dart';
-import 'package:attendance_app/features/rbac/presentation/role_management_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/student_self_view_content.dart';
 import 'package:attendance_app/features/users/presentation/user_management_content.dart';
 
@@ -148,7 +147,19 @@ class _DashboardShellState extends State<DashboardShell> {
     return rbacStore.hasAnyPermission(_staffDashboardPermissions);
   }
 
-  String _resolvePrimaryStaffRoleName(AuthStore authStore, RBACStore rbacStore) {
+  String _resolvePrimaryStaffRoleName(
+    AuthStore authStore,
+    RBACStore rbacStore,
+  ) {
+    final activeCode = rbacStore.activeRoleCode;
+    if (activeCode != null) {
+      final active = rbacStore.currentUserRoles
+          .where((r) => r.code == activeCode)
+          .firstOrNull;
+      if (active != null) {
+        return active.code == 'super_admin' ? 'Owner' : active.name;
+      }
+    }
     final staffRole = rbacStore.currentUserRoles
         .where((r) => r.code != 'student')
         .firstOrNull;
@@ -178,9 +189,17 @@ class _DashboardShellState extends State<DashboardShell> {
     });
   }
 
+  void _switchActiveStaffRole(RBACStore rbacStore, String roleCode) {
+    rbacStore.setActiveRoleCode(roleCode);
+    if (_activePortal != ActivePortal.staff) {
+      setState(() => _activePortal = ActivePortal.staff);
+    }
+  }
+
   Widget _buildRoleLabel({
     required ThemeData theme,
     required ColorScheme colorScheme,
+    required RBACStore rbacStore,
     required String roleName,
     required String staffRoleLabel,
     required List<ActivePortal> eligiblePortals,
@@ -193,7 +212,21 @@ class _DashboardShellState extends State<DashboardShell> {
       fontSize: 11,
     );
 
-    if (eligiblePortals.length < 2) {
+    final staffRoles = rbacStore.currentUserRoles
+        .where(
+          (role) =>
+              role.code == 'super_admin' ||
+              role.code == 'admin' ||
+              role.code == 'hod' ||
+              role.code == 'teacher',
+        )
+        .toList();
+    final hasStaffSwitcher =
+        staffRoles.length > 1 ||
+        (eligiblePortals.length >= 2 &&
+            staffRoles.length == 1 &&
+            eligiblePortals.contains(ActivePortal.student));
+    if (!hasStaffSwitcher) {
       return Text(roleName.toUpperCase(), style: labelStyle);
     }
 
@@ -205,6 +238,10 @@ class _DashboardShellState extends State<DashboardShell> {
       staffRoleLabel: staffRoleLabel,
       eligiblePortals: eligiblePortals,
       activePortal: activePortal,
+      staffRoles: staffRoles,
+      activeStaffRoleCode: rbacStore.activeRoleCode,
+      onStaffRoleSelected: (roleCode) =>
+          _switchActiveStaffRole(rbacStore, roleCode),
       alignmentOffset: const Offset(-54, 16),
       onSelected: (portal) {
         if (isDrawer) Navigator.of(context).pop();
@@ -313,9 +350,8 @@ class _DashboardShellState extends State<DashboardShell> {
         icon: Icons.calendar_month_rounded,
         label: 'Timetable',
         permission: PermissionCodes.timetableView,
-        builder: () => TimetableContent(
-          onNavigateToAttendance: _navigateToAttendance,
-        ),
+        builder: () =>
+            TimetableContent(onNavigateToAttendance: _navigateToAttendance),
       ),
       _MenuItem(
         id: 'tests_exams',
@@ -364,13 +400,6 @@ class _DashboardShellState extends State<DashboardShell> {
         builder: () => const UserManagementContent(),
       ),
       _MenuItem(
-        id: 'role_management',
-        icon: Icons.admin_panel_settings_rounded,
-        label: 'Role Permissions',
-        permission: PermissionCodes.userManageRoles,
-        builder: () => const RoleManagementScreen(),
-      ),
-      _MenuItem(
         id: 'leave',
         icon: Icons.event_busy_rounded,
         label: 'Leave Management',
@@ -384,7 +413,7 @@ class _DashboardShellState extends State<DashboardShell> {
         permission: PermissionCodes.reportView,
         builder: () => const ReportsContent(),
       ),
-       _MenuItem(
+      _MenuItem(
         id: 'lab_inventory',
         icon: Icons.inventory_2_rounded,
         label: 'Lab Inventory',
@@ -398,7 +427,6 @@ class _DashboardShellState extends State<DashboardShell> {
         permission: PermissionCodes.settingManage,
         builder: () => const SettingsContent(),
       ),
-     
     ];
   }
 
@@ -407,7 +435,9 @@ class _DashboardShellState extends State<DashboardShell> {
     if (!rbacStore.isAuthenticated) {
       return const [];
     }
-    return _getAllMenuItems().where((item) => item.isPermitted(rbacStore)).toList();
+    return _getAllMenuItems()
+        .where((item) => item.isPermitted(rbacStore))
+        .toList();
   }
 
   Future<void> _confirmLogout() async {
@@ -415,7 +445,9 @@ class _DashboardShellState extends State<DashboardShell> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Logout'),
-        content: const Text('Are you sure you want to log out of your account?'),
+        content: const Text(
+          'Are you sure you want to log out of your account?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -507,26 +539,25 @@ class _DashboardShellState extends State<DashboardShell> {
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
           child: Row(
             children: [
-               Container(
-  width: 42,
-  height: 42,
-  decoration: BoxDecoration(
-    borderRadius: BorderRadius.circular(12),
-  ),
-  clipBehavior: Clip.antiAlias,
-  child: Image.asset(
-    theme.brightness == Brightness.dark
-        ? 'assets/images/GILT_Logo_Light.png'   // <-- exact filename
-        : 'assets/images/GILT_Logo.png', // <-- exact filename
-    fit: BoxFit.contain,
-    errorBuilder: (context, error, stackTrace) {
-      debugPrint('Sidebar logo failed to load: $error');
-      return const Icon(Icons.school_rounded, size: 24);
-    },
-  ),
-),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Image.asset(
+                  theme.brightness == Brightness.dark
+                      ? 'assets/images/GILT_Logo_Light.png' // <-- exact filename
+                      : 'assets/images/GILT_Logo.png', // <-- exact filename
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    debugPrint('Sidebar logo failed to load: $error');
+                    return const Icon(Icons.school_rounded, size: 24);
+                  },
+                ),
+              ),
 
- 
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -598,6 +629,7 @@ class _DashboardShellState extends State<DashboardShell> {
                     _buildRoleLabel(
                       theme: theme,
                       colorScheme: colorScheme,
+                      rbacStore: rbacStore,
                       roleName: roleName,
                       staffRoleLabel: staffRoleLabel,
                       eligiblePortals: eligiblePortals,
@@ -626,7 +658,10 @@ class _DashboardShellState extends State<DashboardShell> {
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   itemCount: items.length,
                   itemBuilder: (context, index) {
                     final item = items[index];
@@ -655,7 +690,10 @@ class _DashboardShellState extends State<DashboardShell> {
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
                             decoration: BoxDecoration(
                               color: isSelected
                                   ? colorScheme.primary.withValues(alpha: 0.12)
@@ -676,7 +714,9 @@ class _DashboardShellState extends State<DashboardShell> {
                                   child: Text(
                                     item.label,
                                     style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
                                       color: isSelected
                                           ? colorScheme.primary
                                           : colorScheme.onSurface,
@@ -710,14 +750,19 @@ class _DashboardShellState extends State<DashboardShell> {
             width: double.infinity,
             child: OutlinedButton.icon(
               onPressed: _confirmLogout,
-              icon: Icon(Icons.logout_rounded, size: 20, color: colorScheme.error),
-              label: Text(
-                'Logout',
-                style: TextStyle(color: colorScheme.error),
+              icon: Icon(
+                Icons.logout_rounded,
+                size: 20,
+                color: colorScheme.error,
               ),
+              label: Text('Logout', style: TextStyle(color: colorScheme.error)),
               style: OutlinedButton.styleFrom(
-                side: BorderSide(color: colorScheme.error.withValues(alpha: 0.4)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                side: BorderSide(
+                  color: colorScheme.error.withValues(alpha: 0.4),
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),
@@ -741,8 +786,9 @@ class _DashboardShellState extends State<DashboardShell> {
     }
 
     final holdsStudent = _holdsStudentRole(authStore, rbacStore);
-    final holdsParentOnly =
-        rbacStore.currentUserRoles.any((r) => r.code == 'parent');
+    final holdsParentOnly = rbacStore.currentUserRoles.any(
+      (r) => r.code == 'parent',
+    );
     final hasStaff = _hasStaffDashboardPermissions(rbacStore);
     final eligiblePortals = <ActivePortal>[
       if (hasStaff) ActivePortal.staff,
@@ -751,10 +797,10 @@ class _DashboardShellState extends State<DashboardShell> {
 
     final effectivePortal =
         _activePortal != null && eligiblePortals.contains(_activePortal)
-            ? _activePortal!
-            : (eligiblePortals.isNotEmpty
-                ? eligiblePortals.first
-                : ActivePortal.staff);
+        ? _activePortal!
+        : (eligiblePortals.isNotEmpty
+              ? eligiblePortals.first
+              : ActivePortal.staff);
 
     final staffRoleLabel = _resolvePrimaryStaffRoleName(authStore, rbacStore);
     final activeItems = _getActiveItems(rbacStore);
@@ -794,10 +840,7 @@ class _DashboardShellState extends State<DashboardShell> {
       );
     }
 
-    return AnimatedSwitcher(
-      duration: kSkeletonFadeDuration,
-      child: content,
-    );
+    return AnimatedSwitcher(duration: kSkeletonFadeDuration, child: content);
   }
 
   Widget _buildStaffShell({
@@ -862,7 +905,7 @@ class _DashboardShellState extends State<DashboardShell> {
           ],
         );
         if (isWide) {
-                    // Desktop / Tablet layout
+          // Desktop / Tablet layout
           return Scaffold(
             appBar: AppBar(
               title: appBarLogos,
@@ -879,14 +922,12 @@ class _DashboardShellState extends State<DashboardShell> {
                   color: colorScheme.outlineVariant.withValues(alpha: 0.5),
                 ),
               ),
-             actions: const [
+              actions: const [
                 Padding(
                   padding: EdgeInsets.only(right: 20),
                   child: SyncStatusPill(),
                 ),
               ],
-
-
             ),
             body: Row(
               children: [
@@ -897,7 +938,9 @@ class _DashboardShellState extends State<DashboardShell> {
                     color: colorScheme.surface,
                     border: Border(
                       right: BorderSide(
-                        color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                        color: colorScheme.outlineVariant.withValues(
+                          alpha: 0.5,
+                        ),
                       ),
                     ),
                   ),
@@ -931,7 +974,6 @@ class _DashboardShellState extends State<DashboardShell> {
           );
         }
 
-
         // Mobile drawer layout
         return Scaffold(
           appBar: AppBar(
@@ -947,15 +989,14 @@ class _DashboardShellState extends State<DashboardShell> {
               ),
             ],
 
-                          bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(1),
-                child: Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-                ),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Divider(
+                height: 1,
+                thickness: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.5),
               ),
-            
+            ),
           ),
           drawer: SizedBox(
             width: _kSidebarWidth,

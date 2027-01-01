@@ -128,7 +128,7 @@ class ContactActionButton extends StatelessWidget {
     final greeting =
         group.whatsappMessage ??
         'Assalam-o-Alaikum ${subtitle?.trim().isNotEmpty == true ? subtitle : title}, '
-            'regarding GILT Gujranwala...';
+            'regarding Government Institute of Leather Technology Gujranwala...';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

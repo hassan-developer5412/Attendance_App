@@ -6,12 +6,16 @@ import 'package:provider/provider.dart';
 import 'package:attendance_app/core/constants/app_constants.dart';
 import 'package:attendance_app/core/database/database_helper.dart';
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/models/user_permission_override.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
 import 'package:attendance_app/core/repositories/user_role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
+import 'package:attendance_app/core/repositories/user_permission_override_repository.dart';
+import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
 import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
@@ -43,6 +47,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
   bool?
   _selectedSuspensionFilter; // null = all, false = active, true = suspended
   Set<String> _superAdminUserIds = const <String>{};
+  bool _customAccessOnly = false;
+  Map<String, List<UserPermissionOverride>> _customOverrides =
+      const <String, List<UserPermissionOverride>>{};
 
   late final TextEditingController _searchController;
 
@@ -53,6 +60,7 @@ class _UserManagementContentState extends State<UserManagementContent> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<UserStore>().loadUsers();
       _refreshSuperAdminUserIds();
+      _refreshOverrides();
     });
   }
 
@@ -74,6 +82,15 @@ class _UserManagementContentState extends State<UserManagementContent> {
     } catch (_) {
       // Fall back to legacy user.role check when DB is unavailable (e.g. widget tests).
     }
+  }
+
+  Future<void> _refreshOverrides() async {
+    try {
+      final overrides = await UserPermissionOverrideRepository()
+          .getAllActiveOverridesByUser();
+      if (!mounted) return;
+      setState(() => _customOverrides = overrides);
+    } catch (_) {}
   }
 
   bool _isCallerSuperAdmin(RBACStore rbacStore) {
@@ -138,6 +155,9 @@ class _UserManagementContentState extends State<UserManagementContent> {
 
   List<User> _filteredUsers(List<User> users) {
     return users.where((user) {
+      if (_customAccessOnly && !_customOverrides.containsKey(user.id)) {
+        return false;
+      }
       if (_selectedRoleFilter != null && user.role != _selectedRoleFilter) {
         return false;
       }
@@ -170,6 +190,14 @@ class _UserManagementContentState extends State<UserManagementContent> {
             .where(
               (r) =>
                   !r.isDeleted &&
+                  !r.isCustom &&
+                  const {
+                    'admin',
+                    'hod',
+                    'teacher',
+                    'student',
+                    'super_admin',
+                  }.contains(r.code) &&
                   (isSuperAdmin || r.code != UserRole.superAdmin.code),
             )
             .toList()
@@ -434,6 +462,45 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                 onSelected: isSaving
                                     ? null
                                     : (selected) {
+                                        final nextCodes = Set<String>.of(
+                                          availableRoles
+                                              .where(
+                                                (r) =>
+                                                    selectedRoleIds.contains(
+                                                      r.id,
+                                                    ) ||
+                                                    r.id == role.id && selected,
+                                              )
+                                              .where(
+                                                (r) =>
+                                                    r.id != role.id || selected,
+                                              )
+                                              .map((r) => r.code),
+                                        );
+                                        if (!selected) {
+                                          nextCodes.remove(role.code);
+                                        }
+                                        const staffCodes = {
+                                          'admin',
+                                          'hod',
+                                          'teacher',
+                                        };
+                                        if (nextCodes.contains('student') &&
+                                            nextCodes.any(
+                                              staffCodes.contains,
+                                            )) {
+                                          ScaffoldMessenger.of(ctx)
+                                              .showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Student accounts cannot be combined with staff roles.',
+                                                  ),
+                                                  behavior:
+                                                      SnackBarBehavior.floating,
+                                                ),
+                                              );
+                                          return;
+                                        }
                                         setDialogState(() {
                                           if (selected) {
                                             selectedRoleIds.add(role.id);
@@ -1137,6 +1204,249 @@ class _UserManagementContentState extends State<UserManagementContent> {
     }
   }
 
+  Future<void> _showEditPermissionsDialog(
+    BuildContext context,
+    User user,
+  ) async {
+    if (user.role == UserRole.student &&
+        !_superAdminUserIds.contains(user.id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Student accounts cannot have per-user permission overrides.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!SyncService.instance.isOnline ||
+        !OnlineActionGuard.ensureOnline(context)) {
+      return;
+    }
+
+    final roles = await UserRoleRepository().getRolesForUser(user.id);
+    final baseRoleNames = roles
+        .where((role) => !role.isDeleted)
+        .map((role) => role.code == 'super_admin' ? 'Owner' : role.name)
+        .toSet()
+        .join(', ');
+    final permissions = (await PermissionRepository().getAll())
+        .where((permission) => !permission.isDeleted)
+        .toList();
+    final overrideRepo = UserPermissionOverrideRepository();
+    final overrides = await overrideRepo.getForUser(user.id);
+    final overrideByCode = {
+      for (final override in overrides) override.permissionCode: override,
+    };
+
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final colorScheme = theme.colorScheme;
+        final localOverrides = Map<String, UserPermissionOverride>.from(
+          overrideByCode,
+        );
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final grouped = <String, List<Permission>>{};
+            for (final permission in permissions) {
+              final module = permission.module.trim().isEmpty
+                  ? permission.code.split('.').first
+                  : permission.module;
+              grouped.putIfAbsent(module, () => <Permission>[]).add(permission);
+            }
+            final modules = grouped.keys.toList()..sort();
+
+            return AlertDialog(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Edit Permissions'),
+                  const SizedBox(height: 4),
+                  Text(
+                    user.displayName.isNotEmpty
+                        ? user.displayName
+                        : user.username,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    'Base roles: ${baseRoleNames.isEmpty ? user.role.value : baseRoleNames}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Department scope follows this user\'s assigned department(s).',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 720,
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      for (final module in modules) ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 10, bottom: 6),
+                            child: Text(
+                              module,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        for (final permission in grouped[module]!)
+                          Builder(
+                            builder: (_) {
+                              final override = localOverrides[permission.code];
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              permission.code,
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            if (permission
+                                                .description
+                                                .isNotEmpty)
+                                              Text(
+                                                permission.description,
+                                                style:
+                                                    theme.textTheme.bodySmall,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      Wrap(
+                                        spacing: 4,
+                                        children: [
+                                          ChoiceChip(
+                                            label: const Text('Default'),
+                                            selected: override == null,
+                                            onSelected: (selected) async {
+                                              if (!selected) return;
+                                              await overrideRepo.clearOverride(
+                                                userId: user.id,
+                                                permissionCode: permission.code,
+                                              );
+                                              setDialogState(() {
+                                                localOverrides.remove(
+                                                  permission.code,
+                                                );
+                                              });
+                                            },
+                                          ),
+                                          ChoiceChip(
+                                            label: const Text('+ Extra Grant'),
+                                            selected:
+                                                override?.effect ==
+                                                OverrideEffect.grant,
+                                            selectedColor: Colors.green
+                                                .withValues(alpha: 0.25),
+                                            onSelected: (selected) async {
+                                              if (!selected) return;
+                                              await overrideRepo.upsertOverride(
+                                                userId: user.id,
+                                                permissionCode: permission.code,
+                                                effect: OverrideEffect.grant,
+                                              );
+                                              setDialogState(() {
+                                                localOverrides[permission
+                                                        .code] =
+                                                    UserPermissionOverride(
+                                                      userId: user.id,
+                                                      permissionCode:
+                                                          permission.code,
+                                                      effect:
+                                                          OverrideEffect.grant,
+                                                    );
+                                              });
+                                            },
+                                          ),
+                                          ChoiceChip(
+                                            label: const Text('− Revoked'),
+                                            selected:
+                                                override?.effect ==
+                                                OverrideEffect.revoke,
+                                            selectedColor: Colors.red
+                                                .withValues(alpha: 0.25),
+                                            onSelected: (selected) async {
+                                              if (!selected) return;
+                                              await overrideRepo.upsertOverride(
+                                                userId: user.id,
+                                                permissionCode: permission.code,
+                                                effect: OverrideEffect.revoke,
+                                              );
+                                              setDialogState(() {
+                                                localOverrides[permission
+                                                        .code] =
+                                                    UserPermissionOverride(
+                                                      userId: user.id,
+                                                      permissionCode:
+                                                          permission.code,
+                                                      effect:
+                                                          OverrideEffect.revoke,
+                                                    );
+                                              });
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    await overrideRepo.resetAllForUser(user.id);
+                    setDialogState(localOverrides.clear);
+                    await _refreshOverrides();
+                  },
+                  child: const Text('Reset to Role Defaults'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    await _refreshOverrides();
+                    if (dialogContext.mounted) {
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+                  child: const Text('Done'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   Color _roleColor(UserRole role) {
     switch (role) {
       case UserRole.superAdmin:
@@ -1366,16 +1676,30 @@ class _UserManagementContentState extends State<UserManagementContent> {
                         minRowWidth: 440,
                         children: [roleFilterField, statusFilterField],
                       ),
+                      const SizedBox(height: 8),
+                      FilterChip(
+                        label: const Text('Custom Access'),
+                        selected: _customAccessOnly,
+                        onSelected: (value) =>
+                            setState(() => _customAccessOnly = value),
+                      ),
                     ],
                   )
                 else
-                  Row(
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 8,
                     children: [
-                      Expanded(flex: 3, child: searchField),
-                      const SizedBox(width: 12),
-                      Expanded(flex: 2, child: roleFilterField),
-                      const SizedBox(width: 12),
-                      Expanded(flex: 2, child: statusFilterField),
+                      SizedBox(width: 360, child: searchField),
+                      SizedBox(width: 220, child: roleFilterField),
+                      SizedBox(width: 220, child: statusFilterField),
+                      FilterChip(
+                        label: const Text('Custom Access'),
+                        selected: _customAccessOnly,
+                        onSelected: (value) =>
+                            setState(() => _customAccessOnly = value),
+                      ),
                     ],
                   ),
                 const SizedBox(height: 12),
@@ -1414,6 +1738,24 @@ class _UserManagementContentState extends State<UserManagementContent> {
                             final isProtectedSuperAdmin =
                                 _isSuperAdminRow(user) &&
                                 !_isCallerSuperAdmin(rbacStore);
+                            final isPureStudent =
+                                user.role == UserRole.student &&
+                                !_superAdminUserIds.contains(user.id);
+                            final customOverrides =
+                                _customOverrides[user.id] ??
+                                const <UserPermissionOverride>[];
+                            final grantCount = customOverrides
+                                .where(
+                                  (override) =>
+                                      override.effect == OverrideEffect.grant,
+                                )
+                                .length;
+                            final revokeCount = customOverrides
+                                .where(
+                                  (override) =>
+                                      override.effect == OverrideEffect.revoke,
+                                )
+                                .length;
 
                             final actionButtons = <Widget>[
                               ContactActionButton(
@@ -1446,6 +1788,15 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                   ),
                                 )
                               else ...<Widget>[
+                                if (!isPureStudent)
+                                  IconButton(
+                                    icon: const Icon(Icons.tune_rounded),
+                                    tooltip: 'Edit Permissions',
+                                    onPressed: () => _showEditPermissionsDialog(
+                                      context,
+                                      user,
+                                    ),
+                                  ),
                                 IconButton(
                                   icon: const Icon(Icons.security_rounded),
                                   tooltip: 'Edit Roles & Departments',
@@ -1524,6 +1875,31 @@ class _UserManagementContentState extends State<UserManagementContent> {
                                         ),
                                       ),
                                     ),
+                                    if (customOverrides.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.amber.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: Colors.amber,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Custom Access  +$grantCount / −$revokeCount',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),

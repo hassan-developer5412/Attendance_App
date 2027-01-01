@@ -21,6 +21,7 @@ import 'package:attendance_app/core/models/test_result_models.dart';
 import 'package:attendance_app/core/models/timetable_slot.dart';
 import 'package:attendance_app/core/models/sync_queue_item.dart';
 import 'package:attendance_app/core/models/user.dart';
+import 'package:attendance_app/core/models/user_permission_override.dart';
 import 'package:attendance_app/core/repositories/sync_queue_repository.dart';
 import 'package:attendance_app/core/services/connectivity_service.dart';
 import 'package:attendance_app/core/services/permission_service.dart';
@@ -180,6 +181,7 @@ class SyncService with ChangeNotifier {
     'departments',
     'users',
     'user_roles',
+    'user_permission_overrides',
     'classes',
     'teachers',
     'students',
@@ -206,6 +208,7 @@ class SyncService with ChangeNotifier {
         'role_permissions': <String>['role_id', 'permission_id'],
         'user_roles': <String>['user_id', 'role_id'],
         'user_departments': <String>['user_id', 'department_id'],
+        'user_permission_overrides': <String>['user_id', 'permission_code'],
       };
 
   static List<String> _orderColumnsFor(String table) =>
@@ -321,6 +324,7 @@ class SyncService with ChangeNotifier {
         'role_permissions': <String>['role_id', 'permission_id'],
         'user_roles': <String>['user_id', 'role_id'],
         'user_departments': <String>['user_id', 'department_id'],
+        'user_permission_overrides': <String>['user_id', 'permission_code'],
         'parents': <String>['user_id', 'student_id'],
       };
 
@@ -328,6 +332,7 @@ class SyncService with ChangeNotifier {
     'role_permissions': 'role_id,permission_id',
     'user_roles': 'user_id,role_id',
     'user_departments': 'user_id,department_id',
+    'user_permission_overrides': 'user_id,permission_code',
     'parents': 'user_id,student_id',
   };
 
@@ -344,6 +349,8 @@ class SyncService with ChangeNotifier {
         'users': _userPayload,
         'user_roles': _userRolePayload,
         'user_departments': _userDepartmentPayload,
+        'user_permission_overrides': (row) =>
+            UserPermissionOverride.fromMap(row).toSupabaseJson(),
         'classes': _classPayload,
         'teachers': _teacherPayload,
         'students': _studentPayload,
@@ -2050,6 +2057,7 @@ class SyncService with ChangeNotifier {
     'role_permissions',
     'user_roles',
     'user_departments',
+    'user_permission_overrides',
     'profiles',
     'teachers',
     'students',
@@ -2080,6 +2088,7 @@ class SyncService with ChangeNotifier {
     'role_permissions',
     'user_roles',
     'user_departments',
+    'user_permission_overrides',
     'profiles',
   ].map((table) => <String>[table]).toList(growable: false);
 
@@ -2094,6 +2103,7 @@ class SyncService with ChangeNotifier {
     'role_permissions',
     'user_roles',
     'user_departments',
+    'user_permission_overrides',
   };
 
   /// Pulls incremental changes from Supabase into SQLite for every table in

@@ -15,6 +15,7 @@ import 'package:attendance_app/core/database/migrations/schema_migration_v16.dar
 import 'package:attendance_app/core/database/migrations/schema_migration_v17.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v18.dart';
 import 'package:attendance_app/core/database/migrations/schema_migration_v19.dart';
+import 'package:attendance_app/core/database/migrations/schema_migration_v20.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -42,7 +43,7 @@ class DatabaseHelper {
   Future<Database> _initDB(String filePath) async {
     final db = await openDatabase(
       filePath,
-      version: 19,
+      version: 21,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
       onDowngrade: _onDowngrade,
@@ -103,6 +104,7 @@ class DatabaseHelper {
     await SchemaMigrationV17.execute(db);
     await SchemaMigrationV18.execute(db);
     await SchemaMigrationV19.execute(db);
+    await SchemaMigrationV20.execute(db);
   }
 
   Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -275,6 +277,14 @@ class DatabaseHelper {
     }
     if (oldVersion < 19) {
       await SchemaMigrationV19.execute(db);
+    }
+    if (oldVersion < 20) {
+      // v20 adds the per-user `user_permission_overrides` table (grant/revoke
+      // permission overrides layered on top of the core RBAC roles).
+      await SchemaMigrationV20.execute(db);
+    }
+    if (oldVersion < 21) {
+      await SchemaMigrationV20.execute(db);
     }
     await db.execute('PRAGMA foreign_keys = ON;');
   }

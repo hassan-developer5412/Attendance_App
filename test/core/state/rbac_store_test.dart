@@ -5,6 +5,7 @@ import 'package:attendance_app/core/models/permission.dart';
 import 'package:attendance_app/core/models/role.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/models/user_role.dart';
+import 'package:attendance_app/core/models/user_permission_override.dart';
 import 'package:attendance_app/core/repositories/permission_repository.dart';
 import 'package:attendance_app/core/repositories/role_repository.dart';
 import 'package:attendance_app/core/repositories/user_repository.dart';
@@ -110,6 +111,63 @@ void main() {
       expect(store.hasAnyPermission([PermissionCodes.studentView]), isFalse);
       expect(store.hasAllPermissions([PermissionCodes.studentView]), isFalse);
       expect(store.currentUserPermissions, isEmpty);
+    });
+
+    test('grant and revoke overrides evaluate with revoke precedence', () {
+      final teacherRole = Role(
+        id: 'r_teacher',
+        name: 'Teacher',
+        code: 'teacher',
+      );
+      PermissionService.instance.loadRoles([teacherRole]);
+      PermissionService.instance.loadPermissions([
+        Permission(
+          id: 'p_attendance',
+          code: PermissionCodes.attendanceMark,
+          module: 'attendance',
+          description: 'Mark attendance',
+        ),
+      ]);
+      PermissionService.instance.grantPermissionToRole(
+        teacherRole.id,
+        PermissionCodes.attendanceMark,
+      );
+      PermissionService.instance.assignRoleToUser('u_teacher', teacherRole.id);
+      PermissionService.instance.setUserDepartments('u_teacher', {'dept_a'});
+      PermissionService.instance.currentUserId = 'u_teacher';
+      store.isLoaded = true;
+      store.isSuspended = false;
+
+      PermissionService.instance.setUserPermissionOverrides('u_teacher', [
+        UserPermissionOverride(
+          userId: 'u_teacher',
+          permissionCode: PermissionCodes.attendanceMark,
+          effect: OverrideEffect.revoke,
+        ),
+      ]);
+      expect(
+        store.hasPermission(
+          PermissionCodes.attendanceMark,
+          departmentId: 'dept_a',
+        ),
+        isFalse,
+      );
+
+      PermissionService.instance.setUserPermissionOverrides('u_teacher', [
+        UserPermissionOverride(
+          userId: 'u_teacher',
+          permissionCode: 'test.manage',
+          effect: OverrideEffect.grant,
+        ),
+      ]);
+      expect(
+        store.hasPermission('test.manage', departmentId: 'dept_a'),
+        isTrue,
+      );
+      expect(
+        store.hasPermission('test.manage', departmentId: 'dept_b'),
+        isFalse,
+      );
     });
 
     test('clear() resets store to unauthenticated and unloaded state', () {
