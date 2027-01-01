@@ -47,7 +47,10 @@ class ContactActionButton extends StatelessWidget {
           ? 'No contact numbers saved'
           : 'Contact $title',
       visualDensity: visualDensity,
-      icon: const Icon(Icons.contact_phone_outlined),
+     icon: Icon(
+                Icons.call_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
       onPressed: populated.isEmpty
           ? null
           : () => _showSheet(context, populated),

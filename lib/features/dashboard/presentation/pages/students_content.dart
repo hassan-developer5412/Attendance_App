@@ -5,6 +5,8 @@ import 'package:attendance_app/core/models/institute_models.dart';
 import 'package:attendance_app/core/models/user.dart';
 import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/state/institute_store.dart';
+import 'package:attendance_app/core/state/auth_store.dart';
+import 'package:attendance_app/core/state/rbac_store.dart';
 import 'package:attendance_app/core/state/user_store.dart';
 import 'package:attendance_app/core/utils/student_id_card_pdf_service.dart';
 import 'package:attendance_app/features/dashboard/presentation/widgets/institute_form_dialogs.dart';
@@ -17,6 +19,7 @@ import 'package:attendance_app/core/utils/responsive.dart';
 import 'package:attendance_app/core/widgets/contact_action_sheet.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/permission_guard.dart';
+import 'package:attendance_app/core/widgets/profile_photo_picker.dart';
 
 /// Student roster with admin add, promote/move, and delete actions.
 /// Displays academic context: Department, Academic Session, Class Name, and Current Year (e.g. CIT-3rd Year).
@@ -220,8 +223,15 @@ class _StudentsContentState extends State<StudentsContent> {
   Future<void> _exportIdCards(
     InstituteStore store,
     List<Student> candidates,
-    List<User> users,
-  ) async {
+    List<User> users, {
+    bool isBatchMode = false,
+  }) async {
+    final isAdmin = isCurrentUserAdmin(
+      context.read<AuthStore>(),
+      context.read<RBACStore>(),
+    );
+    if (!isAdmin || candidates.isEmpty) return;
+
     final missingPhotos = <String>{};
     for (final student in candidates) {
       final linkedUser = student.userId == null
@@ -233,15 +243,11 @@ class _StudentsContentState extends State<StudentsContent> {
       }
     }
 
-    final firstStudent = candidates.first;
-    final firstClass = store.classById(firstStudent.classId);
-    final initialSession = store.academicSessionById(
-      firstStudent.academicSessionId ?? firstClass?.academicSessionId,
-    );
     final options = await StudentIdCardExportDialog.show(
       context: context,
       students: candidates,
-      initialSession: initialSession ?? store.currentAcademicSession,
+      classes: store.classes,
+      isBatchMode: isBatchMode,
       studentsMissingPhotos: missingPhotos,
     );
     if (options == null || !mounted) return;
@@ -280,11 +286,10 @@ class _StudentsContentState extends State<StudentsContent> {
             issueDate: options.issueDate,
             validDate: options.validDate,
             photoBytes: photoBytes,
-            includeQrCode: options.includeQrCode,
           );
         }),
       );
-      final isBatchExport = candidates.length > 1;
+      final isBatchExport = isBatchMode || candidates.length > 1;
       final bytes = isBatchExport
           ? await StudentIdCardPdfService.buildBatchA4Pdf(cards)
           : await StudentIdCardPdfService.buildSingleCardPdf(cards.single);
@@ -312,6 +317,10 @@ class _StudentsContentState extends State<StudentsContent> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final isAdmin = isCurrentUserAdmin(
+      context.watch<AuthStore>(),
+      context.watch<RBACStore>(),
+    );
     final store = context.watch<InstituteStore>();
     final users = context.watch<UserStore>().users;
     final students = _filtered(store);
@@ -353,22 +362,24 @@ class _StudentsContentState extends State<StudentsContent> {
                     ),
                   ),
                   actions: [
-                    PermissionGuard(
-                      permission: PermissionCodes.studentEdit,
-                      departmentId: guardDepartmentId,
-                      fallback: const SizedBox.shrink(),
-                      child: IconButton(
-                        tooltip: 'Batch Print ID Cards',
-                        onPressed: exportableStudents.isEmpty
-                            ? null
-                            : () => _exportIdCards(
-                                store,
-                                exportableStudents,
-                                users,
-                              ),
-                        icon: const Icon(Icons.print_outlined),
+                    if (isAdmin)
+                      PermissionGuard(
+                        permission: PermissionCodes.studentEdit,
+                        departmentId: guardDepartmentId,
+                        fallback: const SizedBox.shrink(),
+                        child: IconButton(
+                          tooltip: 'Batch Print ID Cards',
+                          onPressed: exportableStudents.isEmpty
+                              ? null
+                              : () => _exportIdCards(
+                                  store,
+                                  exportableStudents,
+                                  users,
+                                  isBatchMode: true,
+                                ),
+                          icon: const Icon(Icons.print_outlined),
+                        ),
                       ),
-                    ),
                     PermissionGuard(
                       permission: PermissionCodes.studentCreate,
                       departmentId: guardDepartmentId,
@@ -507,24 +518,25 @@ class _StudentsContentState extends State<StudentsContent> {
                                     ? VisualDensity.compact
                                     : VisualDensity.standard,
                               ),
-                              PermissionGuard(
-                                permission: PermissionCodes.studentEdit,
-                                departmentId:
-                                    student.departmentId ?? cls?.departmentId,
-                                fallback: const SizedBox.shrink(),
-                                child: IconButton(
-                                  tooltip: 'Export ID card',
-                                  visualDensity: isMobile
-                                      ? VisualDensity.compact
-                                      : VisualDensity.standard,
-                                  icon: Icon(
-                                    Icons.badge_outlined,
-                                    color: colorScheme.primary,
+                              if (isAdmin)
+                                PermissionGuard(
+                                  permission: PermissionCodes.studentEdit,
+                                  departmentId:
+                                      student.departmentId ?? cls?.departmentId,
+                                  fallback: const SizedBox.shrink(),
+                                  child: IconButton(
+                                    tooltip: 'Export ID card',
+                                    visualDensity: isMobile
+                                        ? VisualDensity.compact
+                                        : VisualDensity.standard,
+                                    icon: Icon(
+                                      Icons.badge_outlined,
+                                      color: colorScheme.primary,
+                                    ),
+                                    onPressed: () =>
+                                        _exportIdCards(store, [student], users),
                                   ),
-                                  onPressed: () =>
-                                      _exportIdCards(store, [student], users),
                                 ),
-                              ),
                               PermissionGuard(
                                 permission: PermissionCodes.studentEdit,
                                 departmentId:

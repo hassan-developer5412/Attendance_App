@@ -13,7 +13,6 @@ import 'package:attendance_app/core/models/leave_request.dart';
 import 'package:attendance_app/core/repositories/attendance_repository.dart';
 import 'package:attendance_app/core/repositories/leave_repository.dart';
 import 'package:attendance_app/core/repositories/student_repository.dart';
-import 'package:attendance_app/core/services/profile_photo_service.dart';
 import 'package:attendance_app/core/services/sync_service.dart';
 import 'package:attendance_app/core/state/attendance_store.dart';
 import 'package:attendance_app/core/state/auth_store.dart';
@@ -22,10 +21,8 @@ import 'package:attendance_app/core/state/leave_store.dart';
 import 'package:attendance_app/core/state/notice_store.dart';
 import 'package:attendance_app/core/state/timetable_store.dart';
 import 'package:attendance_app/core/utils/responsive.dart';
-import 'package:attendance_app/core/utils/student_id_card_pdf_service.dart';
 import 'package:attendance_app/core/widgets/online_action_guard.dart';
 import 'package:attendance_app/core/widgets/portal_switcher_menu.dart';
-import 'package:attendance_app/features/dashboard/presentation/widgets/student_id_card_export_dialog.dart';
 import 'package:attendance_app/features/auth/presentation/login_screen.dart';
 import 'package:attendance_app/features/auth/presentation/password_change_screen.dart';
 import 'package:attendance_app/features/student_view/presentation/widgets/portal_shared_widgets.dart';
@@ -78,7 +75,6 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
   // Resolved identity
   String _resolvedStudentId = '';
   String _resolvedStudentName = '';
-  bool _isAuthenticatedStudentLink = false;
 
   @override
   void initState() {
@@ -181,7 +177,6 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
       }
 
       _student = student;
-      _isAuthenticatedStudentLink = user != null && student?.userId == user.id;
       _resolvedStudentId =
           student?.id ?? (user == null ? widget.studentId : null) ?? '';
       _resolvedStudentName = student?.name ?? user?.displayName ?? '';
@@ -317,79 +312,6 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
         ),
       );
       setState(() {});
-    }
-  }
-
-  Future<void> _downloadMyIdCard() async {
-    final student = _student;
-    if (student == null || !_isAuthenticatedStudentLink) return;
-    final store = Provider.of<InstituteStore?>(context, listen: false);
-    final cls = store?.classById(student.classId) ?? _studentClass;
-    final department =
-        store?.departmentById(student.departmentId ?? cls?.departmentId) ??
-        _department;
-    final session = store?.academicSessionById(
-      student.academicSessionId ?? cls?.academicSessionId,
-    );
-    final authUser = Provider.of<AuthStore?>(
-      context,
-      listen: false,
-    )?.currentUser;
-    final photoBytes = await ProfilePhotoService.instance.getPhotoBytes(
-      authUser?.photoPath ?? student.photoPath,
-    );
-    if (!mounted) return;
-
-    final options = await StudentIdCardExportDialog.show(
-      context: context,
-      students: [student],
-      initialSession: session ?? store?.currentAcademicSession,
-      studentsMissingPhotos: photoBytes == null ? {student.id} : const {},
-    );
-    if (options == null || !mounted) return;
-
-    final now = DateTime.now();
-    final academicYear =
-        session?.name ??
-        store?.currentAcademicSession?.name ??
-        '${now.year}-${(now.year + 1).toString().substring(2)}';
-    final className = cls?.className.trim().isNotEmpty == true
-        ? cls!.className.trim()
-        : cls?.displayName ?? '-';
-    final data = StudentIdCardData(
-      student: student,
-      departmentCode: department?.code ?? '-',
-      technologyLabel: department?.code ?? department?.name ?? '-',
-      classLabel: '$className - ${student.currentYear}',
-      yearLabel: student.currentYear,
-      academicYear: academicYear,
-      issueDate: options.issueDate,
-      validDate: options.validDate,
-      photoBytes: photoBytes,
-      includeQrCode: options.includeQrCode,
-    );
-    try {
-      final bytes = await StudentIdCardPdfService.buildSingleCardPdf(data);
-      if (options.sharePdf) {
-        await StudentIdCardPdfService.sharePdf(
-          bytes,
-          fileName: 'student_id_${student.rollNumber}.pdf',
-        );
-      } else {
-        await StudentIdCardPdfService.printPdf(
-          bytes,
-          fileName: 'student_id_${student.rollNumber}.pdf',
-        );
-      }
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not export ID card: $error'),
-          backgroundColor: Theme.of(context).colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
     }
   }
 
@@ -611,17 +533,6 @@ class _StudentSelfViewContentState extends State<StudentSelfViewContent>
               studentClass: _studentClass,
               department: _department,
             ),
-            if (_isAuthenticatedStudentLink) ...[
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  onPressed: _downloadMyIdCard,
-                  icon: const Icon(Icons.download_outlined),
-                  label: const Text('Download My ID Card'),
-                ),
-              ),
-            ],
             const SizedBox(height: 20),
             UpcomingTestsSummaryCard(
               classId: _student?.classId,

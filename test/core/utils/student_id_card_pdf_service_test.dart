@@ -10,7 +10,6 @@ StudentIdCardData _card({
   String rollNumber = 'CIT-001',
   String fatherName = '',
   Uint8List? photoBytes,
-  bool includeQrCode = false,
 }) {
   final student = Student(
     name: 'Student Example',
@@ -28,7 +27,6 @@ StudentIdCardData _card({
     issueDate: DateTime(2026, 8, 1),
     validDate: DateTime(2027, 6, 30),
     photoBytes: photoBytes,
-    includeQrCode: includeQrCode,
   );
 }
 
@@ -43,14 +41,13 @@ void main() {
       expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
     });
 
-    test('builds a single card PDF with photo, father name, and QR', () async {
+    test('builds a single card PDF with photo and father name', () async {
       final bytes = await StudentIdCardPdfService.buildSingleCardPdf(
         _card(
           fatherName: 'Father Example',
           photoBytes: Uint8List.fromList(
             img.encodePng(img.Image(width: 8, height: 10)),
           ),
-          includeQrCode: true,
         ),
       );
 

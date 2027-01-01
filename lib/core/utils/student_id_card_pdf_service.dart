@@ -19,7 +19,6 @@ class StudentIdCardData {
     required this.validDate,
     this.photoBytes,
     this.signatureBytes,
-    this.includeQrCode = false,
   });
 
   final Student student;
@@ -32,7 +31,6 @@ class StudentIdCardData {
   final DateTime validDate;
   final Uint8List? photoBytes;
   final Uint8List? signatureBytes;
-  final bool includeQrCode;
 }
 
 /// Builds print-ready single CR80 cards and mirrored A4 duplex sheets.
@@ -621,27 +619,7 @@ class StudentIdCardPdfService {
                 bottomRight: pw.Radius.circular(6),
               ),
             ),
-            child: data.includeQrCode
-                ? pw.Row(
-                    children: [
-                      pw.Expanded(
-                        child: _contactLine(
-                          color: PdfColors.white,
-                          fontSize: 4.2,
-                        ),
-                      ),
-                      pw.SizedBox(width: 4),
-                      pw.BarcodeWidget(
-                        barcode: pw.Barcode.qrCode(),
-                        data: data.student.rollNumber.isNotEmpty
-                            ? data.student.rollNumber
-                            : data.student.id,
-                        width: 18,
-                        height: 18,
-                      ),
-                    ],
-                  )
-                : _contactLine(color: PdfColors.white, fontSize: 5),
+            child: _contactLine(color: PdfColors.white, fontSize: 5),
           ),
         ],
       ),

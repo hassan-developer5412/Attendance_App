@@ -2,20 +2,19 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:attendance_app/core/models/institute_models.dart';
+import 'package:attendance_app/core/widgets/themed_dropdown.dart';
 
 class StudentIdCardExportOptions {
   const StudentIdCardExportOptions({
     required this.students,
     required this.issueDate,
     required this.validDate,
-    required this.includeQrCode,
     required this.sharePdf,
   });
 
   final List<Student> students;
   final DateTime issueDate;
   final DateTime validDate;
-  final bool includeQrCode;
   final bool sharePdf;
 }
 
@@ -23,18 +22,21 @@ class StudentIdCardExportDialog extends StatefulWidget {
   const StudentIdCardExportDialog({
     super.key,
     required this.students,
-    this.initialSession,
+    this.classes = const <SchoolClass>[],
+    this.isBatchMode = false,
     this.studentsMissingPhotos = const <String>{},
   });
 
   final List<Student> students;
-  final AcademicSession? initialSession;
+  final List<SchoolClass> classes;
+  final bool isBatchMode;
   final Set<String> studentsMissingPhotos;
 
   static Future<StudentIdCardExportOptions?> show({
     required BuildContext context,
     required List<Student> students,
-    AcademicSession? initialSession,
+    List<SchoolClass> classes = const <SchoolClass>[],
+    bool isBatchMode = false,
     Set<String> studentsMissingPhotos = const <String>{},
   }) {
     if (students.isEmpty) return Future.value(null);
@@ -42,7 +44,8 @@ class StudentIdCardExportDialog extends StatefulWidget {
       context: context,
       builder: (context) => StudentIdCardExportDialog(
         students: students,
-        initialSession: initialSession,
+        classes: classes,
+        isBatchMode: isBatchMode,
         studentsMissingPhotos: studentsMissingPhotos,
       ),
     );
@@ -54,33 +57,50 @@ class StudentIdCardExportDialog extends StatefulWidget {
 }
 
 class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
-  late final DateTime _initialIssueDate;
-  late final DateTime _initialValidDate;
   late DateTime _issueDate;
   late DateTime _validDate;
   late final Set<String> _selectedIds;
-  bool _includeQrCode = false;
+  String? _selectedClassId;
 
   @override
   void initState() {
     super.initState();
     final today = DateTime.now();
-    _initialIssueDate = widget.initialSession?.startDate ?? today;
-    _initialValidDate =
-        widget.initialSession?.endDate ??
-        DateTime(today.year, today.month + 10, today.day);
-    _issueDate = _initialIssueDate;
-    _validDate = _initialValidDate;
+    _issueDate = DateTime(today.year, today.month, today.day);
+    _validDate = DateTime(today.year + 1, today.month, today.day);
     _selectedIds = widget.students.map((student) => student.id).toSet();
   }
 
+  bool get _isBatchMode => widget.isBatchMode || widget.students.length > 1;
+
+  List<SchoolClass> get _availableClasses {
+    final classesById = <String, SchoolClass>{};
+    for (final schoolClass in widget.classes) {
+      classesById.putIfAbsent(schoolClass.id, () => schoolClass);
+    }
+    return classesById.values.toList()
+      ..sort((a, b) => a.displayName.compareTo(b.displayName));
+  }
+
+  List<Student> get _visibleStudents {
+    final classId = _selectedClassId;
+    if (classId == null) return widget.students;
+    return widget.students
+        .where((student) => student.classId == classId)
+        .toList();
+  }
+
   List<Student> get _selectedStudents => widget.students
-      .where((student) => _selectedIds.contains(student.id))
+      .where(
+        (student) =>
+            (_selectedClassId == null || student.classId == _selectedClassId) &&
+            _selectedIds.contains(student.id),
+      )
       .toList();
 
   Future<void> _pickDate({required bool issueDate}) async {
     final current = issueDate ? _issueDate : _validDate;
-    final firstDate = DateTime(2000);
+    final firstDate = issueDate ? DateTime(2000) : _issueDate;
     final lastDate = DateTime(2100);
     final initialDate = current.isBefore(firstDate)
         ? firstDate
@@ -97,6 +117,13 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
     setState(() {
       if (issueDate) {
         _issueDate = selected;
+        if (_issueDate.isAfter(_validDate)) {
+          _validDate = DateTime(
+            selected.year + 1,
+            selected.month,
+            selected.day,
+          );
+        }
       } else {
         _validDate = selected;
       }
@@ -109,7 +136,6 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
         students: _selectedStudents,
         issueDate: _issueDate,
         validDate: _validDate,
-        includeQrCode: _includeQrCode,
         sharePdf: sharePdf,
       ),
     );
@@ -118,6 +144,7 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
   @override
   Widget build(BuildContext context) {
     final dateFormat = DateFormat('dd-MM-yyyy');
+    final visibleStudents = _visibleStudents;
     final selected = _selectedStudents;
     final missingPhotos = selected
         .where((student) => widget.studentsMissingPhotos.contains(student.id))
@@ -130,9 +157,7 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       title: Text(
-        widget.students.length == 1
-            ? 'Export Student ID Card'
-            : 'Batch Print ID Cards',
+        !_isBatchMode ? 'Export Student ID Card' : 'Batch Print ID Cards',
       ),
       content: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 480, maxHeight: height * 0.72),
@@ -142,31 +167,67 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (widget.students.length > 1) ...[
+              if (_isBatchMode) ...[
+                AppDropdownButtonFormField<String?>(
+                  items: <DropdownMenuItem<String?>>[
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('All Classes'),
+                    ),
+                    ..._availableClasses.map(
+                      (schoolClass) => DropdownMenuItem<String?>(
+                        value: schoolClass.id,
+                        child: Text(
+                          schoolClass.displayName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ],
+                  initialValue: _selectedClassId,
+                  onChanged: (classId) =>
+                      setState(() => _selectedClassId = classId),
+                  decoration: const InputDecoration(labelText: 'Class'),
+                  isExpanded: true,
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: Text(
-                        '${selected.length} of ${widget.students.length} students selected',
+                        '${selected.length} of ${visibleStudents.length} students selected',
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                     ),
                     TextButton(
-                      onPressed: () {
-                        setState(() {
-                          if (_selectedIds.length == widget.students.length) {
-                            _selectedIds.clear();
-                          } else {
-                            _selectedIds
-                              ..clear()
-                              ..addAll(
-                                widget.students.map((student) => student.id),
-                              );
-                          }
-                        });
-                      },
+                      onPressed: visibleStudents.isEmpty
+                          ? null
+                          : () {
+                              setState(() {
+                                if (visibleStudents.every(
+                                  (student) =>
+                                      _selectedIds.contains(student.id),
+                                )) {
+                                  _selectedIds.removeAll(
+                                    visibleStudents.map(
+                                      (student) => student.id,
+                                    ),
+                                  );
+                                } else {
+                                  _selectedIds.addAll(
+                                    visibleStudents.map(
+                                      (student) => student.id,
+                                    ),
+                                  );
+                                }
+                              });
+                            },
                       child: Text(
-                        _selectedIds.length == widget.students.length
+                        visibleStudents.isNotEmpty &&
+                                visibleStudents.every(
+                                  (student) =>
+                                      _selectedIds.contains(student.id),
+                                )
                             ? 'None'
                             : 'All',
                       ),
@@ -176,9 +237,9 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
                 Flexible(
                   child: ListView.builder(
                     shrinkWrap: true,
-                    itemCount: widget.students.length,
+                    itemCount: visibleStudents.length,
                     itemBuilder: (context, index) {
-                      final student = widget.students[index];
+                      final student = visibleStudents[index];
                       return CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
@@ -212,14 +273,13 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
                 value: dateFormat.format(_validDate),
                 onPressed: () => _pickDate(issueDate: false),
               ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                value: _includeQrCode,
-                title: const Text('Include QR code on back'),
-                onChanged: (value) =>
-                    setState(() => _includeQrCode = value ?? false),
-              ),
+              if (_isBatchMode && visibleStudents.isEmpty)
+                Text(
+                  'No students found in this class.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
               if (missingPhotos > 0 || missingFatherNames > 0)
                 Container(
                   padding: const EdgeInsets.all(10),
@@ -254,7 +314,7 @@ class _StudentIdCardExportDialogState extends State<StudentIdCardExportDialog> {
         ),
         FilledButton(
           onPressed: selected.isEmpty ? null : () => _complete(sharePdf: false),
-          child: Text(widget.students.length == 1 ? 'Print Card' : 'Print A4'),
+          child: Text(!_isBatchMode ? 'Print Card' : 'Print A4'),
         ),
       ],
     );
