@@ -82401,7 +82401,7 @@ $1(a){return a.c==="parent"},
 $S:7}
 A.b6M.prototype={
 $2(a,a0){var s,r,q,p,o,n,m,l,k=this,j=null,i=a0.b,h=i<600,g=k.b,f=g.ax.a===B.bE,e=f?u.bg:u.A,d=h?42:54,c=h?10:14,b=A.ae(8)
-b=A.au(new A.d5(B.dQ,j,j,A.yD(b,A.a5E(f?"assets/images/TEVTA_Logo_Dark.png":"assets/images/TEVTA_Logo_Light.png",j,B.lG,d)),j),1)
+b=A.au(new A.d5(B.dQ,j,j,A.yD(b,A.a5E(f?"assets/images/TEVTA_Logo_Dark.png":"assets/images/TEVTA_Logo.png",j,B.lG,d)),j),1)
 f=f?B.a67:B.a5f
 s=t.n
 r=A.aa(A.b([b,new A.aJ(c,j,j,j),A.aA(j,j,B.G,f,j,j,j,d-6,j,j,j,j,j,1),new A.aJ(c,j,j,j),A.au(new A.d5(B.eN,j,j,A.a5E(e,j,B.lG,d),j),1)],s),B.z,B.r,B.t,0,j)
